@@ -12,16 +12,11 @@ GITHUB_EMAILS_URL = "https://api.github.com/user/emails"
 
 
 def get_github_auth_url(state: str | None = None) -> str:
-    """Build the GitHub OAuth authorization URL.
-
-    Args:
-        state: Optional opaque value forwarded back by GitHub in the callback.
-               Used to carry the logged-in user's ID for the connect flow.
-    """
+    """Build the GitHub OAuth authorization URL."""
     params: dict = {
         "client_id": settings.GITHUB_CLIENT_ID,
         "redirect_uri": settings.GITHUB_REDIRECT_URI,
-        "scope": "read:user user:email",
+        "scope": "read:user user:email repo",
     }
     if state:
         params["state"] = state
@@ -33,7 +28,7 @@ def get_github_connect_url() -> str:
     params: dict = {
         "client_id": settings.GITHUB_CLIENT_ID,
         "redirect_uri": settings.GITHUB_CONNECT_REDIRECT_URI or settings.GITHUB_REDIRECT_URI,
-        "scope": "read:user user:email",
+        "scope": "read:user user:email repo",
     }
     return f"{GITHUB_AUTH_URL}?{urlencode(params)}"
 

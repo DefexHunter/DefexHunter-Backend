@@ -183,6 +183,98 @@ Swagger UI (interactive docs): **http://localhost:8000/api/v1/docs**
 
 ---
 
+## 9 — Testing the "Connect GitHub" Endpoint (Postman)
+
+The `/github/connect` endpoint requires the user to **already be logged in**.  
+The server accepts the access token in **two ways** — use whichever is easier:
+
+| Method | How |
+|--------|-----|
+| Cookie | Browser sets it automatically after login |
+| **Authorization header** | `Authorization: Bearer <access_token>` ← easier in Postman |
+
+### Step-by-step in Postman
+
+**Step 1 — Sign up or log in to get an access token**
+
+`POST http://localhost:8000/api/v1/auth/signup/email`
+```json
+{
+  "email": "you@example.com",
+  "password": "StrongPass1!"
+}
+```
+The response body contains:
+```json
+{
+  "access_token": "eyJhbGciOi...",
+  "refresh_token": "eyJhbGciOi...",
+  "token_type": "bearer"
+}
+```
+Copy the `access_token` value.
+
+---
+
+**Step 2 — Open a browser and start the connect flow**
+
+With the server running, open your browser and go to:
+```
+http://localhost:8000/api/v1/auth/github/connect
+```
+
+> ⚠️ This endpoint checks for your cookie. Since the browser does not have the cookie yet (you signed up in Postman), use the URL approach below instead.
+
+**Alternative — trigger connect via Postman with Bearer token**
+
+In Postman, set up a **GET** request:
+```
+GET http://localhost:8000/api/v1/auth/github/connect
+```
+Under **Headers**, add:
+```
+Authorization: Bearer eyJhbGciOi...   ← paste your access_token here
+```
+Send the request — you will get a `302` redirect response.  
+Copy the `Location` header URL from the response and **paste it into your browser**.
+
+---
+
+**Step 3 — Authorize on GitHub**
+
+Paste the GitHub authorization URL from Step 2 into your browser.  
+Click **Authorize** on GitHub.  
+GitHub redirects back to:
+```
+http://localhost:8000/api/v1/auth/github/connect/callback?code=abc123
+```
+Copy the `code` value from the URL bar.
+
+---
+
+**Step 4 — Call the connect callback in Postman**
+
+`GET http://localhost:8000/api/v1/auth/github/connect/callback?code=abc123`
+
+Under **Headers**, add:
+```
+Authorization: Bearer eyJhbGciOi...   ← same access_token from Step 1
+```
+
+**Expected response:**
+```json
+{
+  "id": "...",
+  "email": "you@example.com",
+  "role": "USER",
+  "github_id": 12345678,
+  "created_at": "..."
+}
+```
+`github_id` is now populated → GitHub is linked to your account ✅
+
+---
+
 ## 8 — Testing GitHub Authorization
 
 ### Option A — Browser (Recommended for OAuth)
@@ -195,6 +287,16 @@ Swagger UI (interactive docs): **http://localhost:8000/api/v1/docs**
 3. You will be redirected to GitHub → click **Authorize**
 4. GitHub redirects back to your callback URL
 5. You receive a JSON response with your user data ✅
+
+> ℹ️ **The green button says "Authorize \<owner-username\>"** — this always shows the GitHub account that **owns the OAuth App**, not the user authorizing it. This is GitHub's standard UI and is completely normal.
+
+### GitHub OAuth Scopes Requested
+
+| Scope | Why |
+|-------|-----|
+| `read:user` | Read basic profile info (id, username, avatar) |
+| `user:email` | Read verified primary email address |
+| `repo` | Read/write access to repositories — needed to fetch code for analysis |
 
 ### Option B — Postman
 

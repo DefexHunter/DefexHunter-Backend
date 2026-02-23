@@ -12,7 +12,6 @@ from services.auth.repository import user_repository
 
 
 async def get_db() -> AsyncGenerator:
-    """Dependency for getting async session."""
     async with SessionLocal() as session:
         yield session
 
@@ -21,14 +20,17 @@ async def get_current_user(
     request: Request,
     db: AsyncSession = Depends(get_db),
 ) -> User:
-    """Extract and validate the access token from the cookie, return the user."""
+    "Extract and validate the access token."
     token = request.cookies.get("access_token")
+    if not token:
+        auth_header = request.headers.get("Authorization", "")
+        if auth_header.startswith("Bearer "):
+            token = auth_header[len("Bearer "):]
     if not token:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Not authenticated.",
         )
-
     try:
         payload = decode_token(token)
     except JWTError:
