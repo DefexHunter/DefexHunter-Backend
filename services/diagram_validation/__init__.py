@@ -8,6 +8,6 @@ in various formats (PlantUML, Mermaid, XMI).
 __version__ = "1.0.0"
 __author__ = "DefexHunter Team"
 
-from services.diagram_validation.api.routes import router
+from services.diagram_validation.routes.routes import router
 
 __all__ = ["router"]

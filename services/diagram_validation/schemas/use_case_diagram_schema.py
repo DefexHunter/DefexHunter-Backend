@@ -1,7 +1,7 @@
 from dataclasses import dataclass, field
 from typing import List, Optional, Dict, Any
 from enum import Enum
-from app.schemas.base_schema import BaseDiagram, DiagramType
+from services.diagram_validation.schemas.base_schema import BaseDiagram, DiagramType
 
 
 class ActorType(Enum):
