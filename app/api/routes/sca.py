@@ -1,0 +1,44 @@
+"""Reverse-proxy router that forwards /sca/* requests to the SCA microservice."""
+
+from fastapi import APIRouter, Request, Response
+
+from app.core.config import settings
+
+router = APIRouter()
+
+UPSTREAM = settings.SCA_SERVICE_URL.rstrip("/")
+
+
+@router.api_route("/{path:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE"])
+async def proxy_sca(path: str, request: Request):
+    """Forward the incoming request to the SCA service and relay the response."""
+    import httpx
+
+    url = f"{UPSTREAM}{settings.API_V1_STR}/sca/{path}"
+
+    headers = dict(request.headers)
+    headers.pop("host", None)
+
+    client: httpx.AsyncClient = request.app.state.http_client
+
+    upstream_response = await client.request(
+        method=request.method,
+        url=url,
+        headers=headers,
+        params=dict(request.query_params),
+        content=await request.body(),
+        timeout=300.0,
+    )
+
+    excluded_headers = {"content-encoding", "content-length", "transfer-encoding"}
+    response_headers = {
+        k: v
+        for k, v in upstream_response.headers.items()
+        if k.lower() not in excluded_headers
+    }
+
+    return Response(
+        content=upstream_response.content,
+        status_code=upstream_response.status_code,
+        headers=response_headers,
+    )

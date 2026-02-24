@@ -42,6 +42,9 @@ class Settings(BaseSettings):
             return v
         raise ValueError(v)
 
+    # Microservice URLs
+    SCA_SERVICE_URL: str = "http://localhost:8001"
+
     # Postgres
     POSTGRES_SERVER: str
     POSTGRES_USER: str

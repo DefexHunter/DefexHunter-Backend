@@ -1,0 +1,278 @@
+{
+  "info": {
+    "name": "DefexHunter SCA",
+    "description": "Tests for the SCA microservice — both direct and via the gateway proxy.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "gateway_url", "value": "http://localhost:8000" },
+    { "key": "sca_url", "value": "http://localhost:8001" },
+    { "key": "api_prefix", "value": "/api/v1" },
+    { "key": "scan_id", "value": "" }
+  ],
+  "item": [
+    {
+      "name": "Health Checks",
+      "item": [
+        {
+          "name": "SCA Service Health",
+          "request": {
+            "method": "GET",
+            "url": { "raw": "{{sca_url}}/health", "host": ["{{sca_url}}"], "path": ["health"] }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('SCA service is up', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    var json = pm.response.json();",
+                  "    pm.expect(json.status).to.eql('ok');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Gateway Health",
+          "request": {
+            "method": "GET",
+            "url": { "raw": "{{gateway_url}}/health", "host": ["{{gateway_url}}"], "path": ["health"] }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Gateway is up', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    var json = pm.response.json();",
+                  "    pm.expect(json.status).to.eql('ok');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Languages",
+      "item": [
+        {
+          "name": "List Supported Languages (via gateway)",
+          "request": {
+            "method": "GET",
+            "url": { "raw": "{{gateway_url}}{{api_prefix}}/sca/languages", "host": ["{{gateway_url}}{{api_prefix}}"], "path": ["sca", "languages"] }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Returns 200 with languages array', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    var json = pm.response.json();",
+                  "    pm.expect(json.languages).to.be.an('array').and.not.empty;",
+                  "});",
+                  "",
+                  "pm.test('Each language has key, name, extensions', function () {",
+                  "    var lang = pm.response.json().languages[0];",
+                  "    pm.expect(lang).to.have.property('key');",
+                  "    pm.expect(lang).to.have.property('name');",
+                  "    pm.expect(lang).to.have.property('extensions');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "List Supported Languages (direct SCA)",
+          "request": {
+            "method": "GET",
+            "url": { "raw": "{{sca_url}}{{api_prefix}}/sca/languages", "host": ["{{sca_url}}{{api_prefix}}"], "path": ["sca", "languages"] }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Returns 200 with languages array', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    var json = pm.response.json();",
+                  "    pm.expect(json.languages).to.be.an('array').and.not.empty;",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Scan Lifecycle",
+      "item": [
+        {
+          "name": "Start Scan (GitHub repo)",
+          "request": {
+            "method": "POST",
+            "url": { "raw": "{{gateway_url}}{{api_prefix}}/sca/scan", "host": ["{{gateway_url}}{{api_prefix}}"], "path": ["sca", "scan"] },
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"source\": \"https://github.com/pallets/flask\",\n  \"source_type\": \"github\",\n  \"language\": \"python\",\n  \"enable_llm\": false,\n  \"llm_workers\": 5\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Scan accepted (202)', function () {",
+                  "    pm.response.to.have.status(202);",
+                  "});",
+                  "",
+                  "pm.test('Returns scan_id', function () {",
+                  "    var json = pm.response.json();",
+                  "    pm.expect(json.scan_id).to.be.a('string').and.not.empty;",
+                  "    pm.expect(json.status).to.eql('queued');",
+                  "    pm.collectionVariables.set('scan_id', json.scan_id);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Poll Scan Status",
+          "request": {
+            "method": "GET",
+            "url": { "raw": "{{gateway_url}}{{api_prefix}}/sca/scan/{{scan_id}}", "host": ["{{gateway_url}}{{api_prefix}}"], "path": ["sca", "scan", "{{scan_id}}"] }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Returns 200 with scan status', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    var json = pm.response.json();",
+                  "    pm.expect(json.scan_id).to.eql(pm.collectionVariables.get('scan_id'));",
+                  "    pm.expect(json.status).to.be.a('string');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Cancel Scan",
+          "request": {
+            "method": "DELETE",
+            "url": { "raw": "{{gateway_url}}{{api_prefix}}/sca/scan/{{scan_id}}", "host": ["{{gateway_url}}{{api_prefix}}"], "path": ["sca", "scan", "{{scan_id}}"] }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Scan cancelled (204)', function () {",
+                  "    pm.response.to.have.status(204);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Error Cases",
+      "item": [
+        {
+          "name": "Start Scan — unsupported language (400)",
+          "request": {
+            "method": "POST",
+            "url": { "raw": "{{gateway_url}}{{api_prefix}}/sca/scan", "host": ["{{gateway_url}}{{api_prefix}}"], "path": ["sca", "scan"] },
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"source\": \"https://github.com/pallets/flask\",\n  \"language\": \"brainfuck\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Returns 400 for unsupported language', function () {",
+                  "    pm.response.to.have.status(400);",
+                  "    var json = pm.response.json();",
+                  "    pm.expect(json.detail).to.include('Unsupported language');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get Scan — not found (404)",
+          "request": {
+            "method": "GET",
+            "url": { "raw": "{{gateway_url}}{{api_prefix}}/sca/scan/00000000-0000-0000-0000-000000000000", "host": ["{{gateway_url}}{{api_prefix}}"], "path": ["sca", "scan", "00000000-0000-0000-0000-000000000000"] }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Returns 404 for non-existent scan', function () {",
+                  "    pm.response.to.have.status(404);",
+                  "    var json = pm.response.json();",
+                  "    pm.expect(json.detail).to.eql('Scan not found');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Delete Scan — not found (404)",
+          "request": {
+            "method": "DELETE",
+            "url": { "raw": "{{gateway_url}}{{api_prefix}}/sca/scan/00000000-0000-0000-0000-000000000000", "host": ["{{gateway_url}}{{api_prefix}}"], "path": ["sca", "scan", "00000000-0000-0000-0000-000000000000"] }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Returns 404 for non-existent scan', function () {",
+                  "    pm.response.to.have.status(404);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
