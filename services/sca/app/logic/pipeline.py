@@ -55,6 +55,7 @@ async def _persist_results(
     statistics: dict,
     fuzzy_inputs: dict,
     issues: list,
+    error_message: Optional[str] = None,
 ) -> None:
     async with SessionLocal() as session:
         await sca_repo.update_scan_results(
@@ -64,6 +65,7 @@ async def _persist_results(
             statistics=statistics,
             fuzzy_inputs=fuzzy_inputs,
             issues=issues,
+            error_message=error_message,
         )
 
 
@@ -195,9 +197,17 @@ async def _run_pipeline(
 
         if enable_llm:
             await _update_status(scan_id, "enriching", "Running LLM analysis...")
-        report = await asyncio.to_thread(
+        report, llm_status = await asyncio.to_thread(
             enrich_issues_with_llm, report, enable_llm, settings.HUGGINGFACE_TOKEN, llm_workers,
         )
+
+        llm_warning = None
+        if llm_status == "no_token":
+            llm_warning = (
+                "LLM analysis was requested but HUGGINGFACE_TOKEN is not configured. "
+                "Set it in your .env file to enable AI-powered explanations."
+            )
+            logger.warning("Scan %s: %s", scan_id, llm_warning)
 
         statistics = {
             "by_severity": fuzzy["severity_counts"],
@@ -217,6 +227,7 @@ async def _run_pipeline(
             statistics=statistics,
             fuzzy_inputs=fuzzy_inputs,
             issues=report,
+            error_message=llm_warning,
         )
         logger.info("Scan %s completed with %d issues", scan_id, len(report))
 

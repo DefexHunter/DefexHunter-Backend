@@ -1,8 +1,11 @@
 """LLM service for generating issue explanations (parameterized token)."""
 
+import logging
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 from huggingface_hub import InferenceClient
+
+logger = logging.getLogger("sca.llm")
 
 _client = None
 _client_token = None
@@ -13,6 +16,7 @@ def _get_client(token: str):
     global _client, _client_token
     if _client is None or _client_token != token:
         if not token:
+            logger.warning("HUGGINGFACE_TOKEN is empty – LLM enrichment will be skipped")
             return None
         _client = InferenceClient(token=token)
         _client_token = token
@@ -55,13 +59,14 @@ def get_llm_explanation(issue: dict, code: str, token: str) -> str:
     try:
         prompt = _build_prompt(issue, code)
         response = client.chat_completion(
-            model="meta-llama/Llama-3.1-8B-Instruct",
+            model="Qwen/Qwen3-Coder-Next",
             messages=[{"role": "user", "content": prompt}],
             max_tokens=512,
             temperature=0.3,
         )
         return response.choices[0].message.content
     except Exception as e:
+        logger.error("LLM service error for %s: %s", issue.get("file", "?"), e)
         return f"[!] LLM service error: {e}"
 
 
@@ -116,14 +121,26 @@ def enrich_issues_with_llm(
     enable_llm: bool,
     token: str = "",
     max_workers: int = 10,
-) -> list:
-    """Add LLM analysis fields to each issue using parallel requests."""
+) -> tuple[list, str]:
+    """Add LLM analysis fields to each issue using parallel requests.
+
+    Returns (issues, llm_status) where llm_status is one of:
+      "completed"  – LLM enrichment ran successfully
+      "skipped"    – enable_llm was False
+      "no_token"   – enable_llm was True but HUGGINGFACE_TOKEN is empty
+    """
     empty = {"summary": "", "classification": "", "fix": ""}
 
     if not enable_llm:
         for issue in issues:
             issue["llm_analysis"] = dict(empty)
-        return issues
+        return issues, "skipped"
+
+    if not token:
+        logger.warning("LLM enrichment requested but HUGGINGFACE_TOKEN is empty – skipping")
+        for issue in issues:
+            issue["llm_analysis"] = dict(empty)
+        return issues, "no_token"
 
     tasks = []
     for i, issue in enumerate(issues):
@@ -142,4 +159,4 @@ def enrich_issues_with_llm(
                 idx = futures[future][0]
                 issues[idx]["llm_analysis"] = dict(empty)
 
-    return issues
+    return issues, "completed"

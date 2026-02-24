@@ -75,6 +75,7 @@ async def update_scan_results(
     statistics: dict,
     fuzzy_inputs: dict,
     issues: list,
+    error_message: Optional[str] = None,
 ) -> None:
     now = datetime.now(timezone.utc)
     await session.execute(
@@ -87,6 +88,7 @@ async def update_scan_results(
             statistics=statistics,
             fuzzy_inputs=fuzzy_inputs,
             issues=issues,
+            error_message=error_message,
             completed_at=now,
         )
     )
