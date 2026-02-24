@@ -2,29 +2,20 @@
 
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
-import threading
-
 from huggingface_hub import InferenceClient
 
 _client = None
 _client_token = None
-_client_lock = threading.Lock()
 
 
 def _get_client(token: str):
     """Get or create the singleton InferenceClient."""
     global _client, _client_token
-
-    # Fast path: no token means we cannot create a client at all.
-    if not token:
-        return None
-
-    # Double-checked locking to safely initialize or update the singleton.
     if _client is None or _client_token != token:
-        with _client_lock:
-            if _client is None or _client_token != token:
-                _client = InferenceClient(token=token)
-                _client_token = token
+        if not token:
+            return None
+        _client = InferenceClient(token=token)
+        _client_token = token
     return _client
 
 
@@ -64,7 +55,7 @@ def get_llm_explanation(issue: dict, code: str, token: str) -> str:
     try:
         prompt = _build_prompt(issue, code)
         response = client.chat_completion(
-            model="Qwen/Qwen3-Coder-Next",
+            model="meta-llama/Llama-3.1-8B-Instruct",
             messages=[{"role": "user", "content": prompt}],
             max_tokens=512,
             temperature=0.3,
@@ -124,7 +115,7 @@ def enrich_issues_with_llm(
     issues: list,
     enable_llm: bool,
     token: str = "",
-    max_workers: int = 7,
+    max_workers: int = 10,
 ) -> list:
     """Add LLM analysis fields to each issue using parallel requests."""
     empty = {"summary": "", "classification": "", "fix": ""}

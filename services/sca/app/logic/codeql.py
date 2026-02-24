@@ -25,7 +25,8 @@ def run_codeql_analysis(
         f"--language={config['codeql_lang']}",
         "--source-root", str(workspace),
         "--overwrite",
-        "--threads=0",
+        "--threads=2",
+        "--ram=4096",
     ]
 
     if config.get("buildless", False):
@@ -49,7 +50,8 @@ def run_codeql_analysis(
         config["queries"],
         "--format=sarifv2.1.0",
         "--output", str(sarif_path),
-        "--threads=0",
+        "--threads=2",
+        "--ram=4096",
         "--download",
     ]
 

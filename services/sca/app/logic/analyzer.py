@@ -64,9 +64,10 @@ def _extract_code(
 
 
 def _compute_risk(severity: str, category: str, frequency: int) -> float:
-    # TBC
-    pass
-
+    """Compute risk score from severity, category, and frequency."""
+    s = SEVERITY_WEIGHT.get(severity, 2)
+    c = CATEGORY_WEIGHT.get(category, 0.5)
+    return round(s * c * (1 + 0.1 * (frequency - 1)), 2)
 
 
 def process_issues(
