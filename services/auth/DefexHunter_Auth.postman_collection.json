@@ -1,53 +1,40 @@
 {
   "info": {
-    "_postman_id": "defexhunter-auth-collection-2026",
-    "name": "DefexHunter — Auth",
-    "description": "Complete authentication & authorization test suite for DefexHunter Backend.\n\nBase URL: http://localhost:8000/api/v1\n\n**Before running:**\n1. Start server: `uvicorn app.main:app --reload`\n2. Make sure PostgreSQL is running and migrations are applied\n3. Set the `base_url` environment variable\n\n**Cookie handling:** Postman stores access_token and refresh_token cookies automatically after login/signup.",
+    "_postman_id": "defexhunter-auth-collection-2026-v2",
+    "name": "DefexHunter — Auth (Bearer Token)",
+    "description": "Complete authentication & authorization test suite for DefexHunter Backend.\n\nBase URL: http://localhost:8000/api/v1\n\n**Auth model:** Bearer token (no cookies).\n- Signup (two-step OTP): POST /signup/email → OTP sent, POST /signup/email/verify → tokens.\n- Login → returns `access_token` + `refresh_token` in JSON body.\n- All protected endpoints → `Authorization: Bearer <access_token>` header.\n- Refresh → POST body `{\"refresh_token\": \"...\"}` → new `access_token`.\n- Logout → POST body `{\"refresh_token\": \"...\"}` → token revoked in DB.\n\n**Before running:**\n1. Start server: `uvicorn app.main:app --reload`\n2. Make sure PostgreSQL is running and migrations are applied (`alembic upgrade head`)\n3. Set MAIL_* env vars so OTP emails are delivered\n4. Collection variables `access_token` and `refresh_token` are auto-saved by test scripts.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
-    {
-      "key": "base_url",
-      "value": "http://localhost:8000/api/v1",
-      "type": "string"
-    }
+    { "key": "base_url",      "value": "http://localhost:8000/api/v1", "type": "string" },
+    { "key": "access_token",  "value": "", "type": "string" },
+    { "key": "refresh_token", "value": "", "type": "string" },
+    { "key": "user_id",       "value": "", "type": "string" },
+    { "key": "signup_email",  "value": "", "type": "string" }
   ],
   "item": [
+
     {
-      "name": "🟢 Email Signup",
+      "name": "🟢 Email Signup (OTP Two-Step)",
+      "description": "Step 1: POST /signup/email  → OTP sent to inbox (202)\nStep 2: POST /signup/email/verify  → submit OTP → tokens (201)\n\nRun requests in order: 1a → 1b → edge cases.",
       "item": [
         {
-          "name": "1 — New User (Success)",
+          "name": "1a — Initiate Signup (202 — OTP sent)",
           "event": [
             {
               "listen": "test",
               "script": {
                 "exec": [
-                  "pm.test('Status is 201 Created', function () {",
-                  "    pm.response.to.have.status(201);",
+                  "pm.test('Status 202 Accepted', () => pm.response.to.have.status(202));",
+                  "const j = pm.response.json();",
+                  "pm.test('Has detail message', () => pm.expect(j).to.have.property('detail'));",
+                  "pm.test('Has email echo',     () => pm.expect(j).to.have.property('email'));",
+                  "pm.test('Detail mentions verification code', () => {",
+                  "    pm.expect(j.detail).to.include('verification code');",
                   "});",
-                  "pm.test('Response has email field', function () {",
-                  "    var json = pm.response.json();",
-                  "    pm.expect(json).to.have.property('email');",
-                  "    pm.expect(json.email).to.eql('testuser@example.com');",
-                  "});",
-                  "pm.test('Role is USER', function () {",
-                  "    var json = pm.response.json();",
-                  "    pm.expect(json.role).to.eql('USER');",
-                  "});",
-                  "pm.test('github_id is null', function () {",
-                  "    var json = pm.response.json();",
-                  "    pm.expect(json.github_id).to.be.null;",
-                  "});",
-                  "pm.test('access_token cookie is set', function () {",
-                  "    pm.expect(pm.cookies.has('access_token')).to.be.true;",
-                  "});",
-                  "pm.test('refresh_token cookie is set', function () {",
-                  "    pm.expect(pm.cookies.has('refresh_token')).to.be.true;",
-                  "});",
-                  "// Save user id for later tests",
-                  "var json = pm.response.json();",
-                  "pm.collectionVariables.set('user_id', json.id);"
+                  "// Save email for the verify step",
+                  "pm.collectionVariables.set('signup_email', j.email);",
+                  "console.log('OTP sent to:', j.email, '— check your inbox and paste the code into 1b');"
                 ],
                 "type": "text/javascript"
               }
@@ -55,37 +42,58 @@
           ],
           "request": {
             "method": "POST",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
             "body": {
               "mode": "raw",
               "raw": "{\n  \"email\": \"testuser@example.com\",\n  \"password\": \"Test@1234\"\n}"
             },
-            "url": {
-              "raw": "{{base_url}}/auth/signup/email",
-              "host": ["{{base_url}}"],
-              "path": ["auth", "signup", "email"]
-            },
-            "description": "✅ Expected: 201 Created\nCreates a new user with email + hashed password.\nSets access_token and refresh_token HttpOnly cookies."
+            "url": { "raw": "{{base_url}}/auth/signup/email", "host": ["{{base_url}}"], "path": ["auth","signup","email"] },
+            "description": "Validates password strength, stores a pending OTP, and sends it to the email address. Does NOT create the user yet."
           }
         },
         {
-          "name": "2 — Duplicate Email (Conflict)",
+          "name": "1b — Verify OTP (201 — account created, tokens issued)",
           "event": [
             {
               "listen": "test",
               "script": {
                 "exec": [
-                  "pm.test('Status is 409 Conflict', function () {",
-                  "    pm.response.to.have.status(409);",
-                  "});",
-                  "pm.test('Error detail is correct', function () {",
-                  "    var json = pm.response.json();",
-                  "    pm.expect(json.detail).to.eql('Email already registered.');",
+                  "pm.test('Status 201 Created', () => pm.response.to.have.status(201));",
+                  "const j = pm.response.json();",
+                  "pm.test('Has access_token',     () => pm.expect(j).to.have.property('access_token'));",
+                  "pm.test('Has refresh_token',    () => pm.expect(j).to.have.property('refresh_token'));",
+                  "pm.test('token_type is bearer', () => pm.expect(j.token_type).to.eql('bearer'));",
+                  "// Persist tokens for all subsequent requests",
+                  "pm.collectionVariables.set('access_token',  j.access_token);",
+                  "pm.collectionVariables.set('refresh_token', j.refresh_token);",
+                  "console.log('Signup complete — tokens saved.');"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"testuser@example.com\",\n  \"otp\": \"PASTE_OTP_HERE\"\n}"
+            },
+            "url": { "raw": "{{base_url}}/auth/signup/email/verify", "host": ["{{base_url}}"], "path": ["auth","signup","email","verify"] },
+            "description": "Paste the 6-digit OTP received by email. On success, the user is created and tokens are returned."
+          }
+        },
+        {
+          "name": "2 — Wrong OTP (400)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 400', () => pm.response.to.have.status(400));",
+                  "pm.test('Vague error — no user enumeration', () => {",
+                  "    const detail = pm.response.json().detail;",
+                  "    pm.expect(detail).to.include('Invalid or expired');",
                   "});"
                 ],
                 "type": "text/javascript"
@@ -94,37 +102,73 @@
           ],
           "request": {
             "method": "POST",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"testuser@example.com\",\n  \"otp\": \"000000\"\n}"
+            },
+            "url": { "raw": "{{base_url}}/auth/signup/email/verify", "host": ["{{base_url}}"], "path": ["auth","signup","email","verify"] }
+          }
+        },
+        {
+          "name": "3 — Duplicate Email After Verified (409)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 409 Conflict', () => pm.response.to.have.status(409));",
+                  "pm.test('Detail says already registered', () => {",
+                  "    pm.expect(pm.response.json().detail).to.include('already registered');",
+                  "});"
+                ],
+                "type": "text/javascript"
               }
-            ],
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
             "body": {
               "mode": "raw",
               "raw": "{\n  \"email\": \"testuser@example.com\",\n  \"password\": \"Test@1234\"\n}"
             },
-            "url": {
-              "raw": "{{base_url}}/auth/signup/email",
-              "host": ["{{base_url}}"],
-              "path": ["auth", "signup", "email"]
-            },
-            "description": "🔴 Expected: 409 Conflict\nSend the same email again — should be rejected."
+            "url": { "raw": "{{base_url}}/auth/signup/email", "host": ["{{base_url}}"], "path": ["auth","signup","email"] }
           }
         },
         {
-          "name": "3 — Weak Password (Validation Error)",
+          "name": "4 — Weak Password (422)",
           "event": [
             {
               "listen": "test",
               "script": {
                 "exec": [
-                  "pm.test('Status is 422 Unprocessable Entity', function () {",
-                  "    pm.response.to.have.status(422);",
-                  "});",
-                  "pm.test('Error mentions password requirements', function () {",
-                  "    var json = pm.response.json();",
-                  "    pm.expect(json.detail).to.include('Password must be at least 8 characters');",
+                  "pm.test('Status 422', () => pm.response.to.have.status(422));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"weak@example.com\",\n  \"password\": \"password\"\n}"
+            },
+            "url": { "raw": "{{base_url}}/auth/signup/email", "host": ["{{base_url}}"], "path": ["auth","signup","email"] }
+          }
+        },
+        {
+          "name": "5 — Resend OTP (overwrites old code, 202)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 202 Accepted', () => pm.response.to.have.status(202));",
+                  "pm.test('New OTP sent', () => {",
+                  "    pm.expect(pm.response.json().detail).to.include('verification code');",
                   "});"
                 ],
                 "type": "text/javascript"
@@ -133,84 +177,34 @@
           ],
           "request": {
             "method": "POST",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"email\": \"weak@example.com\",\n  \"password\": \"1234\"\n}"
+              "raw": "{\n  \"email\": \"newuser2@example.com\",\n  \"password\": \"Test@1234\"\n}"
             },
-            "url": {
-              "raw": "{{base_url}}/auth/signup/email",
-              "host": ["{{base_url}}"],
-              "path": ["auth", "signup", "email"]
-            },
-            "description": "🔴 Expected: 422 Unprocessable Entity\nPassword doesn't meet strength requirements."
-          }
-        },
-        {
-          "name": "4 — Invalid Email Format",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "exec": [
-                  "pm.test('Status is 422 Unprocessable Entity', function () {",
-                  "    pm.response.to.have.status(422);",
-                  "});"
-                ],
-                "type": "text/javascript"
-              }
-            }
-          ],
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"email\": \"not-an-email\",\n  \"password\": \"Test@1234\"\n}"
-            },
-            "url": {
-              "raw": "{{base_url}}/auth/signup/email",
-              "host": ["{{base_url}}"],
-              "path": ["auth", "signup", "email"]
-            },
-            "description": "🔴 Expected: 422 Unprocessable Entity\nPydantic rejects malformed email."
+            "url": { "raw": "{{base_url}}/auth/signup/email", "host": ["{{base_url}}"], "path": ["auth","signup","email"] },
+            "description": "Calling /signup/email again for the same email before verifying will overwrite the old OTP with a fresh one."
           }
         }
       ]
     },
+
     {
-      "name": "🔵 Email Login",
+      "name": "🔑 Email Login",
       "item": [
         {
-          "name": "5 — Correct Credentials (Success)",
+          "name": "4 — Correct Credentials (200)",
           "event": [
             {
               "listen": "test",
               "script": {
                 "exec": [
-                  "pm.test('Status is 200 OK', function () {",
-                  "    pm.response.to.have.status(200);",
-                  "});",
-                  "pm.test('Response has email field', function () {",
-                  "    var json = pm.response.json();",
-                  "    pm.expect(json.email).to.eql('testuser@example.com');",
-                  "});",
-                  "pm.test('access_token cookie is set', function () {",
-                  "    pm.expect(pm.cookies.has('access_token')).to.be.true;",
-                  "});",
-                  "pm.test('refresh_token cookie is set', function () {",
-                  "    pm.expect(pm.cookies.has('refresh_token')).to.be.true;",
-                  "});"
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const j = pm.response.json();",
+                  "pm.test('Has access_token',  () => pm.expect(j).to.have.property('access_token'));",
+                  "pm.test('Has refresh_token', () => pm.expect(j).to.have.property('refresh_token'));",
+                  "pm.collectionVariables.set('access_token',  j.access_token);",
+                  "pm.collectionVariables.set('refresh_token', j.refresh_token);"
                 ],
                 "type": "text/javascript"
               }
@@ -218,37 +212,24 @@
           ],
           "request": {
             "method": "POST",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
             "body": {
               "mode": "raw",
               "raw": "{\n  \"email\": \"testuser@example.com\",\n  \"password\": \"Test@1234\"\n}"
             },
-            "url": {
-              "raw": "{{base_url}}/auth/login/email",
-              "host": ["{{base_url}}"],
-              "path": ["auth", "login", "email"]
-            },
-            "description": "✅ Expected: 200 OK\nCorrect email + password — returns user data and sets cookies."
+            "url": { "raw": "{{base_url}}/auth/login/email", "host": ["{{base_url}}"], "path": ["auth","login","email"] }
           }
         },
         {
-          "name": "6 — Wrong Password",
+          "name": "5 — Wrong Password (401)",
           "event": [
             {
               "listen": "test",
               "script": {
                 "exec": [
-                  "pm.test('Status is 401 Unauthorized', function () {",
-                  "    pm.response.to.have.status(401);",
-                  "});",
-                  "pm.test('Generic error message (no hint which field is wrong)', function () {",
-                  "    var json = pm.response.json();",
-                  "    pm.expect(json.detail).to.eql('Invalid credentials.');",
+                  "pm.test('Status 401', () => pm.response.to.have.status(401));",
+                  "pm.test('Generic credentials error', () => {",
+                  "    pm.expect(pm.response.json().detail).to.include('Invalid credentials');",
                   "});"
                 ],
                 "type": "text/javascript"
@@ -257,37 +238,26 @@
           ],
           "request": {
             "method": "POST",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
             "body": {
               "mode": "raw",
               "raw": "{\n  \"email\": \"testuser@example.com\",\n  \"password\": \"WrongPass@99\"\n}"
             },
-            "url": {
-              "raw": "{{base_url}}/auth/login/email",
-              "host": ["{{base_url}}"],
-              "path": ["auth", "login", "email"]
-            },
-            "description": "🔴 Expected: 401 Unauthorized\nCorrect email, wrong password. Same generic message as unknown email — never reveals which."
+            "url": { "raw": "{{base_url}}/auth/login/email", "host": ["{{base_url}}"], "path": ["auth","login","email"] }
           }
         },
         {
-          "name": "7 — Unknown Email",
+          "name": "6 — Unknown Email (401)",
           "event": [
             {
               "listen": "test",
               "script": {
                 "exec": [
-                  "pm.test('Status is 401 Unauthorized', function () {",
-                  "    pm.response.to.have.status(401);",
-                  "});",
-                  "pm.test('Generic error message (same as wrong password)', function () {",
-                  "    var json = pm.response.json();",
-                  "    pm.expect(json.detail).to.eql('Invalid credentials.');",
+                  "pm.test('Status 401', () => pm.response.to.have.status(401));",
+                  "pm.test('Generic credentials error — email not leaked', () => {",
+                  "    const detail = pm.response.json().detail;",
+                  "    pm.expect(detail).to.not.include('not found');",
+                  "    pm.expect(detail).to.include('Invalid credentials');",
                   "});"
                 ],
                 "type": "text/javascript"
@@ -296,37 +266,24 @@
           ],
           "request": {
             "method": "POST",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
             "body": {
               "mode": "raw",
               "raw": "{\n  \"email\": \"nobody@example.com\",\n  \"password\": \"Test@1234\"\n}"
             },
-            "url": {
-              "raw": "{{base_url}}/auth/login/email",
-              "host": ["{{base_url}}"],
-              "path": ["auth", "login", "email"]
-            },
-            "description": "🔴 Expected: 401 Unauthorized\nEmail does not exist — same message as wrong password."
+            "url": { "raw": "{{base_url}}/auth/login/email", "host": ["{{base_url}}"], "path": ["auth","login","email"] }
           }
         },
         {
-          "name": "8 — GitHub-Only Account Tries Email Login",
+          "name": "7 — GitHub-only Account Tries Email Login (400)",
           "event": [
             {
               "listen": "test",
               "script": {
                 "exec": [
-                  "pm.test('Status is 400 Bad Request', function () {",
-                  "    pm.response.to.have.status(400);",
-                  "});",
-                  "pm.test('Correct GitHub-only error message', function () {",
-                  "    var json = pm.response.json();",
-                  "    pm.expect(json.detail).to.eql('This account uses GitHub authentication.');",
+                  "pm.test('Status 400', () => pm.response.to.have.status(400));",
+                  "pm.test('Tells user to use GitHub', () => {",
+                  "    pm.expect(pm.response.json().detail).to.include('GitHub authentication');",
                   "});"
                 ],
                 "type": "text/javascript"
@@ -335,45 +292,51 @@
           ],
           "request": {
             "method": "POST",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"email\": \"github-only-user@example.com\",\n  \"password\": \"Test@1234\"\n}"
+              "raw": "{\n  \"email\": \"githubonly@example.com\",\n  \"password\": \"Test@1234\"\n}"
             },
-            "url": {
-              "raw": "{{base_url}}/auth/login/email",
-              "host": ["{{base_url}}"],
-              "path": ["auth", "login", "email"]
-            },
-            "description": "🔴 Expected: 400 Bad Request\nUser was created via GitHub OAuth (password_hash = NULL).\nFirst create a GitHub-only user via the /auth/github/callback flow, then try this."
+            "url": { "raw": "{{base_url}}/auth/login/email", "host": ["{{base_url}}"], "path": ["auth","login","email"] }
           }
         }
       ]
     },
+
     {
-      "name": "🔄 Token & Session",
+      "name": "🔄 Token Lifecycle",
       "item": [
         {
-          "name": "9 — Get Current User (/me) — Authenticated",
+          "name": "8 — Get Current User /me (200)",
           "event": [
             {
               "listen": "test",
               "script": {
                 "exec": [
-                  "pm.test('Status is 200 OK', function () {",
-                  "    pm.response.to.have.status(200);",
-                  "});",
-                  "pm.test('Returns user object', function () {",
-                  "    var json = pm.response.json();",
-                  "    pm.expect(json).to.have.property('id');",
-                  "    pm.expect(json).to.have.property('email');",
-                  "    pm.expect(json).to.have.property('role');",
-                  "});"
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const j = pm.response.json();",
+                  "pm.test('Has email', () => pm.expect(j).to.have.property('email'));",
+                  "pm.test('Has role',  () => pm.expect(j).to.have.property('role'));",
+                  "pm.collectionVariables.set('user_id', j.id);"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{access_token}}" }],
+            "url": { "raw": "{{base_url}}/auth/me", "host": ["{{base_url}}"], "path": ["auth","me"] }
+          }
+        },
+        {
+          "name": "9 — /me No Token (403)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 403', () => pm.response.to.have.status(403));"
                 ],
                 "type": "text/javascript"
               }
@@ -382,38 +345,17 @@
           "request": {
             "method": "GET",
             "header": [],
-            "url": {
-              "raw": "{{base_url}}/auth/me",
-              "host": ["{{base_url}}"],
-              "path": ["auth", "me"]
-            },
-            "description": "✅ Expected: 200 OK\nRun this AFTER login/signup. Postman sends the access_token cookie automatically."
+            "url": { "raw": "{{base_url}}/auth/me", "host": ["{{base_url}}"], "path": ["auth","me"] }
           }
         },
         {
-          "name": "10 — Get Current User (/me) — No Cookie",
+          "name": "10 — /me Invalid Token (401)",
           "event": [
-            {
-              "listen": "prerequest",
-              "script": {
-                "exec": [
-                  "// Manually clear the cookie for this test",
-                  "pm.cookies.clear('localhost', 'access_token');"
-                ],
-                "type": "text/javascript"
-              }
-            },
             {
               "listen": "test",
               "script": {
                 "exec": [
-                  "pm.test('Status is 401 Unauthorized', function () {",
-                  "    pm.response.to.have.status(401);",
-                  "});",
-                  "pm.test('Not authenticated message', function () {",
-                  "    var json = pm.response.json();",
-                  "    pm.expect(json.detail).to.eql('Not authenticated.');",
-                  "});"
+                  "pm.test('Status 401', () => pm.response.to.have.status(401));"
                 ],
                 "type": "text/javascript"
               }
@@ -421,31 +363,69 @@
           ],
           "request": {
             "method": "GET",
-            "header": [],
-            "url": {
-              "raw": "{{base_url}}/auth/me",
-              "host": ["{{base_url}}"],
-              "path": ["auth", "me"]
-            },
-            "description": "🔴 Expected: 401 Unauthorized\nNo access_token cookie present — unauthenticated request."
+            "header": [{ "key": "Authorization", "value": "Bearer this.is.not.a.valid.token" }],
+            "url": { "raw": "{{base_url}}/auth/me", "host": ["{{base_url}}"], "path": ["auth","me"] }
           }
         },
         {
-          "name": "11 — Refresh Access Token",
+          "name": "11 — Refresh Access Token (200)",
           "event": [
             {
               "listen": "test",
               "script": {
                 "exec": [
-                  "pm.test('Status is 200 OK', function () {",
-                  "    pm.response.to.have.status(200);",
-                  "});",
-                  "pm.test('Success detail message', function () {",
-                  "    var json = pm.response.json();",
-                  "    pm.expect(json.detail).to.eql('Access token refreshed.');",
-                  "});",
-                  "pm.test('New access_token cookie is set', function () {",
-                  "    pm.expect(pm.cookies.has('access_token')).to.be.true;",
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const j = pm.response.json();",
+                  "pm.test('Has new access_token', () => pm.expect(j).to.have.property('access_token'));",
+                  "pm.collectionVariables.set('access_token', j.access_token);"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"refresh_token\": \"{{refresh_token}}\"\n}"
+            },
+            "url": { "raw": "{{base_url}}/auth/refresh", "host": ["{{base_url}}"], "path": ["auth","refresh"] }
+          }
+        },
+        {
+          "name": "12 — Refresh with Invalid Token (401)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 401', () => pm.response.to.have.status(401));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"refresh_token\": \"invalid.token.here\"\n}"
+            },
+            "url": { "raw": "{{base_url}}/auth/refresh", "host": ["{{base_url}}"], "path": ["auth","refresh"] }
+          }
+        },
+        {
+          "name": "13 — Logout (revokes refresh token)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Logout message', () => {",
+                  "    pm.expect(pm.response.json().detail).to.include('logged out');",
                   "});"
                 ],
                 "type": "text/javascript"
@@ -454,33 +434,24 @@
           ],
           "request": {
             "method": "POST",
-            "header": [],
-            "url": {
-              "raw": "{{base_url}}/auth/refresh",
-              "host": ["{{base_url}}"],
-              "path": ["auth", "refresh"]
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"refresh_token\": \"{{refresh_token}}\"\n}"
             },
-            "description": "✅ Expected: 200 OK\nUses the refresh_token cookie to issue a new access_token.\nRun AFTER login — Postman sends the cookie automatically."
+            "url": { "raw": "{{base_url}}/auth/logout", "host": ["{{base_url}}"], "path": ["auth","logout"] }
           }
         },
         {
-          "name": "12 — Refresh — No Cookie (Unauthorized)",
+          "name": "14 — Refresh After Logout (401 — token revoked)",
           "event": [
-            {
-              "listen": "prerequest",
-              "script": {
-                "exec": [
-                  "pm.cookies.clear('localhost', 'refresh_token');"
-                ],
-                "type": "text/javascript"
-              }
-            },
             {
               "listen": "test",
               "script": {
                 "exec": [
-                  "pm.test('Status is 401 Unauthorized', function () {",
-                  "    pm.response.to.have.status(401);",
+                  "pm.test('Status 401 — token is revoked', () => pm.response.to.have.status(401));",
+                  "pm.test('Error says revoked or does not exist', () => {",
+                  "    pm.expect(pm.response.json().detail).to.include('revoked');",
                   "});"
                 ],
                 "type": "text/javascript"
@@ -489,125 +460,44 @@
           ],
           "request": {
             "method": "POST",
-            "header": [],
-            "url": {
-              "raw": "{{base_url}}/auth/refresh",
-              "host": ["{{base_url}}"],
-              "path": ["auth", "refresh"]
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"refresh_token\": \"{{refresh_token}}\"\n}"
             },
-            "description": "🔴 Expected: 401 Unauthorized\nNo refresh_token cookie — cannot issue a new access token."
-          }
-        },
-        {
-          "name": "13 — Logout",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "exec": [
-                  "pm.test('Status is 200 OK', function () {",
-                  "    pm.response.to.have.status(200);",
-                  "});",
-                  "pm.test('Logout success message', function () {",
-                  "    var json = pm.response.json();",
-                  "    pm.expect(json.detail).to.eql('Successfully logged out.');",
-                  "});"
-                ],
-                "type": "text/javascript"
-              }
-            }
-          ],
-          "request": {
-            "method": "POST",
-            "header": [],
-            "url": {
-              "raw": "{{base_url}}/auth/logout",
-              "host": ["{{base_url}}"],
-              "path": ["auth", "logout"]
-            },
-            "description": "✅ Expected: 200 OK\nClears access_token and refresh_token cookies.\nCalling /me after this returns 401."
-          }
-        },
-        {
-          "name": "14 — /me After Logout (Unauthorized)",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "exec": [
-                  "pm.test('Status is 401 Unauthorized', function () {",
-                  "    pm.response.to.have.status(401);",
-                  "});",
-                  "pm.test('Not authenticated after logout', function () {",
-                  "    var json = pm.response.json();",
-                  "    pm.expect(json.detail).to.eql('Not authenticated.');",
-                  "});"
-                ],
-                "type": "text/javascript"
-              }
-            }
-          ],
-          "request": {
-            "method": "GET",
-            "header": [],
-            "url": {
-              "raw": "{{base_url}}/auth/me",
-              "host": ["{{base_url}}"],
-              "path": ["auth", "me"]
-            },
-            "description": "🔴 Expected: 401 Unauthorized\nRun this immediately AFTER request 13 (Logout).\nCookies are gone — session is terminated."
+            "url": { "raw": "{{base_url}}/auth/refresh", "host": ["{{base_url}}"], "path": ["auth","refresh"] }
           }
         }
       ]
     },
+
     {
-      "name": "🐙 GitHub OAuth",
+      "name": "🔗 GitHub OAuth",
       "item": [
         {
-          "name": "15 — Trigger GitHub Redirect (Browser Only)",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "exec": [
-                  "pm.test('Status is 302 redirect OR 200 if redirect is followed', function () {",
-                  "    pm.expect(pm.response.code).to.be.oneOf([200, 302]);",
-                  "});"
-                ],
-                "type": "text/javascript"
-              }
-            }
-          ],
+          "name": "15 — Initiate GitHub Login (open in browser)",
           "request": {
             "method": "GET",
             "header": [],
-            "url": {
-              "raw": "{{base_url}}/auth/github",
-              "host": ["{{base_url}}"],
-              "path": ["auth", "github"]
-            },
-            "description": "⚠️ This will redirect to GitHub.\n\nFor full OAuth testing:\n1. Open http://localhost:8000/api/v1/auth/github in your BROWSER\n2. Authorize on GitHub\n3. Copy the `code` param from the callback URL\n4. Paste it into request #16 below"
+            "url": { "raw": "{{base_url}}/auth/github", "host": ["{{base_url}}"], "path": ["auth","github"] },
+            "description": "Open this URL in a browser. GitHub redirects back to /github/callback?code=...&state=...\nThe state contains an HMAC signature — no cookie needed.\nThe callback returns {\"access_token\": ..., \"refresh_token\": ...} in JSON."
           }
         },
         {
-          "name": "16 — GitHub Callback (Paste code here)",
+          "name": "16 — GitHub Callback (manual — paste code+state from browser)",
           "event": [
             {
               "listen": "test",
               "script": {
                 "exec": [
-                  "pm.test('Status is 200 OK', function () {",
-                  "    pm.response.to.have.status(200);",
-                  "});",
-                  "pm.test('Returns user object', function () {",
-                  "    var json = pm.response.json();",
-                  "    pm.expect(json).to.have.property('email');",
-                  "    pm.expect(json).to.have.property('github_id');",
-                  "    pm.expect(json.github_id).to.not.be.null;",
-                  "});",
-                  "pm.test('access_token cookie is set', function () {",
-                  "    pm.expect(pm.cookies.has('access_token')).to.be.true;",
-                  "});"
+                  "if (pm.response.code === 200) {",
+                  "    const j = pm.response.json();",
+                  "    pm.collectionVariables.set('access_token',  j.access_token);",
+                  "    pm.collectionVariables.set('refresh_token', j.refresh_token);",
+                  "    pm.test('Got tokens', () => pm.expect(j).to.have.property('access_token'));",
+                  "} else {",
+                  "    pm.test('Unexpected status: ' + pm.response.code, () => false);",
+                  "}"
                 ],
                 "type": "text/javascript"
               }
@@ -617,34 +507,24 @@
             "method": "GET",
             "header": [],
             "url": {
-              "raw": "{{base_url}}/auth/github/callback?code=PASTE_CODE_HERE",
+              "raw": "{{base_url}}/auth/github/callback?code=PASTE_CODE_HERE&state=PASTE_STATE_HERE",
               "host": ["{{base_url}}"],
-              "path": ["auth", "github", "callback"],
+              "path": ["auth","github","callback"],
               "query": [
-                {
-                  "key": "code",
-                  "value": "PASTE_CODE_HERE",
-                  "description": "Replace with the code from GitHub's redirect URL"
-                }
+                { "key": "code",  "value": "PASTE_CODE_HERE" },
+                { "key": "state", "value": "PASTE_STATE_HERE" }
               ]
-            },
-            "description": "✅ Expected: 200 OK (GitHub-authorized user)\n\nHandles all GitHub scenarios:\n- 3️⃣ First-time GitHub user → creates account\n- 4️⃣ Email already exists → links github_id to existing account\n- 8️⃣ Returning GitHub user → logs in\n- 5️⃣ No verified email → 400 error\n\n⚠️ Replace PASTE_CODE_HERE with the real code from Step 15.\nCodes expire in 10 minutes and are single-use."
+            }
           }
         },
         {
-          "name": "17 — GitHub Callback — No Verified Email (400)",
+          "name": "17 — GitHub Callback — No State (400)",
           "event": [
             {
               "listen": "test",
               "script": {
                 "exec": [
-                  "pm.test('Status is 400 Bad Request', function () {",
-                  "    pm.response.to.have.status(400);",
-                  "});",
-                  "pm.test('Verified email required message', function () {",
-                  "    var json = pm.response.json();",
-                  "    pm.expect(json.detail).to.eql('A verified GitHub email is required.');",
-                  "});"
+                  "pm.test('Status 400 — missing state', () => pm.response.to.have.status(400));"
                 ],
                 "type": "text/javascript"
               }
@@ -654,38 +534,37 @@
             "method": "GET",
             "header": [],
             "url": {
-              "raw": "{{base_url}}/auth/github/callback?code=EXPIRED_OR_INVALID_CODE",
+              "raw": "{{base_url}}/auth/github/callback?code=fakecode",
               "host": ["{{base_url}}"],
-              "path": ["auth", "github", "callback"],
-              "query": [
-                {
-                  "key": "code",
-                  "value": "EXPIRED_OR_INVALID_CODE"
-                }
-              ]
-            },
-            "description": "🔴 Expected: 400 Bad Request\nScenario 5 — GitHub account has no verified primary email.\nThis will also trigger with an expired/invalid code (400 from GitHub itself)."
+              "path": ["auth","github","callback"],
+              "query": [{ "key": "code", "value": "fakecode" }]
+            }
+          }
+        },
+        {
+          "name": "18 — Connect GitHub (needs valid access_token)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{access_token}}" }],
+            "url": { "raw": "{{base_url}}/auth/github/connect", "host": ["{{base_url}}"], "path": ["auth","github","connect"] },
+            "description": "Open in browser with a valid access_token cookie or use curl.\nRedirects to GitHub. On callback the github_id is linked to your email account."
           }
         }
       ]
     },
+
     {
-      "name": "🛡️ Authorization / Roles",
+      "name": "🏥 Health",
       "item": [
         {
-          "name": "18 — USER accesses /me (Allowed)",
+          "name": "19 — Health Check",
           "event": [
             {
               "listen": "test",
               "script": {
                 "exec": [
-                  "pm.test('Status is 200 OK', function () {",
-                  "    pm.response.to.have.status(200);",
-                  "});",
-                  "pm.test('Role is USER', function () {",
-                  "    var json = pm.response.json();",
-                  "    pm.expect(json.role).to.eql('USER');",
-                  "});"
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Status ok', () => pm.expect(pm.response.json().status).to.eql('ok'));"
                 ],
                 "type": "text/javascript"
               }
@@ -694,46 +573,12 @@
           "request": {
             "method": "GET",
             "header": [],
-            "url": {
-              "raw": "{{base_url}}/auth/me",
-              "host": ["{{base_url}}"],
-              "path": ["auth", "me"]
-            },
-            "description": "✅ Expected: 200 OK\nA regular USER can access their own profile.\nRun after login as a USER."
-          }
-        },
-        {
-          "name": "19 — Health Check (Public, No Auth)",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "exec": [
-                  "pm.test('Status is 200 OK', function () {",
-                  "    pm.response.to.have.status(200);",
-                  "});",
-                  "pm.test('Status is ok', function () {",
-                  "    var json = pm.response.json();",
-                  "    pm.expect(json.status).to.eql('ok');",
-                  "});"
-                ],
-                "type": "text/javascript"
-              }
-            }
-          ],
-          "request": {
-            "method": "GET",
-            "header": [],
-            "url": {
-              "raw": "http://localhost:8000/health",
-              "host": ["http://localhost:8000"],
-              "path": ["health"]
-            },
-            "description": "✅ Expected: 200 OK\nPublic health check endpoint — no authentication needed."
+            "url": { "raw": "http://localhost:8000/health", "host": ["http://localhost:8000"], "path": ["health"] }
           }
         }
       ]
     }
+
   ]
 }
 
