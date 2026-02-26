@@ -7,7 +7,7 @@ or when a new OTP is requested for the same email (overwrite).
 
 from datetime import datetime, timezone
 
-from sqlalchemy import String, DateTime, Boolean
+from sqlalchemy import String, DateTime
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.session import Base
@@ -21,6 +21,10 @@ class EmailVerification(Base):
 
     # SHA-256 hex digest of the 6-digit OTP — raw code is never stored
     otp_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+
+    # user profile data supplied at signup — kept here until OTP is verified
+    first_name: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    last_name: Mapped[str | None] = mapped_column(String(100), nullable=True)
 
     # hashed password supplied at signup — kept here until OTP is verified
     password_hash: Mapped[str] = mapped_column(String(128), nullable=False)

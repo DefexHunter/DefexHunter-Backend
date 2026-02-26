@@ -14,6 +14,8 @@ async def upsert(
     otp_hash: str,
     password_hash: str,
     expires_at: datetime,
+    first_name: str | None = None,
+    last_name: str | None = None,
 ) -> EmailVerification:
     """Insert or replace the pending verification for this email.
 
@@ -28,6 +30,8 @@ async def upsert(
         otp_hash=otp_hash,
         password_hash=password_hash,
         expires_at=expires_at,
+        first_name=first_name,
+        last_name=last_name,
     )
     db.add(ev)
     await db.flush()

@@ -106,6 +106,8 @@ async def initiate_email_signup(
         otp_hash=hash_otp(otp),
         password_hash=hash_password(data.password),
         expires_at=expires_at,
+        first_name=data.first_name,
+        last_name=data.last_name,
     )
     await db.commit()
 
@@ -144,6 +146,8 @@ async def verify_email_otp(db: AsyncSession, email: str, otp: str) -> tuple[Toke
     user = User(
         email=email,
         password_hash=pending.password_hash,
+        first_name=pending.first_name,
+        last_name=pending.last_name,
         role=UserRole.USER,
     )
     user = await user_repository.create_user(db, user)

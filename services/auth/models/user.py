@@ -23,6 +23,8 @@ class User(Base):
     email: Mapped[str] = mapped_column(
         String(320), unique=True, nullable=False, index=True
     )
+    first_name: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    last_name: Mapped[str | None] = mapped_column(String(100), nullable=True)
     password_hash: Mapped[str | None] = mapped_column(String(128), nullable=True)
     github_id: Mapped[int | None] = mapped_column(unique=True, nullable=True, index=True)
     github_token_encrypted: Mapped[str | None] = mapped_column(Text, nullable=True)
