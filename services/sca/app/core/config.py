@@ -43,5 +43,8 @@ class Settings(BaseSettings):
     HUGGINGFACE_TOKEN: str = ""
     GITHUB_TOKEN: str = ""
 
+    CODEQL_THREADS: int = 0   # 0 = use all available cores
+    CODEQL_RAM: int = 6144    # MB
+
 
 settings = Settings()
