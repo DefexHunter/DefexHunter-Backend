@@ -179,7 +179,7 @@ async def enrich_issues_with_llm(
     sem = asyncio.Semaphore(max_workers)
     tasks = []
     # Map unique (code, category, rule_id) tuples to the first index that has them,
-    # so we call the LLM once per unique issue type+location and reuse for duplicates.
+    # so we call the LLM once per unique issue type and code snippet (regardless of location)
     code_to_representative: dict[tuple[str, str, str], int] = {}  # (code, category, rule_id) -> first index
     representative_to_dupes: dict[int, list[int]] = {}  # first index -> list of dupe indices
 
