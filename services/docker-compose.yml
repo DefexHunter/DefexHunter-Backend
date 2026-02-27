@@ -25,7 +25,6 @@ services:
       resources:
         limits:
           memory: 8g
-          cpus: '4'
     depends_on:
       sca-db:
         condition: service_healthy
