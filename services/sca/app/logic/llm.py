@@ -2,8 +2,11 @@
 
 import asyncio
 import logging
+import re
 
 from huggingface_hub import AsyncInferenceClient
+
+from app.core.config import settings
 
 logger = logging.getLogger("sca.llm")
 
@@ -24,7 +27,7 @@ def _get_client(token: str):
 
 
 def _build_prompt(issue: dict, code: str) -> str:
-    return f"""You are a senior engineer reviewing CodeQL findings. Be concise and precise.
+    return f"""You are a senior engineer reviewing CodeQL findings. Be concise and precise. /no_think
 
 Task:
 Analyze the issue and the code snippet. State whether it is a true positive or false positive, and provide a short, clear explanation and fix.
@@ -61,7 +64,7 @@ async def get_llm_explanation(issue: dict, code: str, token: str) -> str:
         response = await client.chat_completion(
             model="Qwen/Qwen3-Coder-Next",
             messages=[{"role": "user", "content": prompt}],
-            max_tokens=512,
+            max_tokens=settings.LLM_MAX_TOKENS,
             temperature=0.3,
         )
         return response.choices[0].message.content
@@ -74,8 +77,16 @@ def _parse_llm_response(response: str) -> dict:
     """Parse LLM response into structured fields."""
     result = {"summary": "", "classification": "", "fix": ""}
 
-    if not response or response.startswith("[!]"):
+    if not response:
         return result
+
+    # Surface API/token errors in summary so they're visible in the response
+    if response.startswith("[!]"):
+        result["summary"] = response
+        return result
+
+    # Qwen3 thinking models may wrap reasoning in <think>...</think> — strip it
+    response = re.sub(r"<think>.*?</think>", "", response, flags=re.DOTALL).strip()
 
     lines = response.strip().split("\n")
     current_field = None
@@ -105,9 +116,32 @@ def _parse_llm_response(response: str) -> dict:
 
 
 async def _process_single_issue(index: int, issue: dict, token: str, sem: asyncio.Semaphore) -> tuple:
-    """Process a single issue with LLM under a semaphore."""
-    async with sem:
-        response = await get_llm_explanation(issue, issue.get("code", ""), token)
+    """Process a single issue with LLM under a semaphore, with retry on transient errors."""
+    max_retries = 3
+    base_delay = 1.0  # seconds
+    response = "[!] LLM service error: all retries exhausted"
+
+    for attempt in range(max_retries):
+        async with sem:  # release slot during sleep so others can proceed
+            try:
+                response = await asyncio.wait_for(
+                    get_llm_explanation(issue, issue.get("code", ""), token),
+                    timeout=30.0,  # per-request hard timeout
+                )
+            except asyncio.TimeoutError:
+                response = "[!] LLM service error: request timed out"
+
+        if not response.startswith("[!] LLM service error:"):
+            break  # success
+
+        if attempt < max_retries - 1:
+            wait = base_delay * (2 ** attempt)  # 1s, 2s — sleep OUTSIDE semaphore
+            logger.warning(
+                "LLM attempt %d/%d failed for %s – retrying in %.0fs",
+                attempt + 1, max_retries, issue.get("file", "?"), wait,
+            )
+            await asyncio.sleep(wait)
+
     parsed = _parse_llm_response(response)
     return index, {
         "summary": parsed["summary"],
@@ -144,11 +178,23 @@ async def enrich_issues_with_llm(
 
     sem = asyncio.Semaphore(max_workers)
     tasks = []
+    # Map unique code snippets to the first index that has them,
+    # so we call the LLM once per unique code and reuse for duplicates.
+    code_to_representative: dict[str, int] = {}  # code -> first index with that code
+    representative_to_dupes: dict[int, list[int]] = {}  # first index -> list of dupe indices
+
     for i, issue in enumerate(issues):
-        if issue.get("code"):
-            tasks.append(_process_single_issue(i, issue, token, sem))
-        else:
+        code = issue.get("code", "").strip()
+        if not code:
             issue["llm_analysis"] = dict(empty)
+            continue
+        if code in code_to_representative:
+            rep = code_to_representative[code]
+            representative_to_dupes[rep].append(i)
+        else:
+            code_to_representative[code] = i
+            representative_to_dupes[i] = []
+            tasks.append(_process_single_issue(i, issue, token, sem))
 
     results = await asyncio.gather(*tasks, return_exceptions=True)
     for result in results:
@@ -157,5 +203,8 @@ async def enrich_issues_with_llm(
             continue
         idx, analysis = result
         issues[idx]["llm_analysis"] = analysis
+        # Propagate the same analysis to all duplicate issues
+        for dupe_idx in representative_to_dupes.get(idx, []):
+            issues[dupe_idx]["llm_analysis"] = dict(analysis)
 
     return issues, "completed"

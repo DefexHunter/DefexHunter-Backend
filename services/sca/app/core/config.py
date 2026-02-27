@@ -47,6 +47,7 @@ class Settings(BaseSettings):
     CODEQL_RAM: int = 6144     # MB
 
     LLM_MAX_WORKERS: int = 10  # max concurrent LLM requests (semaphore size)
+    LLM_MAX_TOKENS: int = 600  # max output tokens per LLM response
 
 
 settings = Settings()
