@@ -1,14 +1,18 @@
 import uuid
 from typing import AsyncGenerator
 
-from fastapi import Depends, HTTPException, Request, status
-from jose import JWTError
+from fastapi import Depends, HTTPException, status
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.security import decode_token
+from app.core.security import decode_token, JWTError
 from app.db.session import SessionLocal
 from services.auth.models.user import User, UserRole
 from services.auth.repository import user_repository
+
+# Enforces that every protected endpoint receives "Authorization: Bearer <token>".
+# auto_error=True means FastAPI will return 403 automatically if the header is absent.
+_bearer = HTTPBearer(auto_error=True)
 
 
 async def get_db() -> AsyncGenerator:
@@ -17,32 +21,25 @@ async def get_db() -> AsyncGenerator:
 
 
 async def get_current_user(
-    request: Request,
+    credentials: HTTPAuthorizationCredentials = Depends(_bearer),
     db: AsyncSession = Depends(get_db),
 ) -> User:
-    "Extract and validate the access token."
-    token = request.cookies.get("access_token")
-    if not token:
-        auth_header = request.headers.get("Authorization", "")
-        if auth_header.startswith("Bearer "):
-            token = auth_header[len("Bearer "):]
-    if not token:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Not authenticated.",
-        )
+    """Extract and validate the access token from the Authorization: Bearer header."""
+    token = credentials.credentials
     try:
         payload = decode_token(token)
     except JWTError:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Token is invalid or expired.",
+            headers={"WWW-Authenticate": "Bearer"},
         )
 
     if payload.get("type") != "access":
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid token type.",
+            headers={"WWW-Authenticate": "Bearer"},
         )
 
     user_id = payload.get("sub")
@@ -50,6 +47,7 @@ async def get_current_user(
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid token payload.",
+            headers={"WWW-Authenticate": "Bearer"},
         )
 
     user = await user_repository.get_by_id(db, uuid.UUID(user_id))
@@ -57,6 +55,7 @@ async def get_current_user(
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="User not found.",
+            headers={"WWW-Authenticate": "Bearer"},
         )
     return user
 

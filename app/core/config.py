@@ -27,8 +27,19 @@ class Settings(BaseSettings):
     # Encryption (Fernet key for GitHub token storage)
     FERNET_KEY: str = ""
 
-    # Set to False in local dev so HttpOnly cookies work over HTTP (Postman/browser)
-    COOKIE_SECURE: bool = False
+    # Email / SMTP  (used for OTP delivery)
+    MAIL_USERNAME: str = ""
+    MAIL_PASSWORD: str = ""
+    MAIL_FROM: str = ""
+    MAIL_PORT: int = 587
+    MAIL_SERVER: str = ""
+    MAIL_FROM_NAME: str = "DefexHunter"
+    MAIL_STARTTLS: bool = True
+    MAIL_SSL_TLS: bool = False
+
+    # OTP
+    OTP_EXPIRE_MINUTES: int = 10  # how long a signup OTP is valid
+
 
     # CORS
     BACKEND_CORS_ORIGINS: List[AnyHttpUrl] = []

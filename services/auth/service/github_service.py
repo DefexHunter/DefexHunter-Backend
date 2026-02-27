@@ -23,13 +23,15 @@ def get_github_auth_url(state: str | None = None) -> str:
     return f"{GITHUB_AUTH_URL}?{urlencode(params)}"
 
 
-def get_github_connect_url() -> str:
+def get_github_connect_url(state: str | None = None) -> str:
     """Build the GitHub OAuth URL for the *connect* flow (logged-in user)."""
     params: dict = {
         "client_id": settings.GITHUB_CLIENT_ID,
         "redirect_uri": settings.GITHUB_CONNECT_REDIRECT_URI or settings.GITHUB_REDIRECT_URI,
         "scope": "read:user user:email repo",
     }
+    if state:
+        params["state"] = state
     return f"{GITHUB_AUTH_URL}?{urlencode(params)}"
 
 
