@@ -123,9 +123,11 @@ async def initiate_email_signup(
 async def verify_email_otp(db: AsyncSession, email: str, otp: str) -> tuple[TokenResponse, UserRead]:
     """Step 2 — verify the OTP, create the user, issue tokens.
 
-    Raises 400 if the OTP is wrong or expired.
+    Raises 400 if the OTP is wrong or expired, or if already used.
+    Uses SELECT FOR UPDATE to prevent race conditions.
     """
-    pending = await email_verification_repository.get_pending(db, email)
+    # Lock the row to prevent concurrent verification attempts
+    pending = await email_verification_repository.get_pending(db, email, for_update=True)
 
     # Deliberately vague error to avoid user-enumeration
     if not pending:
@@ -150,7 +152,18 @@ async def verify_email_otp(db: AsyncSession, email: str, otp: str) -> tuple[Toke
         last_name=pending.last_name,
         role=UserRole.USER,
     )
-    user = await user_repository.create_user(db, user)
+
+    try:
+        user = await user_repository.create_user(db, user)
+    except Exception as e:
+        # Handle unique constraint violation (concurrent verification or user already exists)
+        if "unique" in str(e).lower() or "duplicate" in str(e).lower():
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="This verification code has already been used or the account already exists.",
+            )
+        raise
+
     tokens = await _issue_tokens(db, user)  # commits everything atomically
     return tokens, UserRead.model_validate(user)
 
@@ -293,7 +306,15 @@ async def refresh_access_token(db: AsyncSession, refresh_token: str) -> str:
 
 
 async def logout(db: AsyncSession, refresh_token: str) -> None:
-    """Revoke the refresh token so it can never be reused."""
-    await refresh_token_repository.revoke(db, refresh_token)
+    """Revoke the refresh token so it can never be reused.
+
+    Raises 401 if the token doesn't exist or was already revoked.
+    """
+    revoked = await refresh_token_repository.revoke(db, refresh_token)
+    if not revoked:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid or already revoked refresh token.",
+        )
 
 
