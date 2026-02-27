@@ -292,9 +292,8 @@ async def refresh_access_token(db: AsyncSession, refresh_token: str) -> str:
 # ---------- LOGOUT ----------
 
 
-async def logout(db: AsyncSession, refresh_token: str | None) -> None:
+async def logout(db: AsyncSession, refresh_token: str) -> None:
     """Revoke the refresh token so it can never be reused."""
-    if refresh_token:
-        await refresh_token_repository.revoke(db, refresh_token)
+    await refresh_token_repository.revoke(db, refresh_token)
 
 
