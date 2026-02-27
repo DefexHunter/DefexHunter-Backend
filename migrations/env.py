@@ -17,6 +17,7 @@ if config.config_file_name is not None:
 # Import Base and all models so Alembic can detect them
 from app.db.session import Base  # noqa: E402
 import services.auth.models  # noqa: E402, F401  – triggers model registration
+import services.project.models  # noqa: E402, F401
 
 target_metadata = Base.metadata
 
