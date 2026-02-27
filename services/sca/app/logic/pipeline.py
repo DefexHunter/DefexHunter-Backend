@@ -101,8 +101,8 @@ async def _run_codeql_async(
         f"--language={config['codeql_lang']}",
         "--source-root", str(workspace),
         "--overwrite",
-        "--threads=2",
-        "--ram=4096",
+        f"--threads={settings.CODEQL_THREADS}",
+        f"--ram={settings.CODEQL_RAM}",
     ]
     if config.get("buildless", False):
         create_cmd.append("--build-mode=none")
@@ -127,8 +127,8 @@ async def _run_codeql_async(
         config["queries"],
         "--format=sarifv2.1.0",
         "--output", str(sarif_path),
-        "--threads=2",
-        "--ram=4096",
+        f"--threads={settings.CODEQL_THREADS}",
+        f"--ram={settings.CODEQL_RAM}",
         "--download",
     ]
 
@@ -190,15 +190,20 @@ async def _run_pipeline(
 
         await _update_status(scan_id, "parsing", "Parsing results...")
         issues = await asyncio.to_thread(parse_sarif, sarif_path)
-        stats = await asyncio.to_thread(get_issue_statistics, issues)
-        fuzzy = await asyncio.to_thread(get_fuzzy_inputs, issues, stats)
+
+        def _compute_stats():
+            stats = get_issue_statistics(issues)
+            fuzzy = get_fuzzy_inputs(issues, stats)
+            return stats, fuzzy
+
+        stats, fuzzy = await asyncio.to_thread(_compute_stats)
 
         report = await asyncio.to_thread(process_issues, issues, workspace)
 
         if enable_llm:
             await _update_status(scan_id, "enriching", "Running LLM analysis...")
-        report, llm_status = await asyncio.to_thread(
-            enrich_issues_with_llm, report, enable_llm, settings.HUGGINGFACE_TOKEN, llm_workers,
+        report, llm_status = await enrich_issues_with_llm(
+            report, enable_llm, settings.HUGGINGFACE_TOKEN, llm_workers,
         )
 
         llm_warning = None

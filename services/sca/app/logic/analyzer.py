@@ -40,22 +40,28 @@ def detect_language(source_path: Path) -> Optional[str]:
     return max(file_counts, key=file_counts.get)
 
 
-def _get_file_lines(file_path: str, workspace: Path) -> list:
-    """Read file lines for snippet extraction."""
+def _get_file_lines(file_path: str, workspace: Path, _cache: dict = None) -> list:
+    """Read file lines for snippet extraction, using an optional cache dict."""
+    if _cache is not None and file_path in _cache:
+        return _cache[file_path]
     path = workspace / file_path
     if not path.exists():
-        return []
-    try:
-        return path.read_text(errors="ignore").splitlines()
-    except Exception:
-        return []
+        lines = []
+    else:
+        try:
+            lines = path.read_text(errors="ignore").splitlines()
+        except Exception:
+            lines = []
+    if _cache is not None:
+        _cache[file_path] = lines
+    return lines
 
 
 def _extract_code(
-    file_path: str, line: int, workspace: Path, context_lines: int = 3
+    file_path: str, line: int, workspace: Path, context_lines: int = 3, _cache: dict = None
 ) -> str:
     """Extract code snippet around a specific line."""
-    lines = _get_file_lines(file_path, workspace)
+    lines = _get_file_lines(file_path, workspace, _cache)
     if not lines:
         return ""
     start = max(0, line - 1 - context_lines)
@@ -80,10 +86,11 @@ def process_issues(
         grouped[key].append(issue)
 
     processed = []
+    file_cache: Dict[str, list] = {}
     for group in grouped.values():
         base = group[0]
         frequency = len(group)
-        code = _extract_code(base["file"], base["line"], workspace)
+        code = _extract_code(base["file"], base["line"], workspace, _cache=file_cache)
         risk = _compute_risk(base["severity"], base["category"], frequency)
 
         processed.append({

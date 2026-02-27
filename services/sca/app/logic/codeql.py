@@ -3,6 +3,7 @@
 import subprocess
 from pathlib import Path
 
+from ..core.config import settings
 from .languages import LANGUAGE_CONFIG
 
 
@@ -25,8 +26,8 @@ def run_codeql_analysis(
         f"--language={config['codeql_lang']}",
         "--source-root", str(workspace),
         "--overwrite",
-        "--threads=2",
-        "--ram=4096",
+        f"--threads={settings.CODEQL_THREADS}",
+        f"--ram={settings.CODEQL_RAM}",
     ]
 
     if config.get("buildless", False):
@@ -50,8 +51,8 @@ def run_codeql_analysis(
         config["queries"],
         "--format=sarifv2.1.0",
         "--output", str(sarif_path),
-        "--threads=2",
-        "--ram=4096",
+        f"--threads={settings.CODEQL_THREADS}",
+        f"--ram={settings.CODEQL_RAM}",
         "--download",
     ]
 
