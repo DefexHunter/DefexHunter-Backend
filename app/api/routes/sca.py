@@ -43,6 +43,11 @@ async def proxy_sca(path: str, request: Request):
             status_code=504,
             content={"detail": "SCA service timed out."},
         )
+    except httpx.RequestError:
+        return JSONResponse(
+            status_code=502,
+            content={"detail": "Error communicating with SCA service."},
+        )
 
     excluded_headers = {"content-encoding", "content-length", "transfer-encoding"}
     response_headers = {
