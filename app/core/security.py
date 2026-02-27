@@ -1,24 +1,26 @@
 from datetime import datetime, timedelta, timezone
+from hashlib import sha256
 from typing import Any
 
+import jwt
+import bcrypt
 from cryptography.fernet import Fernet
-from jose import JWTError, jwt
-from passlib.context import CryptContext
 
 from app.core.config import settings
+
+# Re-export so callers can catch a single exception type
+JWTError = jwt.PyJWTError
 
 # ---------------------------------------------------------------------------
 # Password hashing (bcrypt)
 # ---------------------------------------------------------------------------
-pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
-
 
 def hash_password(plain_password: str) -> str:
-    return pwd_context.hash(plain_password)
+    return bcrypt.hashpw(plain_password.encode(), bcrypt.gensalt()).decode()
 
 
 def verify_password(plain_password: str, hashed_password: str) -> bool:
-    return pwd_context.verify(plain_password, hashed_password)
+    return bcrypt.checkpw(plain_password.encode(), hashed_password.encode())
 
 
 # ---------------------------------------------------------------------------
@@ -39,21 +41,49 @@ def create_access_token(subject: str, role: str) -> str:
     return jwt.encode(payload, settings.SECRET_KEY, algorithm=settings.JWT_ALGORITHM)
 
 
-def create_refresh_token(subject: str) -> str:
-    expire = datetime.now(timezone.utc) + timedelta(
+def create_refresh_token(subject: str) -> tuple[str, datetime]:
+    """Return (encoded_jwt, expires_at_datetime) so callers can persist the expiry."""
+    expires_at = datetime.now(timezone.utc) + timedelta(
         days=settings.REFRESH_TOKEN_EXPIRE_DAYS
     )
     payload: dict[str, Any] = {
         "sub": subject,
-        "exp": expire,
+        "exp": expires_at,
         "type": "refresh",
     }
-    return jwt.encode(payload, settings.SECRET_KEY, algorithm=settings.JWT_ALGORITHM)
+    token = jwt.encode(payload, settings.SECRET_KEY, algorithm=settings.JWT_ALGORITHM)
+    return token, expires_at
 
 
 def decode_token(token: str) -> dict[str, Any]:
-    """Decode and validate a JWT. Raises JWTError on failure."""
+    """Decode and validate a JWT. Raises jwt.PyJWTError on failure."""
     return jwt.decode(token, settings.SECRET_KEY, algorithms=[settings.JWT_ALGORITHM])
+
+
+def hash_token(token: str) -> str:
+    """Return the SHA-256 hex digest of a token.
+
+    Store this in the DB instead of the raw JWT so a DB leak never exposes
+    live tokens.  Always hash before any DB read/write involving a token.
+    """
+    return sha256(token.encode()).hexdigest()
+
+
+# ---------------------------------------------------------------------------
+# OTP helpers
+# ---------------------------------------------------------------------------
+
+import secrets
+
+
+def generate_otp() -> str:
+    """Return a cryptographically random 6-digit OTP string."""
+    return f"{secrets.randbelow(1_000_000):06d}"
+
+
+def hash_otp(otp: str) -> str:
+    """SHA-256 hex digest of the OTP — store this, never the raw code."""
+    return sha256(otp.encode()).hexdigest()
 
 
 # ---------------------------------------------------------------------------

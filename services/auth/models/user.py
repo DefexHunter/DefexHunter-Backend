@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 
 from sqlalchemy import String, Enum, DateTime, Text
 from sqlalchemy.dialects.postgresql import UUID
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.session import Base
 
@@ -23,6 +23,8 @@ class User(Base):
     email: Mapped[str] = mapped_column(
         String(320), unique=True, nullable=False, index=True
     )
+    first_name: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    last_name: Mapped[str | None] = mapped_column(String(100), nullable=True)
     password_hash: Mapped[str | None] = mapped_column(String(128), nullable=True)
     github_id: Mapped[int | None] = mapped_column(unique=True, nullable=True, index=True)
     github_token_encrypted: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -39,6 +41,11 @@ class User(Base):
         default=lambda: datetime.now(timezone.utc),
         onupdate=lambda: datetime.now(timezone.utc),
         nullable=False,
+    )
+
+    # One user → many active sessions
+    refresh_tokens = relationship(
+        "RefreshToken", back_populates="user", cascade="all, delete-orphan"
     )
 
     def __repr__(self) -> str:

@@ -83,7 +83,6 @@ POSTGRES_DB=defexhunter_db
 # ── JWT ──
 ACCESS_TOKEN_EXPIRE_MINUTES=15
 REFRESH_TOKEN_EXPIRE_DAYS=7
-JWT_ALGORITHM=HS256
 
 # ── GitHub OAuth ──
 GITHUB_CLIENT_ID=your_github_client_id
@@ -97,9 +96,6 @@ FERNET_KEY=your_fernet_key_here
 
 # ── CORS ──
 BACKEND_CORS_ORIGINS=["http://localhost:5173"]
-
-# ── Cookies ──
-COOKIE_SECURE=False   # set True in production (HTTPS only)
 ```
 
 ### Generate a SECRET_KEY
