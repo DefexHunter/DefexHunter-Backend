@@ -14,6 +14,17 @@ RUN curl -fsSL "https://github.com/github/codeql-cli-binaries/releases/download/
     rm /tmp/codeql.zip && \
     ln -s /opt/codeql/codeql /usr/local/bin/codeql
 
+# Pre-download CodeQL query packs so first scan doesn't incur network latency
+RUN codeql pack download \
+    codeql/java-queries \
+    codeql/javascript-queries \
+    codeql/python-queries \
+    codeql/cpp-queries \
+    codeql/csharp-queries \
+    codeql/go-queries \
+    codeql/ruby-queries \
+    codeql/swift-queries
+
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
