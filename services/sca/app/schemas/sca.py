@@ -6,6 +6,7 @@ from typing import Optional, List, Literal, Any
 
 from pydantic import BaseModel, Field
 
+from ..core.config import settings
 
 
 class ScanRequest(BaseModel):
@@ -13,7 +14,7 @@ class ScanRequest(BaseModel):
     source_type: Literal["auto", "github", "local", "zip"] = "auto"
     language: Optional[str] = Field(None, description="Programming language (null = auto-detect)")
     enable_llm: bool = True
-    llm_workers: int = Field(default=10, ge=1, le=50)
+    llm_workers: int = Field(default=settings.LLM_MAX_WORKERS, ge=1, le=50)
 
 
 

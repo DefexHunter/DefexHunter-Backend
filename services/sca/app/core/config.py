@@ -43,8 +43,10 @@ class Settings(BaseSettings):
     HUGGINGFACE_TOKEN: str = ""
     GITHUB_TOKEN: str = ""
 
-    CODEQL_THREADS: int = 0   # 0 = use all available cores
-    CODEQL_RAM: int = 6144    # MB
+    CODEQL_THREADS: int = 0    # 0 = use all available cores
+    CODEQL_RAM: int = 6144     # MB
+
+    LLM_MAX_WORKERS: int = 10  # max concurrent LLM requests (semaphore size)
 
 
 settings = Settings()
