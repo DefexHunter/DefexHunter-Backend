@@ -53,6 +53,10 @@ class Settings(BaseSettings):
             return v
         raise ValueError(v)
 
+    # Shared repository workspace (cloned repos — reused by SCA service)
+    # Layout: {REPO_WORKSPACE_DIR}/{owner}/{repo}/{branch}/
+    REPO_WORKSPACE_DIR: str = "/data/repos"
+
     # Postgres
     POSTGRES_SERVER: str
     POSTGRES_USER: str
