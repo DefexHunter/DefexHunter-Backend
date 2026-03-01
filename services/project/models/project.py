@@ -60,6 +60,9 @@ class Project(Base):
 
     # Relationships
     user = relationship("User", back_populates="projects", lazy="selectin")
+    file_metrics = relationship(
+        "FileMetrics", back_populates="project", cascade="all, delete-orphan",
+    )
 
     def __repr__(self) -> str:
         return f"<Project id={self.id} name={self.name!r} repo={self.repo_full_name}>"
