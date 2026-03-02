@@ -5,7 +5,7 @@ All endpoints require a valid Bearer access token.
 
 import uuid
 
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, BackgroundTasks, Depends, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.deps import get_db, get_current_user
@@ -16,7 +16,10 @@ from services.project.schemas.project import (
     ProjectCreate,
     ProjectRead,
 )
+from services.project.schemas.metrics import ExtractionStatusRead, FileMetricsRead
 from services.project.service import project_service
+from services.project.service import metrics_extractor
+from services.project.repository import metrics_repository
 
 router = APIRouter()
 
@@ -60,12 +63,24 @@ async def list_branches(
 )
 async def create_project(
     data: ProjectCreate,
+    background_tasks: BackgroundTasks,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
     """Validates the repo/branch via GitHub API, fetches the latest commit SHA,
-    then creates the project record."""
-    return await project_service.create_project(db, current_user, data)
+    then creates the project record and triggers background metrics extraction."""
+    project = await project_service.create_project(db, current_user, data)
+
+    background_tasks.add_task(
+        metrics_extractor.run_extraction,
+        project.id,
+        project.repo_full_name,
+        project.branch,
+        project.last_commit_sha,
+        current_user.github_token_encrypted,
+    )
+
+    return project
 
 
 @router.get(
@@ -105,3 +120,71 @@ async def delete_project(
 ):
     await project_service.delete_project(db, current_user, project_id)
 
+
+# ──────────────────── Metrics endpoints ──────────────────────────
+
+
+@router.get(
+    "/{project_id}/metrics",
+    response_model=list[FileMetricsRead],
+    summary="Get per-file JM1 metrics for a project",
+)
+async def get_project_metrics(
+    project_id: uuid.UUID,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Returns stored file-level JM1 metrics. Empty list if extraction hasn't completed."""
+    await project_service.get_project(db, current_user, project_id)
+    return await metrics_repository.get_by_project(db, project_id)
+
+
+@router.get(
+    "/{project_id}/metrics/status",
+    response_model=ExtractionStatusRead,
+    summary="Get metrics extraction status for a project",
+)
+async def get_metrics_status(
+    project_id: uuid.UUID,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Returns total/completed/failed/pending counts for the extraction."""
+    await project_service.get_project(db, current_user, project_id)
+    counts = await metrics_repository.get_status_counts(db, project_id)
+    return ExtractionStatusRead(
+        project_id=project_id,
+        total=counts["total"],
+        completed=counts["COMPLETED"],
+        failed=counts["FAILED"],
+        pending=counts["PENDING"],
+    )
+
+
+@router.post(
+    "/{project_id}/metrics/extract",
+    status_code=status.HTTP_202_ACCEPTED,
+    summary="Manually trigger (re-)extraction of JM1 metrics",
+)
+async def trigger_extraction(
+    project_id: uuid.UUID,
+    background_tasks: BackgroundTasks,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Deletes existing metrics rows and re-runs extraction in the background."""
+    project = await project_service.get_project(db, current_user, project_id)
+
+    await metrics_repository.delete_by_project(db, project_id)
+    await db.commit()
+
+    background_tasks.add_task(
+        metrics_extractor.run_extraction,
+        project.id,
+        project.repo_full_name,
+        project.branch,
+        project.last_commit_sha,
+        current_user.github_token_encrypted,
+    )
+
+    return {"message": "Metrics extraction started.", "project_id": str(project_id)}
