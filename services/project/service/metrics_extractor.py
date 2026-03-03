@@ -12,8 +12,8 @@ from pathlib import Path
 
 from app.core.security import decrypt_github_token
 from app.db.session import SessionLocal
-from jm1.parallel import ParallelAnalyzer
-from jm1.aggregator import aggregate_file_metrics
+from services.project.service.jm1 import ParallelAnalyzer
+from services.project.service.jm1 import aggregate_file_metrics
 from services.project.models.file_metrics import FileMetrics, ExtractionStatus
 from services.project.repository import metrics_repository
 from services.project.service.repo_cloner import ensure_repo_cloned

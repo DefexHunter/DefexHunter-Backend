@@ -8,7 +8,7 @@ from typing import Sequence, Union
 
 from alembic import op
 import sqlalchemy as sa
-from sqlalchemy.dialects.postgresql import UUID, JSONB
+from sqlalchemy.dialects.postgresql import UUID, JSONB, ENUM as PG_ENUM
 
 revision: str = '0003'
 down_revision: Union[str, Sequence[str], None] = '0002'
@@ -18,7 +18,12 @@ depends_on: Union[str, Sequence[str], None] = None
 
 def upgrade() -> None:
     op.execute(
-        "CREATE TYPE extraction_status AS ENUM ('PENDING', 'COMPLETED', 'FAILED')"
+        """
+        DO $$ BEGIN
+            CREATE TYPE extraction_status AS ENUM ('PENDING', 'COMPLETED', 'FAILED');
+        EXCEPTION WHEN duplicate_object THEN NULL;
+        END $$;
+        """
     )
 
     op.create_table(
@@ -40,7 +45,7 @@ def upgrade() -> None:
                   comment='List of per-function JM1 metric dicts'),
         sa.Column(
             'status',
-            sa.Enum('PENDING', 'COMPLETED', 'FAILED', name='extraction_status',
+            PG_ENUM('PENDING', 'COMPLETED', 'FAILED', name='extraction_status',
                     create_type=False),
             nullable=False,
         ),
@@ -61,4 +66,3 @@ def downgrade() -> None:
     op.drop_index('ix_file_metrics_project_id', table_name='file_metrics')
     op.drop_table('file_metrics')
     op.execute("DROP TYPE IF EXISTS extraction_status")
-
