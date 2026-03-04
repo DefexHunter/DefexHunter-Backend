@@ -33,7 +33,7 @@ class Project(Base):
     )
     branch: Mapped[str] = mapped_column(String(255), nullable=False)
     last_commit_sha: Mapped[str] = mapped_column(
-        String(40), nullable=False, comment="SHA-1 of the latest commit at creation time",
+        String(64), nullable=False, comment="SHA of the latest commit at creation time (SHA-1=40, SHA-256=64 chars)",
     )
     status: Mapped[ProjectStatus] = mapped_column(
         Enum(ProjectStatus, name="project_status"),

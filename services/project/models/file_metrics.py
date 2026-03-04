@@ -41,8 +41,8 @@ class FileMetrics(Base):
         comment="Relative path from repo root",
     )
     commit_sha: Mapped[str] = mapped_column(
-        String(40), nullable=False,
-        comment="Commit SHA this extraction is based on",
+        String(64), nullable=False,
+        comment="Commit SHA this extraction is based on (SHA-1=40, SHA-256=64 chars)",
     )
 
     # File-level aggregated JM1 metrics (21 fields):

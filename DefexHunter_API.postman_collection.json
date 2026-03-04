@@ -974,6 +974,161 @@
 					]
 				},
 				{
+					"name": "Metrics",
+					"item": [
+						{
+							"name": "Get Metrics Extraction Status",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"exec": [
+											"pm.test('Status 200', () => pm.response.to.have.status(200));",
+											"const j = pm.response.json();",
+											"pm.test('Has project_id', () => pm.expect(j).to.have.property('project_id'));",
+											"pm.test('Has total',     () => pm.expect(j).to.have.property('total'));",
+											"pm.test('Has completed', () => pm.expect(j).to.have.property('completed'));",
+											"pm.test('Has failed',    () => pm.expect(j).to.have.property('failed'));",
+											"pm.test('Has pending',   () => pm.expect(j).to.have.property('pending'));",
+											"console.log('Extraction — total:', j.total, '| completed:', j.completed, '| pending:', j.pending, '| failed:', j.failed);",
+											"if (j.pending > 0) {",
+											"    console.log('⏳ Still processing. Re-run in a few seconds.');",
+											"} else if (j.total > 0 && j.pending === 0 && j.failed === 0) {",
+											"    console.log('✓ Extraction complete! Run Get Project Metrics to see results.');",
+											"} else if (j.failed > 0 && j.pending === 0) {",
+											"    console.log('⚠ Done with', j.failed, 'failure(s). Check /metrics for details.');",
+											"}"
+										],
+										"type": "text/javascript"
+									}
+								}
+							],
+							"request": {
+								"method": "GET",
+								"header": [],
+								"url": {
+									"raw": "{{base_url}}/api/v1/projects/:project_id/metrics/status",
+									"host": [
+										"{{base_url}}"
+									],
+									"path": [
+										"api",
+										"v1",
+										"projects",
+										":project_id",
+										"metrics",
+										"status"
+									],
+									"variable": [
+										{
+											"key": "project_id",
+											"value": "{{project_id}}",
+											"description": "UUID of the project"
+										}
+									]
+								},
+								"description": "Poll this after creating a project to track JM1 metrics extraction progress.\n\nReturns counts: total, completed, failed, pending.\n\nWhen pending === 0 the extraction is done — run Get Project Metrics to see results."
+							}
+						},
+						{
+							"name": "Get Project Metrics (File-Level)",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"exec": [
+											"pm.test('Status 200', () => pm.response.to.have.status(200));",
+											"const j = pm.response.json();",
+											"pm.test('Response is array', () => pm.expect(j).to.be.an('array'));",
+											"if (j.length === 0) {",
+											"    console.log('⚠ Empty — extraction may still be pending. Check /metrics/status first.');",
+											"} else {",
+											"    pm.test('Each entry has file_path', () => j.forEach(f => pm.expect(f).to.have.property('file_path')));",
+											"    pm.test('Each entry has status',    () => j.forEach(f => pm.expect(f).to.have.property('status')));",
+											"    const completed = j.filter(f => f.status === 'COMPLETED').length;",
+											"    const failed    = j.filter(f => f.status === 'FAILED').length;",
+											"    console.log('Files:', j.length, '| COMPLETED:', completed, '| FAILED:', failed);",
+											"    console.log('First file:', j[0].file_path);",
+											"}"
+										],
+										"type": "text/javascript"
+									}
+								}
+							],
+							"request": {
+								"method": "GET",
+								"header": [],
+								"url": {
+									"raw": "{{base_url}}/api/v1/projects/:project_id/metrics",
+									"host": [
+										"{{base_url}}"
+									],
+									"path": [
+										"api",
+										"v1",
+										"projects",
+										":project_id",
+										"metrics"
+									],
+									"variable": [
+										{
+											"key": "project_id",
+											"value": "{{project_id}}",
+											"description": "UUID of the project"
+										}
+									]
+								},
+								"description": "Get per-file JM1 metrics for a project. Returns an empty array if extraction has not completed yet.\n\nCheck Get Metrics Extraction Status first to confirm pending === 0."
+							}
+						},
+						{
+							"name": "Trigger Re-Extraction of Metrics",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"exec": [
+											"pm.test('Status 202 Accepted', () => pm.response.to.have.status(202));",
+											"const j = pm.response.json();",
+											"pm.test('Has message',    () => pm.expect(j).to.have.property('message'));",
+											"pm.test('Has project_id', () => pm.expect(j).to.have.property('project_id'));",
+											"console.log('✓ Re-extraction started for project:', j.project_id);",
+											"console.log('Poll /metrics/status to track progress.');"
+										],
+										"type": "text/javascript"
+									}
+								}
+							],
+							"request": {
+								"method": "POST",
+								"header": [],
+								"url": {
+									"raw": "{{base_url}}/api/v1/projects/:project_id/metrics/extract",
+									"host": [
+										"{{base_url}}"
+									],
+									"path": [
+										"api",
+										"v1",
+										"projects",
+										":project_id",
+										"metrics",
+										"extract"
+									],
+									"variable": [
+										{
+											"key": "project_id",
+											"value": "{{project_id}}",
+											"description": "UUID of the project"
+										}
+									]
+								},
+								"description": "Delete existing metrics and re-run JM1 extraction in the background. Returns 202 immediately.\n\nPoll Get Metrics Extraction Status to track progress."
+							}
+						}
+					]
+				},
+				{
 					"name": "Error Cases",
 					"item": [
 						{
@@ -1435,14 +1590,121 @@
 					}
 				},
 				{
-					"name": "10. Delete Project",
+					"name": "10. Poll Metrics Extraction Status",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"pm.test('Status 200', () => pm.response.to.have.status(200));",
+									"const j = pm.response.json();",
+									"console.log('Extraction — total:', j.total, '| completed:', j.completed, '| pending:', j.pending, '| failed:', j.failed);",
+									"if (j.pending > 0) console.log('⏳ Still processing. Re-run this step until pending === 0.');",
+									"else console.log('✓ Step 10 complete - extraction done, run step 11.');"
+								],
+								"type": "text/javascript"
+							}
+						}
+					],
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{base_url}}/api/v1/projects/{{project_id}}/metrics/status",
+							"host": [
+								"{{base_url}}"
+							],
+							"path": [
+								"api",
+								"v1",
+								"projects",
+								"{{project_id}}",
+								"metrics",
+								"status"
+							]
+						},
+						"description": "Poll until pending === 0, then run step 11."
+					}
+				},
+				{
+					"name": "11. Get Project Metrics",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"pm.test('Status 200', () => pm.response.to.have.status(200));",
+									"const j = pm.response.json();",
+									"pm.test('Response is array', () => pm.expect(j).to.be.an('array'));",
+									"const completed = j.filter(f => f.status === 'COMPLETED').length;",
+									"const failed    = j.filter(f => f.status === 'FAILED').length;",
+									"console.log('✓ Step 11 complete - files:', j.length, '| completed:', completed, '| failed:', failed);"
+								],
+								"type": "text/javascript"
+							}
+						}
+					],
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{base_url}}/api/v1/projects/{{project_id}}/metrics",
+							"host": [
+								"{{base_url}}"
+							],
+							"path": [
+								"api",
+								"v1",
+								"projects",
+								"{{project_id}}",
+								"metrics"
+							]
+						}
+					}
+				},
+				{
+					"name": "12. Trigger Re-Extraction (optional)",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"pm.test('Status 202', () => pm.response.to.have.status(202));",
+									"console.log('✓ Step 12 complete - re-extraction started. Poll step 10 again to track.');"
+								],
+								"type": "text/javascript"
+							}
+						}
+					],
+					"request": {
+						"method": "POST",
+						"header": [],
+						"url": {
+							"raw": "{{base_url}}/api/v1/projects/{{project_id}}/metrics/extract",
+							"host": [
+								"{{base_url}}"
+							],
+							"path": [
+								"api",
+								"v1",
+								"projects",
+								"{{project_id}}",
+								"metrics",
+								"extract"
+							]
+						},
+						"description": "Optional: wipe and re-run extraction. Poll step 10 again afterwards."
+					}
+				},
+				{
+					"name": "13. Delete Project",
 					"event": [
 						{
 							"listen": "test",
 							"script": {
 								"exec": [
 									"pm.test('Status 204', () => pm.response.to.have.status(204));",
-									"console.log('✓ Step 10 complete - workflow finished!');"
+									"console.log('✓ Step 13 complete - workflow finished!');"
 								],
 								"type": "text/javascript"
 							}
@@ -1466,7 +1728,7 @@
 					}
 				}
 			],
-			"description": "Complete end-to-end workflow: Signup → Verify → Connect GitHub → List Repos → Create Project → Delete"
+			"description": "Complete end-to-end workflow: Signup → Verify → Connect GitHub → List Repos → List Branches → Create Project → Get Project → Poll Metrics Status → Get Metrics → Re-Extraction (optional) → Delete Project"
 		},
 		{
 			"name": "🏥 Health Check",

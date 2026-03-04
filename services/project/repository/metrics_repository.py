@@ -3,7 +3,7 @@
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import select, delete
+from sqlalchemy import func, select, delete
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -63,12 +63,25 @@ async def get_by_project(
 async def get_status_counts(
     db: AsyncSession, project_id: uuid.UUID,
 ) -> dict[str, int]:
-    """Return counts of each status value for a project's file_metrics rows."""
-    rows = await get_by_project(db, project_id)
+    """Return counts of each ExtractionStatus value for a project's file_metrics rows.
+
+    Uses a single SQL GROUP BY query so only status values (not JSONB payloads)
+    are transferred from the database.
+    """
+    result = await db.execute(
+        select(FileMetrics.status, func.count().label("n"))
+        .where(FileMetrics.project_id == project_id)
+        .group_by(FileMetrics.status)
+    )
+
+    # Seed all statuses at 0 so callers always get every key regardless of
+    # whether any rows exist for that status yet.
     counts: dict[str, int] = {s.value: 0 for s in ExtractionStatus}
-    for row in rows:
-        counts[row.status.value] += 1
-    counts["total"] = len(rows)
+    total = 0
+    for status_val, n in result.all():
+        counts[status_val.value] = n
+        total += n
+    counts["total"] = total
     return counts
 
 

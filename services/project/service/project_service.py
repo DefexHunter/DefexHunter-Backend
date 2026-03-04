@@ -3,6 +3,7 @@
 import uuid
 
 from fastapi import HTTPException, status
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.security import decrypt_github_token
@@ -72,14 +73,8 @@ async def create_project(
     """Create a new project after validating the repo/branch via GitHub API."""
     token = _get_github_token(user)
 
-    # Parse owner/repo from full_name
-    parts = data.repo_full_name.split("/", 1)
-    if len(parts) != 2 or not parts[0] or not parts[1]:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail="repo_full_name must be in 'owner/repo' format.",
-        )
-    owner, repo = parts
+    # repo_full_name format is already guaranteed by the Pydantic schema validator.
+    owner, repo = data.repo_full_name.split("/", 1)
 
     # Fetch the branch — validates both repo access and branch existence,
     # and gives us the latest commit SHA.
@@ -97,7 +92,7 @@ async def create_project(
     try:
         project = await project_repository.create(db, project)
         await db.commit()
-    except Exception:
+    except IntegrityError:
         await db.rollback()
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
