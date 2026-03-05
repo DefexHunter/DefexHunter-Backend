@@ -2,9 +2,9 @@
 
 import re
 import uuid
-from datetime import datetime, timedelta, timezone
 
-from fastapi import BackgroundTasks, HTTPException, status
+from fastapi import HTTPException, status
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
@@ -16,23 +16,21 @@ from app.core.security import (
     encrypt_github_token,
     decode_token,
     JWTError,
-    generate_otp,
-    hash_otp,
 )
 from services.auth.models.user import User, UserRole
 from services.auth.repository import user_repository
 from services.auth.repository import refresh_token_repository
-from services.auth.repository import email_verification_repository
-from services.auth.schemas.auth import SignupRequest, LoginRequest, TokenResponse, OTPSentResponse
+from services.auth.schemas.auth import SignupRequest, LoginRequest, TokenResponse
 from services.auth.schemas.user import UserRead
 from services.auth.service import github_service
-from services.auth.service.email_service import send_otp_email
 
 # ---------- helpers ----------
 
 _STRONG_PASSWORD_RE = re.compile(
     r"^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[!@#$%^&*()_\-+=]).{8,}$"
 )
+
+_USERNAME_RE = re.compile(r"^[a-zA-Z0-9_\-]{3,64}$")
 
 
 def _validate_strong_password(password: str) -> None:
@@ -42,6 +40,17 @@ def _validate_strong_password(password: str) -> None:
             detail=(
                 "Password must be at least 8 characters and include "
                 "uppercase, lowercase, digit, and special character."
+            ),
+        )
+
+
+def _validate_username(username: str) -> None:
+    if not _USERNAME_RE.match(username):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=(
+                "Username must be 3–64 characters and may only contain "
+                "letters, digits, underscores, and hyphens."
             ),
         )
 
@@ -76,124 +85,69 @@ async def _issue_tokens(db: AsyncSession, user: User) -> TokenResponse:
 # ---------- SIGNUP ----------
 
 
-async def initiate_email_signup(
-    db: AsyncSession,
-    data: SignupRequest,
-    background_tasks: BackgroundTasks,
-) -> OTPSentResponse:
-    """Step 1 — validate credentials, store a pending OTP, send it by email.
+async def signup(db: AsyncSession, data: SignupRequest) -> tuple[TokenResponse, UserRead]:
+    """Register a new user with username + password.
 
-    Does NOT create a user yet.  Returns a simple confirmation message.
-    Email is dispatched in the background so the response is immediate.
+    Validates the username format and password strength, then creates the user
+    and issues tokens immediately — no email OTP step needed.
     """
+    _validate_username(data.username)
     _validate_strong_password(data.password)
 
-    # Reject if the email is already a registered account
-    existing = await user_repository.get_by_email(db, str(data.email))
+    existing = await user_repository.get_by_username(db, data.username)
     if existing:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail="Email already registered.",
+            detail="Username already taken.",
         )
-
-    otp = generate_otp()
-    expires_at = datetime.now(timezone.utc) + timedelta(minutes=settings.OTP_EXPIRE_MINUTES)
-
-    # Persist hashed OTP + hashed password (overwrites any previous pending signup)
-    await email_verification_repository.upsert(
-        db,
-        email=str(data.email),
-        otp_hash=hash_otp(otp),
-        password_hash=hash_password(data.password),
-        expires_at=expires_at,
-        first_name=data.first_name,
-        last_name=data.last_name,
-    )
-    await db.commit()
-
-    # Send email in the background — response returns immediately
-    background_tasks.add_task(send_otp_email, str(data.email), otp)
-
-    return OTPSentResponse(
-        detail=f"A verification code has been sent to {data.email}. It expires in {settings.OTP_EXPIRE_MINUTES} minutes.",
-        email=str(data.email),
-    )
-
-
-async def verify_email_otp(db: AsyncSession, email: str, otp: str) -> tuple[TokenResponse, UserRead]:
-    """Step 2 — verify the OTP, create the user, issue tokens.
-
-    Raises 400 if the OTP is wrong or expired, or if already used.
-    Uses SELECT FOR UPDATE to prevent race conditions.
-    """
-    # Lock the row to prevent concurrent verification attempts
-    pending = await email_verification_repository.get_pending(db, email, for_update=True)
-
-    # Deliberately vague error to avoid user-enumeration
-    if not pending:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Invalid or expired verification code.",
-        )
-
-    if pending.otp_hash != hash_otp(otp):
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Invalid or expired verification code.",
-        )
-
-    # OTP is valid — delete the pending row and create the real user
-    await email_verification_repository.delete_by_email(db, email)
 
     user = User(
-        email=email,
-        password_hash=pending.password_hash,
-        first_name=pending.first_name,
-        last_name=pending.last_name,
+        username=data.username,
+        password_hash=hash_password(data.password),
         role=UserRole.USER,
     )
-
     try:
         user = await user_repository.create_user(db, user)
-    except Exception as e:
-        # Handle unique constraint violation (concurrent verification or user already exists)
-        if "unique" in str(e).lower() or "duplicate" in str(e).lower():
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="This verification code has already been used or the account already exists.",
-            )
-        raise
-
-    tokens = await _issue_tokens(db, user)  # commits everything atomically
+        tokens = await _issue_tokens(db, user)
+    except IntegrityError:
+        await db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Username already taken.",
+        )
     return tokens, UserRead.model_validate(user)
 
 
-async def signup_or_login_github(db: AsyncSession, code: str) -> tuple[TokenResponse, UserRead]:
-    """Scenarios 3, 4, 5 & 8, 9: GitHub OAuth callback."""
-    gh_access_token = await github_service.exchange_code_for_token(code)
+# ---------- GITHUB OAuth ----------
 
+
+async def signup_or_login_github(db: AsyncSession, code: str) -> tuple[TokenResponse, UserRead]:
+    """GitHub OAuth — sign up or log in via GitHub.
+
+    Scenarios:
+      - Returning GitHub user  → update stored token, issue new tokens.
+      - New GitHub user        → create account using GitHub login as username
+                                 (append suffix if taken), issue tokens.
+
+    No email is touched — zero email/username conflicts possible.
+    """
+    gh_access_token = await github_service.exchange_code_for_token(code)
     gh_user = await github_service.get_github_user(gh_access_token)
     github_id: int = gh_user["github_id"]
-    email: str = gh_user["email"]
+    gh_login: str = gh_user["login"]
 
-    # Scenario 8 – returning GitHub user
+    # Returning GitHub user
     user = await user_repository.get_by_github_id(db, github_id)
     if user:
         user.github_token_encrypted = encrypt_github_token(gh_access_token)
         user = await user_repository.update_user(db, user)
         return await _issue_tokens(db, user), UserRead.model_validate(user)
 
-    # Scenario 4 / 9 – email exists, link accounts
-    user = await user_repository.get_by_email(db, email)
-    if user:
-        user.github_id = github_id
-        user.github_token_encrypted = encrypt_github_token(gh_access_token)
-        user = await user_repository.update_user(db, user)
-        return await _issue_tokens(db, user), UserRead.model_validate(user)
+    # New GitHub user — pick a unique username derived from GitHub login
+    username = await _unique_github_username(db, gh_login)
 
-    # Scenario 3 – brand-new GitHub user
     user = User(
-        email=email,
+        username=username,
         github_id=github_id,
         github_token_encrypted=encrypt_github_token(gh_access_token),
         role=UserRole.USER,
@@ -202,11 +156,37 @@ async def signup_or_login_github(db: AsyncSession, code: str) -> tuple[TokenResp
     return await _issue_tokens(db, user), UserRead.model_validate(user)
 
 
-# ---------- CONNECT GITHUB (logged-in email user) ----------
+async def _unique_github_username(db: AsyncSession, base: str) -> str:
+    """Return ``base`` if available, otherwise ``base_2``, ``base_3``, …
+
+    Invariants enforced:
+      - Only [a-zA-Z0-9_-] characters (others replaced with ``_``).
+      - Length ≥ 3 (padded with underscores if needed).
+      - Length ≤ 64 (suffix trimming ensures this even for large counters).
+    """
+    sanitised = re.sub(r"[^a-zA-Z0-9_\-]", "_", base)[:64] or "user"
+    # Enforce minimum 3-char length (same rule as password signup)
+    if len(sanitised) < 3:
+        sanitised = (sanitised + "___")[:3]
+    candidate = sanitised
+    counter = 2
+    while await user_repository.get_by_username(db, candidate):
+        suffix = f"_{counter}"
+        max_base_len = 64 - len(suffix)
+        candidate = f"{sanitised[:max_base_len]}{suffix}"
+        counter += 1
+    return candidate
+
+
+# ---------- CONNECT GITHUB (logged-in username/password user) ----------
 
 
 async def connect_github(db: AsyncSession, current_user: User, code: str) -> UserRead:
-    """Authenticated email user connects their GitHub account."""
+    """Authenticated username/password user links their GitHub account.
+
+    After linking the user can use GitHub OAuth to log in and will be
+    able to access GitHub-gated features (repo list, cloning, etc.).
+    """
     if current_user.github_id is not None:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -229,7 +209,7 @@ async def connect_github(db: AsyncSession, current_user: User, code: str) -> Use
     current_user.github_id = github_id
     current_user.github_token_encrypted = encrypt_github_token(gh_access_token)
     updated_user = await user_repository.update_user(db, current_user)
-    await db.commit()  # persist the GitHub link atomically
+    await db.commit()
     await db.refresh(updated_user)
     return UserRead.model_validate(updated_user)
 
@@ -237,9 +217,9 @@ async def connect_github(db: AsyncSession, current_user: User, code: str) -> Use
 # ---------- LOGIN ----------
 
 
-async def login_email(db: AsyncSession, data: LoginRequest) -> tuple[TokenResponse, UserRead]:
-    """Scenarios 6, 7, 10: Email login."""
-    user = await user_repository.get_by_email(db, str(data.email))
+async def login(db: AsyncSession, data: LoginRequest) -> tuple[TokenResponse, UserRead]:
+    """Username + password login."""
+    user = await user_repository.get_by_username(db, data.username)
 
     if not user:
         raise HTTPException(
@@ -250,7 +230,7 @@ async def login_email(db: AsyncSession, data: LoginRequest) -> tuple[TokenRespon
     if user.password_hash is None:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="This account uses GitHub authentication.",
+            detail="This account uses GitHub authentication. Use the GitHub login button.",
         )
 
     if not verify_password(data.password, user.password_hash):
@@ -269,7 +249,6 @@ async def login_email(db: AsyncSession, data: LoginRequest) -> tuple[TokenRespon
 async def refresh_access_token(db: AsyncSession, refresh_token: str) -> str:
     """Issue new access token from a valid, DB-persisted refresh token."""
 
-    # 1. Validate JWT signature & expiry
     try:
         payload = decode_token(refresh_token)
     except JWTError:
@@ -284,7 +263,6 @@ async def refresh_access_token(db: AsyncSession, refresh_token: str) -> str:
             detail="Token type invalid.",
         )
 
-    # 2. Check the token actually exists in the DB and has not been revoked
     rt_row = await refresh_token_repository.get_valid(db, refresh_token)
     if not rt_row:
         raise HTTPException(
@@ -306,15 +284,14 @@ async def refresh_access_token(db: AsyncSession, refresh_token: str) -> str:
 
 
 async def logout(db: AsyncSession, refresh_token: str) -> None:
-    """Revoke the refresh token so it can never be reused.
-
-    Raises 401 if the token doesn't exist or was already revoked.
-    """
+    """Revoke the refresh token so it can never be reused."""
     revoked = await refresh_token_repository.revoke(db, refresh_token)
     if not revoked:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid or already revoked refresh token.",
         )
+
+
 
 
