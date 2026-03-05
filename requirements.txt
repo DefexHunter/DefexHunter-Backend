@@ -10,10 +10,20 @@ bcrypt==4.3.0
 python-multipart==0.0.22
 httpx==0.28.1
 python-dotenv==1.2.1
-# Diagram Validation Service Dependencies
 networkx==3.2.1
-scikit-fuzzy==0.4.2
+scikit-fuzzy==0.5.0
 numpy==1.26.2
 lark==1.1.9
 fastapi-mail==1.4.2
 cryptography==44.0.2
+huggingface-hub>=0.20.0
+requests>=2.31.0
+lizard==1.17.10
+python-docx==1.1.2
+pandas==2.2.3
+openpyxl==3.1.5
+tabulate==0.9.0
+google-genai==0.3.0
+slowapi==0.1.9
+pytest>=7.4.0
+pytest-asyncio>=0.23.0
