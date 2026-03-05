@@ -23,14 +23,18 @@ def create_application() -> FastAPI:
         lifespan=lifespan,
     )
 
-    if settings.BACKEND_CORS_ORIGINS:
-        application.add_middleware(
-            CORSMiddleware,
-            allow_origins=[str(origin) for origin in settings.BACKEND_CORS_ORIGINS],
-            allow_credentials=True,
-            allow_methods=["*"],
-            allow_headers=["*"],
-        )
+    cors_origins = list({
+        settings.FRONTEND_URL.rstrip("/"),
+        *[o.rstrip("/") for o in settings.BACKEND_CORS_ORIGINS],
+    })
+
+    application.add_middleware(
+        CORSMiddleware,
+        allow_origins=cors_origins,
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
 
     application.include_router(api_router, prefix=settings.API_V1_STR)
 

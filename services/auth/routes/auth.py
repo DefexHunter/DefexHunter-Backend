@@ -1,13 +1,17 @@
-"""Authentication routes — email signup/login, GitHub OAuth, token refresh, logout.
+"""Authentication routes — username/password signup/login, GitHub OAuth, token refresh, logout.
 
 All endpoints use Authorization: Bearer <access_token> — no cookies anywhere.
-Tokens are returned in the JSON response body.
+Tokens are returned in the JSON response body, except GitHub OAuth callbacks which
+redirect to the frontend with tokens as query parameters.
 """
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
+import urllib.parse
+
+from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.responses import RedirectResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import settings
 from app.core.deps import get_db, get_current_user
 from app.core.oauth_state import generate_state, validate_state
 from services.auth.models.user import User
@@ -16,8 +20,6 @@ from services.auth.schemas.auth import (
     AuthMessage,
     LoginRequest,
     LogoutRequest,
-    OTPSentResponse,
-    OTPVerifyRequest,
     RefreshRequest,
     SignupRequest,
     TokenResponse,
@@ -30,59 +32,39 @@ router = APIRouter()
 _CONNECT_EXTRA = "connect"  # marks the connect flow inside the state payload
 
 
-# ──────────────────── Email Signup (two-step with OTP) ───────────
+# ──────────────────── Username / Password Signup ─────────────────
 
 
 @router.post(
-    "/signup/email",
-    response_model=OTPSentResponse,
-    status_code=status.HTTP_202_ACCEPTED,
-    summary="Step 1 — initiate email signup, sends OTP to the given address",
-)
-async def signup_email(
-    data: SignupRequest,
-    background_tasks: BackgroundTasks,
-    db: AsyncSession = Depends(get_db),
-):
-    """Validate credentials and send a 6-digit OTP to the email.
-
-    The user account is **not** created yet — call ``/signup/email/verify``
-    with the received OTP to complete registration and receive tokens.
-    """
-    return await auth_service.initiate_email_signup(db, data, background_tasks)
-
-
-@router.post(
-    "/signup/email/verify",
+    "/signup",
     response_model=TokenResponse,
     status_code=status.HTTP_201_CREATED,
-    summary="Step 2 — verify OTP and complete email signup, returns tokens",
+    summary="Register with username + password — returns tokens immediately",
 )
-async def verify_email_signup(
-    data: OTPVerifyRequest,
+async def signup(
+    data: SignupRequest,
     db: AsyncSession = Depends(get_db),
 ):
-    """Submit the OTP received by email.
+    """Create a new account with a username and password.
 
-    On success the user account is created and access + refresh tokens
-    are returned immediately — no separate login step needed.
+    Returns access + refresh tokens immediately — no email verification step.
+    The user can optionally connect a GitHub account afterwards via ``/github/connect``.
     """
-    tokens, _user = await auth_service.verify_email_otp(db, str(data.email), data.otp)
+    tokens, _user = await auth_service.signup(db, data)
     return tokens
 
 
-# ──────────────────── 3–5  GitHub OAuth ──────────────────────────
+# ──────────────────── GitHub OAuth (signup / login) ──────────────
 
 
 @router.get(
     "/github",
-    summary="Redirect to GitHub OAuth",
+    summary="Redirect to GitHub OAuth (signup or login)",
 )
 async def github_login():
     """Generate a signed HMAC state and redirect to GitHub.
 
-    The state is self-contained (nonce + timestamp + HMAC) — no session or
-    cookie is needed to verify it on the callback.
+    Handles both new users (signup) and returning users (login) transparently.
     """
     state = generate_state()
     url = github_service.get_github_auth_url(state=state)
@@ -91,22 +73,40 @@ async def github_login():
 
 @router.get(
     "/github/callback",
-    response_model=TokenResponse,
-    summary="GitHub OAuth callback — returns access + refresh tokens",
+    summary="GitHub OAuth callback — redirects to frontend with tokens",
+    include_in_schema=False,  # not a JSON endpoint — browser redirect only
 )
 async def github_callback(
-    code: str,
+    code: str | None = None,
     state: str | None = None,
+    error: str | None = None,
     db: AsyncSession = Depends(get_db),
 ):
-    """Handle the callback from GitHub. Works for signup and login.
+    """Handle the callback from GitHub.
 
-    GitHub passes back the ``state`` we generated.  We validate its HMAC
-    signature and TTL right here — no cookie comparison needed.
+    On success  → 302 redirect to ``{FRONTEND_URL}/auth/callback?access_token=…&refresh_token=…``
+    On failure  → 302 redirect to ``{FRONTEND_URL}/login?error=…``
     """
-    validate_state(state, expected_extra="")
-    tokens, _user = await auth_service.signup_or_login_github(db, code)
-    return tokens
+    def _error_redirect(msg: str) -> RedirectResponse:
+        url = f"{settings.FRONTEND_URL}/login?error={urllib.parse.quote(msg)}"
+        return RedirectResponse(url=url, status_code=status.HTTP_302_FOUND)
+
+    # GitHub can send an error param (e.g. user denied access)
+    if error:
+        return _error_redirect(error)
+
+    try:
+        validate_state(state, expected_extra="")
+        tokens, _user = await auth_service.signup_or_login_github(db, code)
+    except Exception as exc:
+        return _error_redirect(str(exc))
+
+    redirect_url = (
+        f"{settings.FRONTEND_URL}/auth/callback"
+        f"?access_token={urllib.parse.quote(tokens.access_token)}"
+        f"&refresh_token={urllib.parse.quote(tokens.refresh_token)}"
+    )
+    return RedirectResponse(url=redirect_url, status_code=status.HTTP_302_FOUND)
 
 
 # ──────────────────── Connect GitHub (logged-in user) ────────────
@@ -114,12 +114,15 @@ async def github_callback(
 
 @router.get(
     "/github/connect",
-    summary="Connect GitHub to an existing email account",
+    summary="Connect GitHub to an existing username/password account",
 )
 async def github_connect(
     current_user: User = Depends(get_current_user),
 ):
-    """Redirect a logged-in email user to GitHub to authorise account linking."""
+    """Redirect a logged-in user to GitHub to authorise account linking.
+
+    After linking, the user can also log in via GitHub OAuth.
+    """
     if current_user.github_id is not None:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -132,34 +135,51 @@ async def github_connect(
 
 @router.get(
     "/github/connect/callback",
-    response_model=UserRead,
     summary="GitHub connect callback — links GitHub to the current user",
+    include_in_schema=False,  # browser redirect only
 )
 async def github_connect_callback(
-    code: str,
+    code: str | None = None,
     state: str | None = None,
+    error: str | None = None,
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    """Called by GitHub after the user authorises the connect flow."""
-    validate_state(state, expected_extra=_CONNECT_EXTRA)
-    user = await auth_service.connect_github(db, current_user, code)
-    return user
+    """Called by GitHub after the user authorises the connect flow.
+
+    On success  → 302 redirect to ``{FRONTEND_URL}/settings/github?connected=true``
+    On failure  → 302 redirect to ``{FRONTEND_URL}/settings/github?error=…``
+    """
+    def _error_redirect(msg: str) -> RedirectResponse:
+        url = f"{settings.FRONTEND_URL}/settings/github?error={urllib.parse.quote(msg)}"
+        return RedirectResponse(url=url, status_code=status.HTTP_302_FOUND)
+
+    if error:
+        return _error_redirect(error)
+
+    try:
+        validate_state(state, expected_extra=_CONNECT_EXTRA)
+        await auth_service.connect_github(db, current_user, code)
+    except Exception as exc:
+        return _error_redirect(str(exc))
+
+    redirect_url = f"{settings.FRONTEND_URL}/settings/github?connected=true"
+    return RedirectResponse(url=redirect_url, status_code=status.HTTP_302_FOUND)
 
 
-# ──────────────────── 6 & 7 & 10  Email Login ───────────────────
+# ──────────────────── Login ──────────────────────────────────────
 
 
 @router.post(
-    "/login/email",
+    "/login",
     response_model=TokenResponse,
-    summary="Email login — returns access + refresh tokens",
+    summary="Login with username + password — returns tokens",
 )
-async def login_email(
+async def login(
     data: LoginRequest,
     db: AsyncSession = Depends(get_db),
 ):
-    tokens, _user = await auth_service.login_email(db, data)
+    tokens, _user = await auth_service.login(db, data)
     return tokens
 
 
@@ -175,10 +195,7 @@ async def refresh_token(
     body: RefreshRequest,
     db: AsyncSession = Depends(get_db),
 ):
-    """Send ``{"refresh_token": "<token>"}`` — receive a new access token.
-
-    The refresh token is validated against the DB (must not be revoked).
-    """
+    """Send ``{"refresh_token": "<token>"}`` — receive a new access token."""
     new_access = await auth_service.refresh_access_token(db, body.refresh_token)
     return AccessTokenResponse(access_token=new_access)
 
@@ -195,11 +212,7 @@ async def logout(
     body: LogoutRequest,
     db: AsyncSession = Depends(get_db),
 ):
-    """Send ``{"refresh_token": "<token>"}`` to permanently revoke the session.
-
-    The access token will expire on its own (short TTL).
-    The refresh token is immediately marked revoked in the DB.
-    """
+    """Send ``{"refresh_token": "<token>"}`` to permanently revoke the session."""
     await auth_service.logout(db, body.refresh_token)
     return AuthMessage(detail="Successfully logged out.")
 
@@ -214,4 +227,6 @@ async def logout(
 )
 async def me(current_user: User = Depends(get_current_user)):
     return current_user
+
+
 

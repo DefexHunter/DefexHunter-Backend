@@ -8,7 +8,6 @@ from app.core.config import settings
 GITHUB_AUTH_URL = "https://github.com/login/oauth/authorize"
 GITHUB_TOKEN_URL = "https://github.com/login/oauth/access_token"
 GITHUB_USER_URL = "https://api.github.com/user"
-GITHUB_EMAILS_URL = "https://api.github.com/user/emails"
 
 
 def get_github_auth_url(state: str | None = None) -> str:
@@ -58,10 +57,10 @@ async def exchange_code_for_token(code: str, redirect_uri: str | None = None) ->
 
 
 async def get_github_user(access_token: str) -> dict:
-    """Fetch the authenticated GitHub user's profile + verified primary email.
+    """Fetch the authenticated GitHub user's profile.
 
-    Returns dict with keys: ``github_id``, ``email``, ``login``.
-    Raises 400 if no verified primary email is found.
+    Returns dict with keys: ``github_id``, ``login``.
+    No email is fetched — username is derived from the GitHub login.
     """
     headers = {
         "Authorization": f"Bearer {access_token}",
@@ -72,24 +71,20 @@ async def get_github_user(access_token: str) -> dict:
         user_resp = await client.get(GITHUB_USER_URL, headers=headers)
         user_data = user_resp.json()
 
-        github_id: int = user_data["id"]
-        login: str = user_data.get("login", "")
+    github_id: int = user_data.get("id")
+    login: str = user_data.get("login", "")
 
-        emails_resp = await client.get(GITHUB_EMAILS_URL, headers=headers)
-        emails = emails_resp.json()
-
-    verified_primary = next(
-        (e["email"] for e in emails if e.get("primary") and e.get("verified")),
-        None,
-    )
-    if not verified_primary:
+    if not github_id:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="A verified GitHub email is required.",
+            detail="Could not retrieve GitHub user information.",
         )
+
     return {
         "github_id": github_id,
-        "email": verified_primary,
         "login": login,
     }
+
+
+
 

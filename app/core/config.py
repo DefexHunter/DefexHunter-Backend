@@ -1,5 +1,5 @@
 from typing import List, Union
-from pydantic import AnyHttpUrl, field_validator
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -17,6 +17,9 @@ class Settings(BaseSettings):
     JWT_ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 15  # 15 minutes
     REFRESH_TOKEN_EXPIRE_DAYS: int = 7  # 7 days
+
+    # Frontend URL (used for OAuth redirects back to the frontend)
+    FRONTEND_URL: str = "http://localhost:5173"
 
     # GitHub OAuth
     GITHUB_CLIENT_ID: str = ""
@@ -42,15 +45,18 @@ class Settings(BaseSettings):
 
 
     # CORS
-    BACKEND_CORS_ORIGINS: List[AnyHttpUrl] = []
+    BACKEND_CORS_ORIGINS: List[str] = []
 
     @field_validator("BACKEND_CORS_ORIGINS", mode="before")
     @classmethod
-    def assemble_cors_origins(cls, v: Union[str, List[str]]) -> Union[List[str], str]:
-        if isinstance(v, str) and not v.startswith("["):
-            return [i.strip() for i in v.split(",")]
-        elif isinstance(v, (list, str)):
-            return v
+    def assemble_cors_origins(cls, v: Union[str, List[str]]) -> List[str]:
+        if isinstance(v, str):
+            if v.startswith("["):
+                import json
+                return [o.strip().rstrip("/") for o in json.loads(v)]
+            return [o.strip().rstrip("/") for o in v.split(",")]
+        if isinstance(v, list):
+            return [str(o).rstrip("/") for o in v]
         raise ValueError(v)
 
     # Microservice URLs
