@@ -23,7 +23,7 @@ class RelationshipType(Enum):
 class Attribute:
     name: str
     type: Optional[str] = None
-    visibility: Visibility = Visibility. PRIVATE
+    visibility: Visibility = Visibility.PRIVATE
     is_static: bool = False
     default_value: Optional[str] = None
 
