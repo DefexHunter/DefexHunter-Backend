@@ -93,6 +93,21 @@
 			"key": "test_branch",
 			"value": "main",
 			"type": "string"
+		},
+		{
+			"key": "test_username",
+			"value": "your_test_username",
+			"type": "string"
+		},
+		{
+			"key": "test_password",
+			"value": "your_test_password",
+			"type": "string"
+		},
+		{
+			"key": "test_email",
+			"value": "your_test_email@example.com",
+			"type": "string"
 		}
 	],
 	"item": [
@@ -123,17 +138,22 @@
 								}
 							],
 							"request": {
-								"auth": { "type": "noauth" },
+								"auth": {
+									"type": "noauth"
+								},
 								"method": "POST",
-								"header": [{ "key": "Content-Type", "value": "application/json" }],
+								"header": [
+									{
+										"key": "Content-Type",
+										"value": "application/json"
+									}
+								],
 								"body": {
 									"mode": "raw",
-									"raw": "{\n  \"username\": \"testuser\",\n  \"password\": \"Test@1234\"\n}"
+									"raw": "{\n  \"username\": \"{{test_username}}\",\n  \"password\": \"{{test_password}}\"\n}"
 								},
 								"url": {
-									"raw": "{{base_url}}/api/v1/auth/signup",
-									"host": ["{{base_url}}"],
-									"path": ["api", "v1", "auth", "signup"]
+									"raw": "{{base_url}}/api/v1/auth/signup"
 								},
 								"description": "Create a new account with username + password. Returns tokens immediately — no email verification step."
 							}
@@ -155,17 +175,22 @@
 								}
 							],
 							"request": {
-								"auth": { "type": "noauth" },
+								"auth": {
+									"type": "noauth"
+								},
 								"method": "POST",
-								"header": [{ "key": "Content-Type", "value": "application/json" }],
+								"header": [
+									{
+										"key": "Content-Type",
+										"value": "application/json"
+									}
+								],
 								"body": {
 									"mode": "raw",
-									"raw": "{\n  \"username\": \"testuser\",\n  \"password\": \"Test@1234\"\n}"
+									"raw": "{\n  \"username\": \"{{test_username}}\",\n  \"password\": \"{{test_password}}\"\n}"
 								},
 								"url": {
-									"raw": "{{base_url}}/api/v1/auth/signup",
-									"host": ["{{base_url}}"],
-									"path": ["api", "v1", "auth", "signup"]
+									"raw": "{{base_url}}/api/v1/auth/signup"
 								}
 							}
 						},
@@ -183,17 +208,22 @@
 								}
 							],
 							"request": {
-								"auth": { "type": "noauth" },
+								"auth": {
+									"type": "noauth"
+								},
 								"method": "POST",
-								"header": [{ "key": "Content-Type", "value": "application/json" }],
+								"header": [
+									{
+										"key": "Content-Type",
+										"value": "application/json"
+									}
+								],
 								"body": {
 									"mode": "raw",
 									"raw": "{\n  \"username\": \"weakuser\",\n  \"password\": \"password\"\n}"
 								},
 								"url": {
-									"raw": "{{base_url}}/api/v1/auth/signup",
-									"host": ["{{base_url}}"],
-									"path": ["api", "v1", "auth", "signup"]
+									"raw": "{{base_url}}/api/v1/auth/signup"
 								}
 							}
 						},
@@ -211,17 +241,22 @@
 								}
 							],
 							"request": {
-								"auth": { "type": "noauth" },
+								"auth": {
+									"type": "noauth"
+								},
 								"method": "POST",
-								"header": [{ "key": "Content-Type", "value": "application/json" }],
+								"header": [
+									{
+										"key": "Content-Type",
+										"value": "application/json"
+									}
+								],
 								"body": {
 									"mode": "raw",
-									"raw": "{\n  \"username\": \"a!\",\n  \"password\": \"Test@1234\"\n}"
+									"raw": "{\n  \"username\": \"a!\",\n  \"password\": \"{{test_password}}\"\n}"
 								},
 								"url": {
-									"raw": "{{base_url}}/api/v1/auth/signup",
-									"host": ["{{base_url}}"],
-									"path": ["api", "v1", "auth", "signup"]
+									"raw": "{{base_url}}/api/v1/auth/signup"
 								},
 								"description": "Username must be 3–64 chars, letters/digits/underscores/hyphens only."
 							}
@@ -251,17 +286,22 @@
 								}
 							],
 							"request": {
-								"auth": { "type": "noauth" },
+								"auth": {
+									"type": "noauth"
+								},
 								"method": "POST",
-								"header": [{ "key": "Content-Type", "value": "application/json" }],
+								"header": [
+									{
+										"key": "Content-Type",
+										"value": "application/json"
+									}
+								],
 								"body": {
 									"mode": "raw",
-									"raw": "{\n  \"username\": \"testuser\",\n  \"password\": \"Test@1234\"\n}"
+									"raw": "{\n  \"username\": \"{{test_username}}\",\n  \"password\": \"{{test_password}}\"\n}"
 								},
 								"url": {
-									"raw": "{{base_url}}/api/v1/auth/login",
-									"host": ["{{base_url}}"],
-									"path": ["api", "v1", "auth", "login"]
+									"raw": "{{base_url}}/api/v1/auth/login"
 								}
 							}
 						},
@@ -282,17 +322,22 @@
 								}
 							],
 							"request": {
-								"auth": { "type": "noauth" },
+								"auth": {
+									"type": "noauth"
+								},
 								"method": "POST",
-								"header": [{ "key": "Content-Type", "value": "application/json" }],
+								"header": [
+									{
+										"key": "Content-Type",
+										"value": "application/json"
+									}
+								],
 								"body": {
 									"mode": "raw",
-									"raw": "{\n  \"username\": \"testuser\",\n  \"password\": \"WrongPass@99\"\n}"
+									"raw": "{\n  \"username\": \"{{test_username}}\",\n  \"password\": \"WrongPass@99\"\n}"
 								},
 								"url": {
-									"raw": "{{base_url}}/api/v1/auth/login",
-									"host": ["{{base_url}}"],
-									"path": ["api", "v1", "auth", "login"]
+									"raw": "{{base_url}}/api/v1/auth/login"
 								}
 							}
 						},
@@ -313,17 +358,22 @@
 								}
 							],
 							"request": {
-								"auth": { "type": "noauth" },
+								"auth": {
+									"type": "noauth"
+								},
 								"method": "POST",
-								"header": [{ "key": "Content-Type", "value": "application/json" }],
+								"header": [
+									{
+										"key": "Content-Type",
+										"value": "application/json"
+									}
+								],
 								"body": {
 									"mode": "raw",
-									"raw": "{\n  \"username\": \"nonexistent_user\",\n  \"password\": \"Test@1234\"\n}"
+									"raw": "{\n  \"username\": \"nonexistent_user\",\n  \"password\": \"{{test_password}}\"\n}"
 								},
 								"url": {
-									"raw": "{{base_url}}/api/v1/auth/login",
-									"host": ["{{base_url}}"],
-									"path": ["api", "v1", "auth", "login"]
+									"raw": "{{base_url}}/api/v1/auth/login"
 								}
 							}
 						},
@@ -344,17 +394,22 @@
 								}
 							],
 							"request": {
-								"auth": { "type": "noauth" },
+								"auth": {
+									"type": "noauth"
+								},
 								"method": "POST",
-								"header": [{ "key": "Content-Type", "value": "application/json" }],
+								"header": [
+									{
+										"key": "Content-Type",
+										"value": "application/json"
+									}
+								],
 								"body": {
 									"mode": "raw",
-									"raw": "{\n  \"username\": \"github_only_user\",\n  \"password\": \"Test@1234\"\n}"
+									"raw": "{\n  \"username\": \"github_only_user\",\n  \"password\": \"{{test_password}}\"\n}"
 								},
 								"url": {
-									"raw": "{{base_url}}/api/v1/auth/login",
-									"host": ["{{base_url}}"],
-									"path": ["api", "v1", "auth", "login"]
+									"raw": "{{base_url}}/api/v1/auth/login"
 								},
 								"description": "A user who signed up via GitHub (no password) must be told to use GitHub login."
 							}
@@ -387,9 +442,7 @@
 								"method": "GET",
 								"header": [],
 								"url": {
-									"raw": "{{base_url}}/api/v1/auth/me",
-									"host": ["{{base_url}}"],
-									"path": ["api", "v1", "auth", "me"]
+									"raw": "{{base_url}}/api/v1/auth/me"
 								}
 							}
 						},
@@ -411,17 +464,22 @@
 								}
 							],
 							"request": {
-								"auth": { "type": "noauth" },
+								"auth": {
+									"type": "noauth"
+								},
 								"method": "POST",
-								"header": [{ "key": "Content-Type", "value": "application/json" }],
+								"header": [
+									{
+										"key": "Content-Type",
+										"value": "application/json"
+									}
+								],
 								"body": {
 									"mode": "raw",
 									"raw": "{\n  \"refresh_token\": \"{{refresh_token}}\"\n}"
 								},
 								"url": {
-									"raw": "{{base_url}}/api/v1/auth/refresh",
-									"host": ["{{base_url}}"],
-									"path": ["api", "v1", "auth", "refresh"]
+									"raw": "{{base_url}}/api/v1/auth/refresh"
 								}
 							}
 						},
@@ -440,17 +498,22 @@
 								}
 							],
 							"request": {
-								"auth": { "type": "noauth" },
+								"auth": {
+									"type": "noauth"
+								},
 								"method": "POST",
-								"header": [{ "key": "Content-Type", "value": "application/json" }],
+								"header": [
+									{
+										"key": "Content-Type",
+										"value": "application/json"
+									}
+								],
 								"body": {
 									"mode": "raw",
 									"raw": "{\n  \"refresh_token\": \"{{refresh_token}}\"\n}"
 								},
 								"url": {
-									"raw": "{{base_url}}/api/v1/auth/logout",
-									"host": ["{{base_url}}"],
-									"path": ["api", "v1", "auth", "logout"]
+									"raw": "{{base_url}}/api/v1/auth/logout"
 								}
 							}
 						}
@@ -462,13 +525,13 @@
 						{
 							"name": "Initiate GitHub Login (Browser)",
 							"request": {
-								"auth": { "type": "noauth" },
+								"auth": {
+									"type": "noauth"
+								},
 								"method": "GET",
 								"header": [],
 								"url": {
-									"raw": "{{base_url}}/api/v1/auth/github",
-									"host": ["{{base_url}}"],
-									"path": ["api", "v1", "auth", "github"]
+									"raw": "{{base_url}}/api/v1/auth/github"
 								},
 								"description": "Open in browser. GitHub redirects to /api/v1/auth/github/callback?code=...&state=...\nNew users get their GitHub login as their username. Returning users get fresh tokens."
 							}
@@ -495,16 +558,22 @@
 								}
 							],
 							"request": {
-								"auth": { "type": "noauth" },
+								"auth": {
+									"type": "noauth"
+								},
 								"method": "GET",
 								"header": [],
 								"url": {
 									"raw": "{{base_url}}/api/v1/auth/github/callback?code=PASTE_CODE_HERE&state=PASTE_STATE_HERE",
-									"host": ["{{base_url}}"],
-									"path": ["api", "v1", "auth", "github", "callback"],
 									"query": [
-										{ "key": "code", "value": "PASTE_CODE_HERE" },
-										{ "key": "state", "value": "PASTE_STATE_HERE" }
+										{
+											"key": "code",
+											"value": "PASTE_CODE_HERE"
+										},
+										{
+											"key": "state",
+											"value": "PASTE_STATE_HERE"
+										}
 									]
 								},
 								"description": "Paste code and state from browser redirect URL."
@@ -516,45 +585,47 @@
 								"method": "GET",
 								"header": [],
 								"url": {
-									"raw": "{{base_url}}/api/v1/auth/github/connect",
-									"host": ["{{base_url}}"],
-									"path": ["api", "v1", "auth", "github", "connect"]
+									"raw": "{{base_url}}/api/v1/auth/github/connect"
 								},
 								"description": "Requires Bearer token (set access_token variable first). Open in browser. Links GitHub to the current username/password account."
 							}
 						},
-					{
-						"name": "GitHub Connect Callback (Manual)",
-						"event": [
-							{
-								"listen": "test",
-								"script": {
-									"exec": [
-										"// On success redirects to: {FRONTEND_URL}/settings/github?connected=true",
-										"// On error redirects to:   {FRONTEND_URL}/settings/github?error=<message>",
-										"pm.test('Redirect issued (302) or followed', () => {",
-										"    pm.expect([200, 302]).to.include(pm.response.code);",
-										"});"
-									],
-									"type": "text/javascript"
+						{
+							"name": "GitHub Connect Callback (Manual)",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"exec": [
+											"// On success redirects to: {FRONTEND_URL}/settings/github?connected=true",
+											"// On error redirects to:   {FRONTEND_URL}/settings/github?error=<message>",
+											"pm.test('Redirect issued (302) or followed', () => {",
+											"    pm.expect([200, 302]).to.include(pm.response.code);",
+											"});"
+										],
+										"type": "text/javascript"
+									}
 								}
+							],
+							"request": {
+								"method": "GET",
+								"header": [],
+								"url": {
+									"raw": "{{base_url}}/api/v1/auth/github/connect/callback?code=PASTE_CODE_HERE&state=PASTE_STATE_HERE",
+									"query": [
+										{
+											"key": "code",
+											"value": "PASTE_CODE_HERE"
+										},
+										{
+											"key": "state",
+											"value": "PASTE_STATE_HERE"
+										}
+									]
+								},
+								"description": "GitHub redirects here after the user authorises the connect flow.\n\nOn success → 302 to {FRONTEND_URL}/settings/github?connected=true\nOn error   → 302 to {FRONTEND_URL}/settings/github?error=<message>\n\nRequires a valid Bearer access_token (the user must already be logged in)."
 							}
-						],
-						"request": {
-							"method": "GET",
-							"header": [],
-							"url": {
-								"raw": "{{base_url}}/api/v1/auth/github/connect/callback?code=PASTE_CODE_HERE&state=PASTE_STATE_HERE",
-								"host": ["{{base_url}}"],
-								"path": ["api", "v1", "auth", "github", "connect", "callback"],
-								"query": [
-									{ "key": "code", "value": "PASTE_CODE_HERE" },
-									{ "key": "state", "value": "PASTE_STATE_HERE" }
-								]
-							},
-							"description": "GitHub redirects here after the user authorises the connect flow.\n\nOn success → 302 to {FRONTEND_URL}/settings/github?connected=true\nOn error   → 302 to {FRONTEND_URL}/settings/github?error=<message>\n\nRequires a valid Bearer access_token (the user must already be logged in)."
 						}
-					}
 					]
 				}
 			]
@@ -596,17 +667,7 @@
 								"method": "GET",
 								"header": [],
 								"url": {
-									"raw": "{{base_url}}/api/v1/projects/github/repos",
-									"host": [
-										"{{base_url}}"
-									],
-									"path": [
-										"api",
-										"v1",
-										"projects",
-										"github",
-										"repos"
-									]
+									"raw": "{{base_url}}/api/v1/projects/github/repos"
 								},
 								"description": "List all GitHub repositories accessible to authenticated user. Requires GitHub connected."
 							}
@@ -641,19 +702,6 @@
 								"header": [],
 								"url": {
 									"raw": "{{base_url}}/api/v1/projects/github/repos/:owner/:repo/branches",
-									"host": [
-										"{{base_url}}"
-									],
-									"path": [
-										"api",
-										"v1",
-										"projects",
-										"github",
-										"repos",
-										":owner",
-										":repo",
-										"branches"
-									],
 									"variable": [
 										{
 											"key": "owner",
@@ -707,15 +755,7 @@
 									"raw": "{\n  \"name\": \"My Test Project\",\n  \"repo_full_name\": \"{{test_repo_full}}\",\n  \"branch\": \"{{test_branch}}\"\n}"
 								},
 								"url": {
-									"raw": "{{base_url}}/api/v1/projects",
-									"host": [
-										"{{base_url}}"
-									],
-									"path": [
-										"api",
-										"v1",
-										"projects"
-									]
+									"raw": "{{base_url}}/api/v1/projects"
 								},
 								"description": "Create a new project linked to a GitHub repo/branch. Validates repo exists and fetches latest commit SHA."
 							}
@@ -754,15 +794,7 @@
 								"method": "GET",
 								"header": [],
 								"url": {
-									"raw": "{{base_url}}/api/v1/projects",
-									"host": [
-										"{{base_url}}"
-									],
-									"path": [
-										"api",
-										"v1",
-										"projects"
-									]
+									"raw": "{{base_url}}/api/v1/projects"
 								},
 								"description": "Get all projects belonging to the authenticated user."
 							}
@@ -794,15 +826,6 @@
 								"header": [],
 								"url": {
 									"raw": "{{base_url}}/api/v1/projects/:project_id",
-									"host": [
-										"{{base_url}}"
-									],
-									"path": [
-										"api",
-										"v1",
-										"projects",
-										":project_id"
-									],
 									"variable": [
 										{
 											"key": "project_id",
@@ -834,15 +857,6 @@
 								"header": [],
 								"url": {
 									"raw": "{{base_url}}/api/v1/projects/:project_id",
-									"host": [
-										"{{base_url}}"
-									],
-									"path": [
-										"api",
-										"v1",
-										"projects",
-										":project_id"
-									],
 									"variable": [
 										{
 											"key": "project_id",
@@ -891,17 +905,6 @@
 								"header": [],
 								"url": {
 									"raw": "{{base_url}}/api/v1/projects/:project_id/metrics/status",
-									"host": [
-										"{{base_url}}"
-									],
-									"path": [
-										"api",
-										"v1",
-										"projects",
-										":project_id",
-										"metrics",
-										"status"
-									],
 									"variable": [
 										{
 											"key": "project_id",
@@ -943,16 +946,6 @@
 								"header": [],
 								"url": {
 									"raw": "{{base_url}}/api/v1/projects/:project_id/metrics",
-									"host": [
-										"{{base_url}}"
-									],
-									"path": [
-										"api",
-										"v1",
-										"projects",
-										":project_id",
-										"metrics"
-									],
 									"variable": [
 										{
 											"key": "project_id",
@@ -987,17 +980,6 @@
 								"header": [],
 								"url": {
 									"raw": "{{base_url}}/api/v1/projects/:project_id/metrics/extract",
-									"host": [
-										"{{base_url}}"
-									],
-									"path": [
-										"api",
-										"v1",
-										"projects",
-										":project_id",
-										"metrics",
-										"extract"
-									],
 									"variable": [
 										{
 											"key": "project_id",
@@ -1043,15 +1025,7 @@
 									"raw": "{\n  \"name\": \"Test Project\",\n  \"repo_full_name\": \"octocat/Hello-World\",\n  \"branch\": \"main\"\n}"
 								},
 								"url": {
-									"raw": "{{base_url}}/api/v1/projects",
-									"host": [
-										"{{base_url}}"
-									],
-									"path": [
-										"api",
-										"v1",
-										"projects"
-									]
+									"raw": "{{base_url}}/api/v1/projects"
 								}
 							}
 						},
@@ -1083,15 +1057,7 @@
 									"raw": "{\n  \"name\": \"Test Invalid Repo\",\n  \"repo_full_name\": \"invalid/nonexistent-repo-xyz-123\",\n  \"branch\": \"main\"\n}"
 								},
 								"url": {
-									"raw": "{{base_url}}/api/v1/projects",
-									"host": [
-										"{{base_url}}"
-									],
-									"path": [
-										"api",
-										"v1",
-										"projects"
-									]
+									"raw": "{{base_url}}/api/v1/projects"
 								}
 							}
 						},
@@ -1114,16 +1080,7 @@
 								"method": "GET",
 								"header": [],
 								"url": {
-									"raw": "{{base_url}}/api/v1/projects/00000000-0000-0000-0000-000000000000",
-									"host": [
-										"{{base_url}}"
-									],
-									"path": [
-										"api",
-										"v1",
-										"projects",
-										"00000000-0000-0000-0000-000000000000"
-									]
+									"raw": "{{base_url}}/api/v1/projects/00000000-0000-0000-0000-000000000000"
 								}
 							}
 						}
@@ -1161,20 +1118,10 @@
 						],
 						"body": {
 							"mode": "raw",
-							"raw": "{\n  \"email\": \"workflow@example.com\",\n  \"password\": \"Workflow@2026\",\n  \"first_name\": \"Work\",\n  \"last_name\": \"Flow\"\n}"
+							"raw": "{\n  \"email\": \"{{test_email}}\",\n  \"password\": \"{{test_password}}\",\n  \"first_name\": \"Work\",\n  \"last_name\": \"Flow\"\n}"
 						},
 						"url": {
-							"raw": "{{base_url}}/api/v1/auth/signup/email",
-							"host": [
-								"{{base_url}}"
-							],
-							"path": [
-								"api",
-								"v1",
-								"auth",
-								"signup",
-								"email"
-							]
+							"raw": "{{base_url}}/api/v1/auth/signup/email"
 						}
 					}
 				},
@@ -1208,21 +1155,10 @@
 						],
 						"body": {
 							"mode": "raw",
-							"raw": "{\n  \"email\": \"workflow@example.com\",\n  \"otp\": \"PASTE_OTP_HERE\"\n}"
+							"raw": "{\n  \"email\": \"{{test_email}}\",\n  \"otp\": \"PASTE_OTP_HERE\"\n}"
 						},
 						"url": {
-							"raw": "{{base_url}}/api/v1/auth/signup/email/verify",
-							"host": [
-								"{{base_url}}"
-							],
-							"path": [
-								"api",
-								"v1",
-								"auth",
-								"signup",
-								"email",
-								"verify"
-							]
+							"raw": "{{base_url}}/api/v1/auth/signup/email/verify"
 						}
 					}
 				},
@@ -1244,16 +1180,7 @@
 						"method": "GET",
 						"header": [],
 						"url": {
-							"raw": "{{base_url}}/api/v1/auth/me",
-							"host": [
-								"{{base_url}}"
-							],
-							"path": [
-								"api",
-								"v1",
-								"auth",
-								"me"
-							]
+							"raw": "{{base_url}}/api/v1/auth/me"
 						}
 					}
 				},
@@ -1263,17 +1190,7 @@
 						"method": "GET",
 						"header": [],
 						"url": {
-							"raw": "{{base_url}}/api/v1/auth/github/connect",
-							"host": [
-								"{{base_url}}"
-							],
-							"path": [
-								"api",
-								"v1",
-								"auth",
-								"github",
-								"connect"
-							]
+							"raw": "{{base_url}}/api/v1/auth/github/connect"
 						},
 						"description": "Open in browser to connect GitHub. Then run step 5 with code/state from callback."
 					}
@@ -1299,17 +1216,6 @@
 						"header": [],
 						"url": {
 							"raw": "{{base_url}}/api/v1/auth/github/connect/callback?code=PASTE_CODE&state=PASTE_STATE",
-							"host": [
-								"{{base_url}}"
-							],
-							"path": [
-								"api",
-								"v1",
-								"auth",
-								"github",
-								"connect",
-								"callback"
-							],
 							"query": [
 								{
 									"key": "code",
@@ -1349,17 +1255,7 @@
 						"method": "GET",
 						"header": [],
 						"url": {
-							"raw": "{{base_url}}/api/v1/projects/github/repos",
-							"host": [
-								"{{base_url}}"
-							],
-							"path": [
-								"api",
-								"v1",
-								"projects",
-								"github",
-								"repos"
-							]
+							"raw": "{{base_url}}/api/v1/projects/github/repos"
 						}
 					}
 				},
@@ -1385,20 +1281,7 @@
 						"method": "GET",
 						"header": [],
 						"url": {
-							"raw": "{{base_url}}/api/v1/projects/github/repos/{{test_owner}}/{{test_repo}}/branches",
-							"host": [
-								"{{base_url}}"
-							],
-							"path": [
-								"api",
-								"v1",
-								"projects",
-								"github",
-								"repos",
-								"{{test_owner}}",
-								"{{test_repo}}",
-								"branches"
-							]
+							"raw": "{{base_url}}/api/v1/projects/github/repos/{{test_owner}}/{{test_repo}}/branches"
 						}
 					}
 				},
@@ -1431,15 +1314,7 @@
 							"raw": "{\n  \"name\": \"Workflow Test Project\",\n  \"repo_full_name\": \"{{test_repo_full}}\",\n  \"branch\": \"{{test_branch}}\"\n}"
 						},
 						"url": {
-							"raw": "{{base_url}}/api/v1/projects",
-							"host": [
-								"{{base_url}}"
-							],
-							"path": [
-								"api",
-								"v1",
-								"projects"
-							]
+							"raw": "{{base_url}}/api/v1/projects"
 						}
 					}
 				},
@@ -1461,16 +1336,7 @@
 						"method": "GET",
 						"header": [],
 						"url": {
-							"raw": "{{base_url}}/api/v1/projects/{{project_id}}",
-							"host": [
-								"{{base_url}}"
-							],
-							"path": [
-								"api",
-								"v1",
-								"projects",
-								"{{project_id}}"
-							]
+							"raw": "{{base_url}}/api/v1/projects/{{project_id}}"
 						}
 					}
 				},
@@ -1495,18 +1361,7 @@
 						"method": "GET",
 						"header": [],
 						"url": {
-							"raw": "{{base_url}}/api/v1/projects/{{project_id}}/metrics/status",
-							"host": [
-								"{{base_url}}"
-							],
-							"path": [
-								"api",
-								"v1",
-								"projects",
-								"{{project_id}}",
-								"metrics",
-								"status"
-							]
+							"raw": "{{base_url}}/api/v1/projects/{{project_id}}/metrics/status"
 						},
 						"description": "Poll until pending === 0, then run step 11."
 					}
@@ -1533,17 +1388,7 @@
 						"method": "GET",
 						"header": [],
 						"url": {
-							"raw": "{{base_url}}/api/v1/projects/{{project_id}}/metrics",
-							"host": [
-								"{{base_url}}"
-							],
-							"path": [
-								"api",
-								"v1",
-								"projects",
-								"{{project_id}}",
-								"metrics"
-							]
+							"raw": "{{base_url}}/api/v1/projects/{{project_id}}/metrics"
 						}
 					}
 				},
@@ -1565,18 +1410,7 @@
 						"method": "POST",
 						"header": [],
 						"url": {
-							"raw": "{{base_url}}/api/v1/projects/{{project_id}}/metrics/extract",
-							"host": [
-								"{{base_url}}"
-							],
-							"path": [
-								"api",
-								"v1",
-								"projects",
-								"{{project_id}}",
-								"metrics",
-								"extract"
-							]
+							"raw": "{{base_url}}/api/v1/projects/{{project_id}}/metrics/extract"
 						},
 						"description": "Optional: wipe and re-run extraction. Poll step 10 again afterwards."
 					}
@@ -1599,16 +1433,7 @@
 						"method": "DELETE",
 						"header": [],
 						"url": {
-							"raw": "{{base_url}}/api/v1/projects/{{project_id}}",
-							"host": [
-								"{{base_url}}"
-							],
-							"path": [
-								"api",
-								"v1",
-								"projects",
-								"{{project_id}}"
-							]
+							"raw": "{{base_url}}/api/v1/projects/{{project_id}}"
 						}
 					}
 				}
@@ -1642,13 +1467,7 @@
 						"method": "GET",
 						"header": [],
 						"url": {
-							"raw": "{{base_url}}/health",
-							"host": [
-								"{{base_url}}"
-							],
-							"path": [
-								"health"
-							]
+							"raw": "{{base_url}}/health"
 						}
 					}
 				}
@@ -1656,4 +1475,3 @@
 		}
 	]
 }
-
