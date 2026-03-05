@@ -1,16 +1,14 @@
 import uuid
 from datetime import datetime
 
-from pydantic import BaseModel, EmailStr
+from pydantic import BaseModel
 
 from services.auth.models.user import UserRole
 
 
 class UserRead(BaseModel):
     id: uuid.UUID
-    email: EmailStr
-    first_name: str | None = None
-    last_name: str | None = None
+    username: str
     role: UserRole
     github_id: int | None = None
     created_at: datetime
@@ -18,7 +16,4 @@ class UserRead(BaseModel):
     model_config = {"from_attributes": True}
 
 
-class UserCreate(BaseModel):
-    email: EmailStr
-    password: str
 
