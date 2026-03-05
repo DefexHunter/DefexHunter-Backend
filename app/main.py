@@ -1,17 +1,28 @@
+from contextlib import asynccontextmanager
+
+import httpx
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.core.config import settings
 from app.api.routes.api_router import api_router
 
+
+@asynccontextmanager
+async def lifespan(application: FastAPI):
+    application.state.http_client = httpx.AsyncClient()
+    yield
+    await application.state.http_client.aclose()
+
+
 def create_application() -> FastAPI:
     application = FastAPI(
         title=settings.PROJECT_NAME,
         version=settings.VERSION,
-        openapi_url=f"{settings.API_V1_STR}/openapi.json"
+        openapi_url=f"{settings.API_V1_STR}/openapi.json",
+        lifespan=lifespan,
     )
 
-    # Set all CORS enabled origins
     if settings.BACKEND_CORS_ORIGINS:
         application.add_middleware(
             CORSMiddleware,
@@ -25,7 +36,9 @@ def create_application() -> FastAPI:
 
     return application
 
+
 app = create_application()
+
 
 @app.get("/health", tags=["Health"])
 async def health_check():

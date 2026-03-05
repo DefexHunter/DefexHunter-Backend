@@ -5,8 +5,8 @@ pydantic-settings==2.13.1
 sqlalchemy==2.0.46
 alembic==1.18.4
 asyncpg==0.31.0
-python-jose[cryptography]==3.5.0
-passlib[bcrypt]==1.7.4
+PyJWT[crypto]==2.10.1
+bcrypt==4.3.0
 python-multipart==0.0.22
 httpx==0.28.1
 python-dotenv==1.2.1
@@ -15,3 +15,5 @@ networkx==3.2.1
 scikit-fuzzy==0.4.2
 numpy==1.26.2
 lark==1.1.9
+fastapi-mail==1.4.2
+cryptography==44.0.2
