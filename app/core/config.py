@@ -8,7 +8,7 @@ class Settings(BaseSettings):
         env_file=".env", case_sensitive=True, extra="ignore"
     )
 
-    API_V1_STR: str = "/routes/v1"
+    API_V1_STR: str = "/api/v1"
     PROJECT_NAME: str = "DefexHunter"
     VERSION: str = "0.1.0"
 
