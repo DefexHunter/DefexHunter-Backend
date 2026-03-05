@@ -1,4 +1,4 @@
-from typing import Any, List, Union
+from typing import List, Union
 from pydantic import AnyHttpUrl, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -12,10 +12,35 @@ class Settings(BaseSettings):
     PROJECT_NAME: str = "DefexHunter"
     VERSION: str = "0.1.0"
 
-    # Security
+    # Security / JWT
     SECRET_KEY: str
-    ACCESS_TOKEN_EXPIRE_MINUTES: int = 60 * 24 * 8  # 8 days
-    
+    JWT_ALGORITHM: str = "HS256"
+    ACCESS_TOKEN_EXPIRE_MINUTES: int = 15  # 15 minutes
+    REFRESH_TOKEN_EXPIRE_DAYS: int = 7  # 7 days
+
+    # GitHub OAuth
+    GITHUB_CLIENT_ID: str = ""
+    GITHUB_CLIENT_SECRET: str = ""
+    GITHUB_REDIRECT_URI: str = ""
+    GITHUB_CONNECT_REDIRECT_URI: str = ""  # used when a logged-in user connects GitHub
+
+    # Encryption (Fernet key for GitHub token storage)
+    FERNET_KEY: str = ""
+
+    # Email / SMTP  (used for OTP delivery)
+    MAIL_USERNAME: str = ""
+    MAIL_PASSWORD: str = ""
+    MAIL_FROM: str = ""
+    MAIL_PORT: int = 587
+    MAIL_SERVER: str = ""
+    MAIL_FROM_NAME: str = "DefexHunter"
+    MAIL_STARTTLS: bool = True
+    MAIL_SSL_TLS: bool = False
+
+    # OTP
+    OTP_EXPIRE_MINUTES: int = 10  # how long a signup OTP is valid
+
+
     # CORS
     BACKEND_CORS_ORIGINS: List[AnyHttpUrl] = []
 
@@ -27,6 +52,9 @@ class Settings(BaseSettings):
         elif isinstance(v, (list, str)):
             return v
         raise ValueError(v)
+
+    # Microservice URLs
+    SCA_SERVICE_URL: str = "http://localhost:8001"
 
     # Postgres
     POSTGRES_SERVER: str
