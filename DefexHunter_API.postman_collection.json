@@ -2,7 +2,7 @@
 	"info": {
 		"_postman_id": "defexhunter-unified-api-2026",
 		"name": "DefexHunter API - Complete",
-		"description": "Complete API test suite for DefexHunter Backend - Authentication & Project Management\n\n**Base URL:** http://localhost:8000\n\n**Auth model:** Bearer token in Authorization header.\n\n## Authentication Flow\n\n**Signup:** POST /api/v1/auth/signup  → {username, password} → tokens immediately (201)\n\n**Login:** POST /api/v1/auth/login  → {username, password} → `access_token` + `refresh_token` in JSON body.\n\n**GitHub OAuth:** GET /api/v1/auth/github → redirect → callback → tokens. New users get their GitHub login as username.\n\n**Connect GitHub:** GET /api/v1/auth/github/connect (logged-in user) → links GitHub to existing account.\n\n**Protected endpoints:** `Authorization: Bearer <access_token>` header.\n\n**Refresh:** POST /api/v1/auth/refresh  body `{\"refresh_token\": \"...\"}` → new `access_token`.\n\n**Logout:** POST /api/v1/auth/logout  body `{\"refresh_token\": \"...\"}` → token revoked in DB.\n\n## Project Management\n\nAfter authenticating and connecting GitHub, you can:\n- List accessible GitHub repositories\n- List branches for a specific repository\n- Create projects linked to a repo/branch\n- Manage your projects (list, get, delete)\n\n**Before running:**\n1. Start server: `uvicorn app.main:app --reload`\n2. PostgreSQL running with migrations applied: `alembic upgrade head`\n3. Set GITHUB_* env vars\n4. Tokens are auto-saved by test scripts.",
+		"description": "Complete API test suite for DefexHunter Backend - Authentication & Project Management\n\n**Base URL:** http://localhost:8000\n\n**Auth model:** Bearer token in Authorization header.\n\n## Authentication Flow\n\n**Signup:** POST /api/v1/auth/signup  \u2192 {username, password} \u2192 tokens immediately (201)\n\n**Login:** POST /api/v1/auth/login  \u2192 {username, password} \u2192 `access_token` + `refresh_token` in JSON body.\n\n**GitHub OAuth:** GET /api/v1/auth/github \u2192 redirect \u2192 callback \u2192 tokens. New users get their GitHub login as username.\n\n**Connect GitHub:** GET /api/v1/auth/github/connect (logged-in user) \u2192 links GitHub to existing account.\n\n**Protected endpoints:** `Authorization: Bearer <access_token>` header.\n\n**Refresh:** POST /api/v1/auth/refresh  body `{\"refresh_token\": \"...\"}` \u2192 new `access_token`.\n\n**Logout:** POST /api/v1/auth/logout  body `{\"refresh_token\": \"...\"}` \u2192 token revoked in DB.\n\n## Project Management\n\nAfter authenticating and connecting GitHub, you can:\n- List accessible GitHub repositories\n- List branches for a specific repository\n- Create projects linked to a repo/branch\n- Manage your projects (list, get, delete)\n\n**Before running:**\n1. Start server: `uvicorn app.main:app --reload`\n2. PostgreSQL running with migrations applied: `alembic upgrade head`\n3. Set GITHUB_* env vars\n4. Tokens are auto-saved by test scripts.",
 		"schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
 	},
 	"auth": {
@@ -29,9 +29,9 @@
 					"// Log current auth status",
 					"const token = pm.collectionVariables.get('access_token');",
 					"if (token) {",
-					"    console.log('✓ Using access_token');",
+					"    console.log('\u2713 Using access_token');",
 					"} else {",
-					"    console.log('⚠ No access_token set - authenticate first');",
+					"    console.log('\u26a0 No access_token set - authenticate first');",
 					"}"
 				]
 			}
@@ -98,13 +98,13 @@
 	],
 	"item": [
 		{
-			"name": "🔐 Authentication",
+			"name": "\ud83d\udd10 Authentication",
 			"item": [
 				{
 					"name": "Signup",
 					"item": [
 						{
-							"name": "1. Signup (201 — tokens issued)",
+							"name": "1. Signup (201 \u2014 tokens issued)",
 							"event": [
 								{
 									"listen": "test",
@@ -117,30 +117,35 @@
 											"pm.test('token_type is bearer', () => pm.expect(j.token_type).to.eql('bearer'));",
 											"pm.collectionVariables.set('access_token', j.access_token);",
 											"pm.collectionVariables.set('refresh_token', j.refresh_token);",
-											"console.log('✓ Signup complete - tokens saved');"
+											"console.log('\u2713 Signup complete - tokens saved');"
 										],
 										"type": "text/javascript"
 									}
 								}
 							],
 							"request": {
-								"auth": { "type": "noauth" },
+								"auth": {
+									"type": "noauth"
+								},
 								"method": "POST",
-								"header": [{ "key": "Content-Type", "value": "application/json" }],
+								"header": [
+									{
+										"key": "Content-Type",
+										"value": "application/json"
+									}
+								],
 								"body": {
 									"mode": "raw",
 									"raw": "{\n  \"username\": \"testuser\",\n  \"password\": \"Test@1234\"\n}"
 								},
 								"url": {
-									"raw": "{{base_url}}/api/v1/auth/signup",
-									"host": ["{{base_url}}"],
-									"path": ["api", "v1", "auth", "signup"]
+									"raw": "{{base_url}}/api/v1/auth/signup"
 								},
-								"description": "Create a new account with username + password. Returns tokens immediately — no email verification step."
+								"description": "Create a new account with username + password. Returns tokens immediately \u2014 no email verification step."
 							}
 						},
 						{
-							"name": "❌ Duplicate Username (409)",
+							"name": "\u274c Duplicate Username (409)",
 							"event": [
 								{
 									"listen": "test",
@@ -156,75 +161,90 @@
 								}
 							],
 							"request": {
-								"auth": { "type": "noauth" },
+								"auth": {
+									"type": "noauth"
+								},
 								"method": "POST",
-								"header": [{ "key": "Content-Type", "value": "application/json" }],
+								"header": [
+									{
+										"key": "Content-Type",
+										"value": "application/json"
+									}
+								],
 								"body": {
 									"mode": "raw",
 									"raw": "{\n  \"username\": \"testuser\",\n  \"password\": \"Test@1234\"\n}"
 								},
 								"url": {
-									"raw": "{{base_url}}/api/v1/auth/signup",
-									"host": ["{{base_url}}"],
-									"path": ["api", "v1", "auth", "signup"]
+									"raw": "{{base_url}}/api/v1/auth/signup"
 								}
 							}
 						},
 						{
-							"name": "❌ Weak Password (422)",
+							"name": "\u274c Weak Password (422)",
 							"event": [
 								{
 									"listen": "test",
 									"script": {
 										"exec": [
-											"pm.test('Status 422 — weak password', () => pm.response.to.have.status(422));"
+											"pm.test('Status 422 \u2014 weak password', () => pm.response.to.have.status(422));"
 										],
 										"type": "text/javascript"
 									}
 								}
 							],
 							"request": {
-								"auth": { "type": "noauth" },
+								"auth": {
+									"type": "noauth"
+								},
 								"method": "POST",
-								"header": [{ "key": "Content-Type", "value": "application/json" }],
+								"header": [
+									{
+										"key": "Content-Type",
+										"value": "application/json"
+									}
+								],
 								"body": {
 									"mode": "raw",
 									"raw": "{\n  \"username\": \"weakuser\",\n  \"password\": \"password\"\n}"
 								},
 								"url": {
-									"raw": "{{base_url}}/api/v1/auth/signup",
-									"host": ["{{base_url}}"],
-									"path": ["api", "v1", "auth", "signup"]
+									"raw": "{{base_url}}/api/v1/auth/signup"
 								}
 							}
 						},
 						{
-							"name": "❌ Invalid Username Format (422)",
+							"name": "\u274c Invalid Username Format (422)",
 							"event": [
 								{
 									"listen": "test",
 									"script": {
 										"exec": [
-											"pm.test('Status 422 — invalid username', () => pm.response.to.have.status(422));"
+											"pm.test('Status 422 \u2014 invalid username', () => pm.response.to.have.status(422));"
 										],
 										"type": "text/javascript"
 									}
 								}
 							],
 							"request": {
-								"auth": { "type": "noauth" },
+								"auth": {
+									"type": "noauth"
+								},
 								"method": "POST",
-								"header": [{ "key": "Content-Type", "value": "application/json" }],
+								"header": [
+									{
+										"key": "Content-Type",
+										"value": "application/json"
+									}
+								],
 								"body": {
 									"mode": "raw",
 									"raw": "{\n  \"username\": \"a!\",\n  \"password\": \"Test@1234\"\n}"
 								},
 								"url": {
-									"raw": "{{base_url}}/api/v1/auth/signup",
-									"host": ["{{base_url}}"],
-									"path": ["api", "v1", "auth", "signup"]
+									"raw": "{{base_url}}/api/v1/auth/signup"
 								},
-								"description": "Username must be 3–64 chars, letters/digits/underscores/hyphens only."
+								"description": "Username must be 3\u201364 chars, letters/digits/underscores/hyphens only."
 							}
 						}
 					]
@@ -245,29 +265,34 @@
 											"pm.test('Has refresh_token', () => pm.expect(j).to.have.property('refresh_token'));",
 											"pm.collectionVariables.set('access_token', j.access_token);",
 											"pm.collectionVariables.set('refresh_token', j.refresh_token);",
-											"console.log('✓ Login successful - tokens saved');"
+											"console.log('\u2713 Login successful - tokens saved');"
 										],
 										"type": "text/javascript"
 									}
 								}
 							],
 							"request": {
-								"auth": { "type": "noauth" },
+								"auth": {
+									"type": "noauth"
+								},
 								"method": "POST",
-								"header": [{ "key": "Content-Type", "value": "application/json" }],
+								"header": [
+									{
+										"key": "Content-Type",
+										"value": "application/json"
+									}
+								],
 								"body": {
 									"mode": "raw",
 									"raw": "{\n  \"username\": \"testuser\",\n  \"password\": \"Test@1234\"\n}"
 								},
 								"url": {
-									"raw": "{{base_url}}/api/v1/auth/login",
-									"host": ["{{base_url}}"],
-									"path": ["api", "v1", "auth", "login"]
+									"raw": "{{base_url}}/api/v1/auth/login"
 								}
 							}
 						},
 						{
-							"name": "❌ Wrong Password (401)",
+							"name": "\u274c Wrong Password (401)",
 							"event": [
 								{
 									"listen": "test",
@@ -283,22 +308,27 @@
 								}
 							],
 							"request": {
-								"auth": { "type": "noauth" },
+								"auth": {
+									"type": "noauth"
+								},
 								"method": "POST",
-								"header": [{ "key": "Content-Type", "value": "application/json" }],
+								"header": [
+									{
+										"key": "Content-Type",
+										"value": "application/json"
+									}
+								],
 								"body": {
 									"mode": "raw",
 									"raw": "{\n  \"username\": \"testuser\",\n  \"password\": \"WrongPass@99\"\n}"
 								},
 								"url": {
-									"raw": "{{base_url}}/api/v1/auth/login",
-									"host": ["{{base_url}}"],
-									"path": ["api", "v1", "auth", "login"]
+									"raw": "{{base_url}}/api/v1/auth/login"
 								}
 							}
 						},
 						{
-							"name": "❌ Unknown Username (401)",
+							"name": "\u274c Unknown Username (401)",
 							"event": [
 								{
 									"listen": "test",
@@ -314,22 +344,27 @@
 								}
 							],
 							"request": {
-								"auth": { "type": "noauth" },
+								"auth": {
+									"type": "noauth"
+								},
 								"method": "POST",
-								"header": [{ "key": "Content-Type", "value": "application/json" }],
+								"header": [
+									{
+										"key": "Content-Type",
+										"value": "application/json"
+									}
+								],
 								"body": {
 									"mode": "raw",
 									"raw": "{\n  \"username\": \"nonexistent_user\",\n  \"password\": \"Test@1234\"\n}"
 								},
 								"url": {
-									"raw": "{{base_url}}/api/v1/auth/login",
-									"host": ["{{base_url}}"],
-									"path": ["api", "v1", "auth", "login"]
+									"raw": "{{base_url}}/api/v1/auth/login"
 								}
 							}
 						},
 						{
-							"name": "❌ GitHub-Only Account (400)",
+							"name": "\u274c GitHub-Only Account (400)",
 							"event": [
 								{
 									"listen": "test",
@@ -345,17 +380,22 @@
 								}
 							],
 							"request": {
-								"auth": { "type": "noauth" },
+								"auth": {
+									"type": "noauth"
+								},
 								"method": "POST",
-								"header": [{ "key": "Content-Type", "value": "application/json" }],
+								"header": [
+									{
+										"key": "Content-Type",
+										"value": "application/json"
+									}
+								],
 								"body": {
 									"mode": "raw",
 									"raw": "{\n  \"username\": \"github_only_user\",\n  \"password\": \"Test@1234\"\n}"
 								},
 								"url": {
-									"raw": "{{base_url}}/api/v1/auth/login",
-									"host": ["{{base_url}}"],
-									"path": ["api", "v1", "auth", "login"]
+									"raw": "{{base_url}}/api/v1/auth/login"
 								},
 								"description": "A user who signed up via GitHub (no password) must be told to use GitHub login."
 							}
@@ -388,9 +428,7 @@
 								"method": "GET",
 								"header": [],
 								"url": {
-									"raw": "{{base_url}}/api/v1/auth/me",
-									"host": ["{{base_url}}"],
-									"path": ["api", "v1", "auth", "me"]
+									"raw": "{{base_url}}/api/v1/auth/me"
 								}
 							}
 						},
@@ -405,24 +443,29 @@
 											"const j = pm.response.json();",
 											"pm.test('Has new access_token', () => pm.expect(j).to.have.property('access_token'));",
 											"pm.collectionVariables.set('access_token', j.access_token);",
-											"console.log('✓ Access token refreshed');"
+											"console.log('\u2713 Access token refreshed');"
 										],
 										"type": "text/javascript"
 									}
 								}
 							],
 							"request": {
-								"auth": { "type": "noauth" },
+								"auth": {
+									"type": "noauth"
+								},
 								"method": "POST",
-								"header": [{ "key": "Content-Type", "value": "application/json" }],
+								"header": [
+									{
+										"key": "Content-Type",
+										"value": "application/json"
+									}
+								],
 								"body": {
 									"mode": "raw",
 									"raw": "{\n  \"refresh_token\": \"{{refresh_token}}\"\n}"
 								},
 								"url": {
-									"raw": "{{base_url}}/api/v1/auth/refresh",
-									"host": ["{{base_url}}"],
-									"path": ["api", "v1", "auth", "refresh"]
+									"raw": "{{base_url}}/api/v1/auth/refresh"
 								}
 							}
 						},
@@ -434,24 +477,29 @@
 									"script": {
 										"exec": [
 											"pm.test('Status 200', () => pm.response.to.have.status(200));",
-											"console.log('✓ Logged out - refresh_token revoked');"
+											"console.log('\u2713 Logged out - refresh_token revoked');"
 										],
 										"type": "text/javascript"
 									}
 								}
 							],
 							"request": {
-								"auth": { "type": "noauth" },
+								"auth": {
+									"type": "noauth"
+								},
 								"method": "POST",
-								"header": [{ "key": "Content-Type", "value": "application/json" }],
+								"header": [
+									{
+										"key": "Content-Type",
+										"value": "application/json"
+									}
+								],
 								"body": {
 									"mode": "raw",
 									"raw": "{\n  \"refresh_token\": \"{{refresh_token}}\"\n}"
 								},
 								"url": {
-									"raw": "{{base_url}}/api/v1/auth/logout",
-									"host": ["{{base_url}}"],
-									"path": ["api", "v1", "auth", "logout"]
+									"raw": "{{base_url}}/api/v1/auth/logout"
 								}
 							}
 						}
@@ -463,13 +511,13 @@
 						{
 							"name": "Initiate GitHub Login (Browser)",
 							"request": {
-								"auth": { "type": "noauth" },
+								"auth": {
+									"type": "noauth"
+								},
 								"method": "GET",
 								"header": [],
 								"url": {
-									"raw": "{{base_url}}/api/v1/auth/github",
-									"host": ["{{base_url}}"],
-									"path": ["api", "v1", "auth", "github"]
+									"raw": "{{base_url}}/api/v1/auth/github"
 								},
 								"description": "Open in browser. GitHub redirects to /api/v1/auth/github/callback?code=...&state=...\nNew users get their GitHub login as their username. Returning users get fresh tokens."
 							}
@@ -496,16 +544,22 @@
 								}
 							],
 							"request": {
-								"auth": { "type": "noauth" },
+								"auth": {
+									"type": "noauth"
+								},
 								"method": "GET",
 								"header": [],
 								"url": {
 									"raw": "{{base_url}}/api/v1/auth/github/callback?code=PASTE_CODE_HERE&state=PASTE_STATE_HERE",
-									"host": ["{{base_url}}"],
-									"path": ["api", "v1", "auth", "github", "callback"],
 									"query": [
-										{ "key": "code", "value": "PASTE_CODE_HERE" },
-										{ "key": "state", "value": "PASTE_STATE_HERE" }
+										{
+											"key": "code",
+											"value": "PASTE_CODE_HERE"
+										},
+										{
+											"key": "state",
+											"value": "PASTE_STATE_HERE"
+										}
 									]
 								},
 								"description": "Paste code and state from browser redirect URL."
@@ -517,51 +571,53 @@
 								"method": "GET",
 								"header": [],
 								"url": {
-									"raw": "{{base_url}}/api/v1/auth/github/connect",
-									"host": ["{{base_url}}"],
-									"path": ["api", "v1", "auth", "github", "connect"]
+									"raw": "{{base_url}}/api/v1/auth/github/connect"
 								},
 								"description": "Requires Bearer token (set access_token variable first). Open in browser. Links GitHub to the current username/password account."
 							}
 						},
-					{
-						"name": "GitHub Connect Callback (Manual)",
-						"event": [
-							{
-								"listen": "test",
-								"script": {
-									"exec": [
-										"// On success redirects to: {FRONTEND_URL}/settings/github?connected=true",
-										"// On error redirects to:   {FRONTEND_URL}/settings/github?error=<message>",
-										"pm.test('Redirect issued (302) or followed', () => {",
-										"    pm.expect([200, 302]).to.include(pm.response.code);",
-										"});"
-									],
-									"type": "text/javascript"
+						{
+							"name": "GitHub Connect Callback (Manual)",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"exec": [
+											"// On success redirects to: {FRONTEND_URL}/settings/github?connected=true",
+											"// On error redirects to:   {FRONTEND_URL}/settings/github?error=<message>",
+											"pm.test('Redirect issued (302) or followed', () => {",
+											"    pm.expect([200, 302]).to.include(pm.response.code);",
+											"});"
+										],
+										"type": "text/javascript"
+									}
 								}
+							],
+							"request": {
+								"method": "GET",
+								"header": [],
+								"url": {
+									"raw": "{{base_url}}/api/v1/auth/github/connect/callback?code=PASTE_CODE_HERE&state=PASTE_STATE_HERE",
+									"query": [
+										{
+											"key": "code",
+											"value": "PASTE_CODE_HERE"
+										},
+										{
+											"key": "state",
+											"value": "PASTE_STATE_HERE"
+										}
+									]
+								},
+								"description": "GitHub redirects here after the user authorises the connect flow.\n\nOn success \u2192 302 to {FRONTEND_URL}/settings/github?connected=true\nOn error   \u2192 302 to {FRONTEND_URL}/settings/github?error=<message>\n\nRequires a valid Bearer access_token (the user must already be logged in)."
 							}
-						],
-						"request": {
-							"method": "GET",
-							"header": [],
-							"url": {
-								"raw": "{{base_url}}/api/v1/auth/github/connect/callback?code=PASTE_CODE_HERE&state=PASTE_STATE_HERE",
-								"host": ["{{base_url}}"],
-								"path": ["api", "v1", "auth", "github", "connect", "callback"],
-								"query": [
-									{ "key": "code", "value": "PASTE_CODE_HERE" },
-									{ "key": "state", "value": "PASTE_STATE_HERE" }
-								]
-							},
-							"description": "GitHub redirects here after the user authorises the connect flow.\n\nOn success → 302 to {FRONTEND_URL}/settings/github?connected=true\nOn error   → 302 to {FRONTEND_URL}/settings/github?error=<message>\n\nRequires a valid Bearer access_token (the user must already be logged in)."
 						}
-					}
 					]
 				}
 			]
 		},
 		{
-			"name": "📁 Projects",
+			"name": "\ud83d\udcc1 Projects",
 			"item": [
 				{
 					"name": "GitHub Integration",
@@ -586,7 +642,7 @@
 											"    pm.collectionVariables.set('test_owner', parts[0]);",
 											"    pm.collectionVariables.set('test_repo', parts[1]);",
 											"    pm.collectionVariables.set('test_repo_full', repo.full_name);",
-											"    console.log('✓ Found repo:', repo.full_name);",
+											"    console.log('\u2713 Found repo:', repo.full_name);",
 											"}"
 										],
 										"type": "text/javascript"
@@ -597,17 +653,7 @@
 								"method": "GET",
 								"header": [],
 								"url": {
-									"raw": "{{base_url}}/api/v1/projects/github/repos",
-									"host": [
-										"{{base_url}}"
-									],
-									"path": [
-										"api",
-										"v1",
-										"projects",
-										"github",
-										"repos"
-									]
+									"raw": "{{base_url}}/api/v1/projects/github/repos"
 								},
 								"description": "List all GitHub repositories accessible to authenticated user. Requires GitHub connected."
 							}
@@ -630,7 +676,7 @@
 											"    pm.test('Has name', () => pm.expect(branch).to.have.property('name'));",
 											"    pm.test('Has commit_sha', () => pm.expect(branch).to.have.property('commit_sha'));",
 											"    pm.collectionVariables.set('test_branch', branch.name);",
-											"    console.log('✓ Found branch:', branch.name);",
+											"    console.log('\u2713 Found branch:', branch.name);",
 											"}"
 										],
 										"type": "text/javascript"
@@ -641,32 +687,7 @@
 								"method": "GET",
 								"header": [],
 								"url": {
-									"raw": "{{base_url}}/api/v1/projects/github/repos/:owner/:repo/branches",
-									"host": [
-										"{{base_url}}"
-									],
-									"path": [
-										"api",
-										"v1",
-										"projects",
-										"github",
-										"repos",
-										":owner",
-										":repo",
-										"branches"
-									],
-									"variable": [
-										{
-											"key": "owner",
-											"value": "{{test_owner}}",
-											"description": "GitHub repository owner"
-										},
-										{
-											"key": "repo",
-											"value": "{{test_repo}}",
-											"description": "Repository name"
-										}
-									]
+									"raw": "{{base_url}}/api/v1/projects/github/repos/:owner/:repo/branches"
 								},
 								"description": "List all branches for a specific GitHub repository."
 							}
@@ -689,7 +710,7 @@
 											"pm.test('Has last_commit_sha', () => pm.expect(j).to.have.property('last_commit_sha'));",
 											"pm.test('Status is ACTIVE', () => pm.expect(j.status).to.equal('ACTIVE'));",
 											"pm.collectionVariables.set('project_id', j.id);",
-											"console.log('✓ Project created:', j.id);"
+											"console.log('\u2713 Project created:', j.id);"
 										],
 										"type": "text/javascript"
 									}
@@ -708,15 +729,7 @@
 									"raw": "{\n  \"name\": \"My Test Project\",\n  \"repo_full_name\": \"{{test_repo_full}}\",\n  \"branch\": \"{{test_branch}}\"\n}"
 								},
 								"url": {
-									"raw": "{{base_url}}/api/v1/projects",
-									"host": [
-										"{{base_url}}"
-									],
-									"path": [
-										"api",
-										"v1",
-										"projects"
-									]
+									"raw": "{{base_url}}/api/v1/projects"
 								},
 								"description": "Create a new project linked to a GitHub repo/branch. Validates repo exists and fetches latest commit SHA."
 							}
@@ -755,15 +768,7 @@
 								"method": "GET",
 								"header": [],
 								"url": {
-									"raw": "{{base_url}}/api/v1/projects",
-									"host": [
-										"{{base_url}}"
-									],
-									"path": [
-										"api",
-										"v1",
-										"projects"
-									]
+									"raw": "{{base_url}}/api/v1/projects"
 								},
 								"description": "Get all projects belonging to the authenticated user."
 							}
@@ -794,23 +799,7 @@
 								"method": "GET",
 								"header": [],
 								"url": {
-									"raw": "{{base_url}}/api/v1/projects/:project_id",
-									"host": [
-										"{{base_url}}"
-									],
-									"path": [
-										"api",
-										"v1",
-										"projects",
-										":project_id"
-									],
-									"variable": [
-										{
-											"key": "project_id",
-											"value": "{{project_id}}",
-											"description": "UUID of the project"
-										}
-									]
+									"raw": "{{base_url}}/api/v1/projects/:project_id"
 								},
 								"description": "Get details of a specific project. User must own the project."
 							}
@@ -824,7 +813,7 @@
 										"exec": [
 											"pm.test('Status 204 No Content', () => pm.response.to.have.status(204));",
 											"pm.test('Response body is empty', () => pm.expect(pm.response.text()).to.equal(''));",
-											"console.log('✓ Project deleted');"
+											"console.log('\u2713 Project deleted');"
 										],
 										"type": "text/javascript"
 									}
@@ -834,23 +823,7 @@
 								"method": "DELETE",
 								"header": [],
 								"url": {
-									"raw": "{{base_url}}/api/v1/projects/:project_id",
-									"host": [
-										"{{base_url}}"
-									],
-									"path": [
-										"api",
-										"v1",
-										"projects",
-										":project_id"
-									],
-									"variable": [
-										{
-											"key": "project_id",
-											"value": "{{project_id}}",
-											"description": "UUID of the project to delete"
-										}
-									]
+									"raw": "{{base_url}}/api/v1/projects/:project_id"
 								},
 								"description": "Delete a project. User must own the project."
 							}
@@ -874,13 +847,13 @@
 											"pm.test('Has completed', () => pm.expect(j).to.have.property('completed'));",
 											"pm.test('Has failed',    () => pm.expect(j).to.have.property('failed'));",
 											"pm.test('Has pending',   () => pm.expect(j).to.have.property('pending'));",
-											"console.log('Extraction — total:', j.total, '| completed:', j.completed, '| pending:', j.pending, '| failed:', j.failed);",
+											"console.log('Extraction \u2014 total:', j.total, '| completed:', j.completed, '| pending:', j.pending, '| failed:', j.failed);",
 											"if (j.pending > 0) {",
-											"    console.log('⏳ Still processing. Re-run in a few seconds.');",
+											"    console.log('\u23f3 Still processing. Re-run in a few seconds.');",
 											"} else if (j.total > 0 && j.pending === 0 && j.failed === 0) {",
-											"    console.log('✓ Extraction complete! Run Get Project Metrics to see results.');",
+											"    console.log('\u2713 Extraction complete! Run Get Project Metrics to see results.');",
 											"} else if (j.failed > 0 && j.pending === 0) {",
-											"    console.log('⚠ Done with', j.failed, 'failure(s). Check /metrics for details.');",
+											"    console.log('\u26a0 Done with', j.failed, 'failure(s). Check /metrics for details.');",
 											"}"
 										],
 										"type": "text/javascript"
@@ -891,27 +864,9 @@
 								"method": "GET",
 								"header": [],
 								"url": {
-									"raw": "{{base_url}}/api/v1/projects/:project_id/metrics/status",
-									"host": [
-										"{{base_url}}"
-									],
-									"path": [
-										"api",
-										"v1",
-										"projects",
-										":project_id",
-										"metrics",
-										"status"
-									],
-									"variable": [
-										{
-											"key": "project_id",
-											"value": "{{project_id}}",
-											"description": "UUID of the project"
-										}
-									]
+									"raw": "{{base_url}}/api/v1/projects/:project_id/metrics/status"
 								},
-								"description": "Poll this after creating a project to track JM1 metrics extraction progress.\n\nReturns counts: total, completed, failed, pending.\n\nWhen pending === 0 the extraction is done — run Get Project Metrics to see results."
+								"description": "Poll this after creating a project to track JM1 metrics extraction progress.\n\nReturns counts: total, completed, failed, pending.\n\nWhen pending === 0 the extraction is done \u2014 run Get Project Metrics to see results."
 							}
 						},
 						{
@@ -925,7 +880,7 @@
 											"const j = pm.response.json();",
 											"pm.test('Response is array', () => pm.expect(j).to.be.an('array'));",
 											"if (j.length === 0) {",
-											"    console.log('⚠ Empty — extraction may still be pending. Check /metrics/status first.');",
+											"    console.log('\u26a0 Empty \u2014 extraction may still be pending. Check /metrics/status first.');",
 											"} else {",
 											"    pm.test('Each entry has file_path', () => j.forEach(f => pm.expect(f).to.have.property('file_path')));",
 											"    pm.test('Each entry has status',    () => j.forEach(f => pm.expect(f).to.have.property('status')));",
@@ -943,24 +898,7 @@
 								"method": "GET",
 								"header": [],
 								"url": {
-									"raw": "{{base_url}}/api/v1/projects/:project_id/metrics",
-									"host": [
-										"{{base_url}}"
-									],
-									"path": [
-										"api",
-										"v1",
-										"projects",
-										":project_id",
-										"metrics"
-									],
-									"variable": [
-										{
-											"key": "project_id",
-											"value": "{{project_id}}",
-											"description": "UUID of the project"
-										}
-									]
+									"raw": "{{base_url}}/api/v1/projects/:project_id/metrics"
 								},
 								"description": "Get per-file JM1 metrics for a project. Returns an empty array if extraction has not completed yet.\n\nCheck Get Metrics Extraction Status first to confirm pending === 0."
 							}
@@ -976,7 +914,7 @@
 											"const j = pm.response.json();",
 											"pm.test('Has message',    () => pm.expect(j).to.have.property('message'));",
 											"pm.test('Has project_id', () => pm.expect(j).to.have.property('project_id'));",
-											"console.log('✓ Re-extraction started for project:', j.project_id);",
+											"console.log('\u2713 Re-extraction started for project:', j.project_id);",
 											"console.log('Poll /metrics/status to track progress.');"
 										],
 										"type": "text/javascript"
@@ -987,25 +925,7 @@
 								"method": "POST",
 								"header": [],
 								"url": {
-									"raw": "{{base_url}}/api/v1/projects/:project_id/metrics/extract",
-									"host": [
-										"{{base_url}}"
-									],
-									"path": [
-										"api",
-										"v1",
-										"projects",
-										":project_id",
-										"metrics",
-										"extract"
-									],
-									"variable": [
-										{
-											"key": "project_id",
-											"value": "{{project_id}}",
-											"description": "UUID of the project"
-										}
-									]
+									"raw": "{{base_url}}/api/v1/projects/:project_id/metrics/extract"
 								},
 								"description": "Delete existing metrics and re-run JM1 extraction in the background. Returns 202 immediately.\n\nPoll Get Metrics Extraction Status to track progress."
 							}
@@ -1016,7 +936,7 @@
 					"name": "Error Cases",
 					"item": [
 						{
-							"name": "❌ Create Project - No Auth",
+							"name": "\u274c Create Project - No Auth",
 							"event": [
 								{
 									"listen": "test",
@@ -1044,20 +964,12 @@
 									"raw": "{\n  \"name\": \"Test Project\",\n  \"repo_full_name\": \"octocat/Hello-World\",\n  \"branch\": \"main\"\n}"
 								},
 								"url": {
-									"raw": "{{base_url}}/api/v1/projects",
-									"host": [
-										"{{base_url}}"
-									],
-									"path": [
-										"api",
-										"v1",
-										"projects"
-									]
+									"raw": "{{base_url}}/api/v1/projects"
 								}
 							}
 						},
 						{
-							"name": "❌ Create Project - Invalid Repo",
+							"name": "\u274c Create Project - Invalid Repo",
 							"event": [
 								{
 									"listen": "test",
@@ -1084,20 +996,12 @@
 									"raw": "{\n  \"name\": \"Test Invalid Repo\",\n  \"repo_full_name\": \"invalid/nonexistent-repo-xyz-123\",\n  \"branch\": \"main\"\n}"
 								},
 								"url": {
-									"raw": "{{base_url}}/api/v1/projects",
-									"host": [
-										"{{base_url}}"
-									],
-									"path": [
-										"api",
-										"v1",
-										"projects"
-									]
+									"raw": "{{base_url}}/api/v1/projects"
 								}
 							}
 						},
 						{
-							"name": "❌ Get Project - Not Owner",
+							"name": "\u274c Get Project - Not Owner",
 							"event": [
 								{
 									"listen": "test",
@@ -1115,16 +1019,7 @@
 								"method": "GET",
 								"header": [],
 								"url": {
-									"raw": "{{base_url}}/api/v1/projects/00000000-0000-0000-0000-000000000000",
-									"host": [
-										"{{base_url}}"
-									],
-									"path": [
-										"api",
-										"v1",
-										"projects",
-										"00000000-0000-0000-0000-000000000000"
-									]
+									"raw": "{{base_url}}/api/v1/projects/00000000-0000-0000-0000-000000000000"
 								}
 							}
 						}
@@ -1133,7 +1028,7 @@
 			]
 		},
 		{
-			"name": "🔄 Complete Workflow",
+			"name": "\ud83d\udd04 Complete Workflow",
 			"item": [
 				{
 					"name": "1. Signup with Email",
@@ -1143,7 +1038,7 @@
 							"script": {
 								"exec": [
 									"pm.test('Status 202', () => pm.response.to.have.status(202));",
-									"console.log('⏸ Check your email for OTP, then run step 2');"
+									"console.log('\u23f8 Check your email for OTP, then run step 2');"
 								],
 								"type": "text/javascript"
 							}
@@ -1165,17 +1060,7 @@
 							"raw": "{\n  \"email\": \"workflow@example.com\",\n  \"password\": \"Workflow@2026\",\n  \"first_name\": \"Work\",\n  \"last_name\": \"Flow\"\n}"
 						},
 						"url": {
-							"raw": "{{base_url}}/api/v1/auth/signup/email",
-							"host": [
-								"{{base_url}}"
-							],
-							"path": [
-								"api",
-								"v1",
-								"auth",
-								"signup",
-								"email"
-							]
+							"raw": "{{base_url}}/api/v1/auth/signup/email"
 						}
 					}
 				},
@@ -1190,7 +1075,7 @@
 									"const j = pm.response.json();",
 									"pm.collectionVariables.set('access_token', j.access_token);",
 									"pm.collectionVariables.set('refresh_token', j.refresh_token);",
-									"console.log('✓ Step 2 complete - tokens saved');"
+									"console.log('\u2713 Step 2 complete - tokens saved');"
 								],
 								"type": "text/javascript"
 							}
@@ -1212,18 +1097,7 @@
 							"raw": "{\n  \"email\": \"workflow@example.com\",\n  \"otp\": \"PASTE_OTP_HERE\"\n}"
 						},
 						"url": {
-							"raw": "{{base_url}}/api/v1/auth/signup/email/verify",
-							"host": [
-								"{{base_url}}"
-							],
-							"path": [
-								"api",
-								"v1",
-								"auth",
-								"signup",
-								"email",
-								"verify"
-							]
+							"raw": "{{base_url}}/api/v1/auth/signup/email/verify"
 						}
 					}
 				},
@@ -1235,7 +1109,7 @@
 							"script": {
 								"exec": [
 									"pm.test('Status 200', () => pm.response.to.have.status(200));",
-									"console.log('✓ Step 3 complete - user info retrieved');"
+									"console.log('\u2713 Step 3 complete - user info retrieved');"
 								],
 								"type": "text/javascript"
 							}
@@ -1245,16 +1119,7 @@
 						"method": "GET",
 						"header": [],
 						"url": {
-							"raw": "{{base_url}}/api/v1/auth/me",
-							"host": [
-								"{{base_url}}"
-							],
-							"path": [
-								"api",
-								"v1",
-								"auth",
-								"me"
-							]
+							"raw": "{{base_url}}/api/v1/auth/me"
 						}
 					}
 				},
@@ -1264,17 +1129,7 @@
 						"method": "GET",
 						"header": [],
 						"url": {
-							"raw": "{{base_url}}/api/v1/auth/github/connect",
-							"host": [
-								"{{base_url}}"
-							],
-							"path": [
-								"api",
-								"v1",
-								"auth",
-								"github",
-								"connect"
-							]
+							"raw": "{{base_url}}/api/v1/auth/github/connect"
 						},
 						"description": "Open in browser to connect GitHub. Then run step 5 with code/state from callback."
 					}
@@ -1287,7 +1142,7 @@
 							"script": {
 								"exec": [
 									"pm.test('Status 200', () => pm.response.to.have.status(200));",
-									"console.log('✓ Step 5 complete - GitHub connected');"
+									"console.log('\u2713 Step 5 complete - GitHub connected');"
 								],
 								"type": "text/javascript"
 							}
@@ -1298,17 +1153,6 @@
 						"header": [],
 						"url": {
 							"raw": "{{base_url}}/api/v1/auth/github/connect/callback?code=PASTE_CODE&state=PASTE_STATE",
-							"host": [
-								"{{base_url}}"
-							],
-							"path": [
-								"api",
-								"v1",
-								"auth",
-								"github",
-								"connect",
-								"callback"
-							],
 							"query": [
 								{
 									"key": "code",
@@ -1338,7 +1182,7 @@
 									"    pm.collectionVariables.set('test_repo', parts[1]);",
 									"    pm.collectionVariables.set('test_repo_full', repo.full_name);",
 									"}",
-									"console.log('✓ Step 6 complete - repos listed');"
+									"console.log('\u2713 Step 6 complete - repos listed');"
 								],
 								"type": "text/javascript"
 							}
@@ -1348,17 +1192,7 @@
 						"method": "GET",
 						"header": [],
 						"url": {
-							"raw": "{{base_url}}/api/v1/projects/github/repos",
-							"host": [
-								"{{base_url}}"
-							],
-							"path": [
-								"api",
-								"v1",
-								"projects",
-								"github",
-								"repos"
-							]
+							"raw": "{{base_url}}/api/v1/projects/github/repos"
 						}
 					}
 				},
@@ -1374,7 +1208,7 @@
 									"if (branches.length > 0) {",
 									"    pm.collectionVariables.set('test_branch', branches[0].name);",
 									"}",
-									"console.log('✓ Step 7 complete - branches listed');"
+									"console.log('\u2713 Step 7 complete - branches listed');"
 								],
 								"type": "text/javascript"
 							}
@@ -1384,20 +1218,7 @@
 						"method": "GET",
 						"header": [],
 						"url": {
-							"raw": "{{base_url}}/api/v1/projects/github/repos/{{test_owner}}/{{test_repo}}/branches",
-							"host": [
-								"{{base_url}}"
-							],
-							"path": [
-								"api",
-								"v1",
-								"projects",
-								"github",
-								"repos",
-								"{{test_owner}}",
-								"{{test_repo}}",
-								"branches"
-							]
+							"raw": "{{base_url}}/api/v1/projects/github/repos/{{test_owner}}/{{test_repo}}/branches"
 						}
 					}
 				},
@@ -1411,7 +1232,7 @@
 									"pm.test('Status 201', () => pm.response.to.have.status(201));",
 									"const j = pm.response.json();",
 									"pm.collectionVariables.set('project_id', j.id);",
-									"console.log('✓ Step 8 complete - project created');"
+									"console.log('\u2713 Step 8 complete - project created');"
 								],
 								"type": "text/javascript"
 							}
@@ -1430,15 +1251,7 @@
 							"raw": "{\n  \"name\": \"Workflow Test Project\",\n  \"repo_full_name\": \"{{test_repo_full}}\",\n  \"branch\": \"{{test_branch}}\"\n}"
 						},
 						"url": {
-							"raw": "{{base_url}}/api/v1/projects",
-							"host": [
-								"{{base_url}}"
-							],
-							"path": [
-								"api",
-								"v1",
-								"projects"
-							]
+							"raw": "{{base_url}}/api/v1/projects"
 						}
 					}
 				},
@@ -1450,7 +1263,7 @@
 							"script": {
 								"exec": [
 									"pm.test('Status 200', () => pm.response.to.have.status(200));",
-									"console.log('✓ Step 9 complete - project retrieved');"
+									"console.log('\u2713 Step 9 complete - project retrieved');"
 								],
 								"type": "text/javascript"
 							}
@@ -1460,16 +1273,7 @@
 						"method": "GET",
 						"header": [],
 						"url": {
-							"raw": "{{base_url}}/api/v1/projects/{{project_id}}",
-							"host": [
-								"{{base_url}}"
-							],
-							"path": [
-								"api",
-								"v1",
-								"projects",
-								"{{project_id}}"
-							]
+							"raw": "{{base_url}}/api/v1/projects/{{project_id}}"
 						}
 					}
 				},
@@ -1482,9 +1286,9 @@
 								"exec": [
 									"pm.test('Status 200', () => pm.response.to.have.status(200));",
 									"const j = pm.response.json();",
-									"console.log('Extraction — total:', j.total, '| completed:', j.completed, '| pending:', j.pending, '| failed:', j.failed);",
-									"if (j.pending > 0) console.log('⏳ Still processing. Re-run this step until pending === 0.');",
-									"else console.log('✓ Step 10 complete - extraction done, run step 11.');"
+									"console.log('Extraction \u2014 total:', j.total, '| completed:', j.completed, '| pending:', j.pending, '| failed:', j.failed);",
+									"if (j.pending > 0) console.log('\u23f3 Still processing. Re-run this step until pending === 0.');",
+									"else console.log('\u2713 Step 10 complete - extraction done, run step 11.');"
 								],
 								"type": "text/javascript"
 							}
@@ -1494,18 +1298,7 @@
 						"method": "GET",
 						"header": [],
 						"url": {
-							"raw": "{{base_url}}/api/v1/projects/{{project_id}}/metrics/status",
-							"host": [
-								"{{base_url}}"
-							],
-							"path": [
-								"api",
-								"v1",
-								"projects",
-								"{{project_id}}",
-								"metrics",
-								"status"
-							]
+							"raw": "{{base_url}}/api/v1/projects/{{project_id}}/metrics/status"
 						},
 						"description": "Poll until pending === 0, then run step 11."
 					}
@@ -1522,7 +1315,7 @@
 									"pm.test('Response is array', () => pm.expect(j).to.be.an('array'));",
 									"const completed = j.filter(f => f.status === 'COMPLETED').length;",
 									"const failed    = j.filter(f => f.status === 'FAILED').length;",
-									"console.log('✓ Step 11 complete - files:', j.length, '| completed:', completed, '| failed:', failed);"
+									"console.log('\u2713 Step 11 complete - files:', j.length, '| completed:', completed, '| failed:', failed);"
 								],
 								"type": "text/javascript"
 							}
@@ -1532,17 +1325,7 @@
 						"method": "GET",
 						"header": [],
 						"url": {
-							"raw": "{{base_url}}/api/v1/projects/{{project_id}}/metrics",
-							"host": [
-								"{{base_url}}"
-							],
-							"path": [
-								"api",
-								"v1",
-								"projects",
-								"{{project_id}}",
-								"metrics"
-							]
+							"raw": "{{base_url}}/api/v1/projects/{{project_id}}/metrics"
 						}
 					}
 				},
@@ -1554,7 +1337,7 @@
 							"script": {
 								"exec": [
 									"pm.test('Status 202', () => pm.response.to.have.status(202));",
-									"console.log('✓ Step 12 complete - re-extraction started. Poll step 10 again to track.');"
+									"console.log('\u2713 Step 12 complete - re-extraction started. Poll step 10 again to track.');"
 								],
 								"type": "text/javascript"
 							}
@@ -1564,18 +1347,7 @@
 						"method": "POST",
 						"header": [],
 						"url": {
-							"raw": "{{base_url}}/api/v1/projects/{{project_id}}/metrics/extract",
-							"host": [
-								"{{base_url}}"
-							],
-							"path": [
-								"api",
-								"v1",
-								"projects",
-								"{{project_id}}",
-								"metrics",
-								"extract"
-							]
+							"raw": "{{base_url}}/api/v1/projects/{{project_id}}/metrics/extract"
 						},
 						"description": "Optional: wipe and re-run extraction. Poll step 10 again afterwards."
 					}
@@ -1588,7 +1360,7 @@
 							"script": {
 								"exec": [
 									"pm.test('Status 204', () => pm.response.to.have.status(204));",
-									"console.log('✓ Step 13 complete - workflow finished!');"
+									"console.log('\u2713 Step 13 complete - workflow finished!');"
 								],
 								"type": "text/javascript"
 							}
@@ -1598,24 +1370,15 @@
 						"method": "DELETE",
 						"header": [],
 						"url": {
-							"raw": "{{base_url}}/api/v1/projects/{{project_id}}",
-							"host": [
-								"{{base_url}}"
-							],
-							"path": [
-								"api",
-								"v1",
-								"projects",
-								"{{project_id}}"
-							]
+							"raw": "{{base_url}}/api/v1/projects/{{project_id}}"
 						}
 					}
 				}
 			],
-			"description": "Complete end-to-end workflow: Signup → Verify → Connect GitHub → List Repos → List Branches → Create Project → Get Project → Poll Metrics Status → Get Metrics → Re-Extraction (optional) → Delete Project"
+			"description": "Complete end-to-end workflow: Signup \u2192 Verify \u2192 Connect GitHub \u2192 List Repos \u2192 List Branches \u2192 Create Project \u2192 Get Project \u2192 Poll Metrics Status \u2192 Get Metrics \u2192 Re-Extraction (optional) \u2192 Delete Project"
 		},
 		{
-			"name": "🏥 Health Check",
+			"name": "\ud83c\udfe5 Health Check",
 			"item": [
 				{
 					"name": "Health",
@@ -1641,13 +1404,7 @@
 						"method": "GET",
 						"header": [],
 						"url": {
-							"raw": "{{base_url}}/health",
-							"host": [
-								"{{base_url}}"
-							],
-							"path": [
-								"health"
-							]
+							"raw": "{{base_url}}/health"
 						}
 					}
 				}
@@ -1655,4 +1412,3 @@
 		}
 	]
 }
-
