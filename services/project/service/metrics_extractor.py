@@ -13,7 +13,7 @@ from pathlib import Path
 from app.core.security import decrypt_github_token
 from app.db.session import SessionLocal
 from services.project.service.jm1 import ParallelAnalyzer
-from services.project.service.jm1 import aggregate_file_metrics
+from services.project.service.jm1 import aggregate_file_metrics, normalize_path
 from services.project.models.file_metrics import FileMetrics, ExtractionStatus
 from services.project.repository import metrics_repository
 from services.project.service.repo_cloner import ensure_repo_cloned
@@ -100,7 +100,7 @@ async def run_extraction(
 
         # ── Step 3: Aggregate file-level metrics ─────────────────────────────
         file_metrics_dict = aggregate_file_metrics(results)
-        results_by_path = {r.file_path: r for r in results if not r.error}
+        results_by_path = {normalize_path(r.file_path): r for r in results if not r.error}
         rows = _build_rows(project_id, commit_sha, file_metrics_dict, results_by_path)
 
         # ── Step 4: Persist to DB ────────────────────────────────────────────
