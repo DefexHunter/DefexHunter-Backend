@@ -155,9 +155,9 @@ def analyze_single_file(filepath: str) -> FileResult:
         future_loc = executor.submit(classify_lines, source, lexer, filepath)
         future_tokens = executor.submit(tokenize_source, source, lexer)
 
-        functions: List[FunctionInfo] = future_functions.result()
-        file_loc: LOCMetrics = future_loc.result()
-        file_tokens: List[TokenInfo] = future_tokens.result()
+    functions: List[FunctionInfo] = future_functions.result()
+    file_loc: LOCMetrics = future_loc.result()
+    file_tokens: List[TokenInfo] = future_tokens.result()
 
     # Step 4: Compute file-level Halstead from pre-computed tokens
     file_halstead = compute_halstead(source, lexer, precomputed_tokens=file_tokens)
@@ -363,12 +363,12 @@ class ParallelAnalyzer:
     def __init__(
         self,
         workers: Optional[int] = None,
-        chunk_size: int = 10,
+        chunk_size: int = None,
         languages: Optional[List[str]] = None,
         verbose: bool = False,
     ):
         self.workers = workers or min(os.cpu_count() or 4, 16)
-        self.chunk_size = chunk_size
+        self.chunk_size = chunk_size or (self.workers * 4)
         self.languages = languages
         self.verbose = verbose
 
@@ -453,10 +453,6 @@ class ParallelAnalyzer:
         elapsed = time.time() - start_time
         rate = total / elapsed if elapsed > 0 else 0
 
-        # Final newline after progress bar
-        if not self.verbose:
-            print()
-
         # Summary
         successful = sum(1 for r in results if r.error is None)
         total_functions = sum(len(r.function_metrics) for r in results)
@@ -495,9 +491,8 @@ class ParallelAnalyzer:
 
             if i % max(1, total // 20) == 0:
                 pct = i * 100 // total
-                print(f"\r  Progress: {pct}% ({i}/{total})", end="", flush=True)
+                logger.debug("Progress: %d%% (%d/%d)", pct, i, total)
 
-        print()
         elapsed = time.time() - start_time
         logger.info(f"Sequential analysis complete: {total} files in {elapsed:.1f}s")
         return results
