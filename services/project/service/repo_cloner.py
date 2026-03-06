@@ -9,6 +9,8 @@ Re-clones only when the requested SHA differs (efficient for repeated calls).
 """
 
 import logging
+import os
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -18,10 +20,38 @@ from app.core.config import settings
 logger = logging.getLogger(__name__)
 
 
+def _safe_path_component(value: str) -> str:
+    """Return *value* sanitised for use as a single filesystem path segment.
+
+    Removes or replaces characters that could be exploited for path traversal
+    using a single pass regex to avoid order-dependent bypass patterns:
+
+    * null bytes, forward slashes, and back-slashes → replaced with ``_``
+    * sequences of two or more consecutive dots (``..``) → replaced with ``_``
+    """
+    return re.sub(r"[\x00/\\]|\.{2,}", "_", value)
+
+
 def _clone_path(repo_full_name: str, branch: str) -> Path:
-    """Return the deterministic clone directory for a repo+branch."""
+    """Return the deterministic clone directory for a repo+branch.
+
+    All user-supplied path components are sanitised and the final path is
+    normalised (without following symlinks) and checked to remain inside
+    ``REPO_WORKSPACE_DIR`` to prevent path-traversal attacks.
+    """
+    workspace = Path(settings.REPO_WORKSPACE_DIR).resolve()
     owner, repo = repo_full_name.split("/", 1)
-    return Path(settings.REPO_WORKSPACE_DIR) / owner / repo / branch
+    safe_owner = _safe_path_component(owner)
+    safe_repo = _safe_path_component(repo)
+    safe_branch = _safe_path_component(branch)
+    # os.path.normpath collapses any residual `.` / `..` without following symlinks;
+    # str() is used explicitly since normpath works on strings across platforms.
+    clone_dir = Path(os.path.normpath(str(workspace / safe_owner / safe_repo / safe_branch)))
+    if not clone_dir.is_relative_to(workspace):
+        raise ValueError(
+            f"Resolved clone path {clone_dir!r} escapes workspace {workspace!r}"
+        )
+    return clone_dir
 
 
 def _read_last_sha(clone_dir: Path) -> str | None:
