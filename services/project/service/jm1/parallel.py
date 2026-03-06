@@ -436,23 +436,18 @@ class ParallelAnalyzer:
                     ))
                     logger.error(f"[{completed}/{total}] Failed: {filepath}: {e}")
 
-                # Progress bar for non-verbose mode
+                # Progress logging for non-verbose mode
                 if not self.verbose and completed % max(1, total // 20) == 0:
                     pct = completed * 100 // total
                     elapsed = time.time() - start_time
                     rate = completed / elapsed if elapsed > 0 else 0
-                    print(
-                        f"\r  Progress: {pct}% ({completed}/{total}) "
-                        f"| {rate:.1f} files/sec | {errors} errors",
-                        end="", flush=True
+                    logger.debug(
+                        "Progress: %d%% (%d/%d) | %.1f files/sec | %d errors",
+                        pct, completed, total, rate, errors,
                     )
 
         elapsed = time.time() - start_time
         rate = total / elapsed if elapsed > 0 else 0
-
-        # Final newline after progress bar
-        if not self.verbose:
-            print()
 
         # Summary
         successful = sum(1 for r in results if r.error is None)
@@ -492,9 +487,8 @@ class ParallelAnalyzer:
 
             if i % max(1, total // 20) == 0:
                 pct = i * 100 // total
-                print(f"\r  Progress: {pct}% ({i}/{total})", end="", flush=True)
+                logger.debug("Progress: %d%% (%d/%d)", pct, i, total)
 
-        print()
         elapsed = time.time() - start_time
         logger.info(f"Sequential analysis complete: {total} files in {elapsed:.1f}s")
         return results
