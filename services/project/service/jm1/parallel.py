@@ -155,9 +155,9 @@ def analyze_single_file(filepath: str) -> FileResult:
         future_loc = executor.submit(classify_lines, source, lexer, filepath)
         future_tokens = executor.submit(tokenize_source, source, lexer)
 
-        functions: List[FunctionInfo] = future_functions.result()
-        file_loc: LOCMetrics = future_loc.result()
-        file_tokens: List[TokenInfo] = future_tokens.result()
+    functions: List[FunctionInfo] = future_functions.result()
+    file_loc: LOCMetrics = future_loc.result()
+    file_tokens: List[TokenInfo] = future_tokens.result()
 
     # Step 4: Compute file-level Halstead from pre-computed tokens
     file_halstead = compute_halstead(source, lexer, precomputed_tokens=file_tokens)
@@ -363,12 +363,12 @@ class ParallelAnalyzer:
     def __init__(
         self,
         workers: Optional[int] = None,
-        chunk_size: int = 10,
+        chunk_size: int = None,
         languages: Optional[List[str]] = None,
         verbose: bool = False,
     ):
         self.workers = workers or min(os.cpu_count() or 4, 16)
-        self.chunk_size = chunk_size
+        self.chunk_size = chunk_size or (self.workers * 4)
         self.languages = languages
         self.verbose = verbose
 
@@ -404,47 +404,51 @@ class ParallelAnalyzer:
 
         # Use ProcessPoolExecutor for CPU-bound file analysis
         # Each worker runs analyze_single_file() which internally uses ThreadPoolExecutor
+        # Files are submitted in batches of chunk_size to limit memory/FD pressure on
+        # large repositories.
         with ProcessPoolExecutor(max_workers=self.workers) as executor:
-            # Submit all files
-            future_to_file = {
-                executor.submit(analyze_single_file, fpath): fpath
-                for fpath in files
-            }
+            for chunk_start in range(0, total, self.chunk_size):
+                chunk = files[chunk_start:chunk_start + self.chunk_size]
+                future_to_file = {
+                    executor.submit(analyze_single_file, fpath): fpath
+                    for fpath in chunk
+                }
 
-            # Collect results as they complete (enables progress reporting)
-            for future in as_completed(future_to_file):
-                filepath = future_to_file[future]
-                completed += 1
+                # Collect results as they complete (enables progress reporting)
+                for future in as_completed(future_to_file):
+                    filepath = future_to_file[future]
+                    completed += 1
 
-                try:
-                    file_result = future.result(timeout=120)
-                    results.append(file_result)
+                    try:
+                        file_result = future.result(timeout=120)
+                        results.append(file_result)
 
-                    if file_result.error:
+                        if file_result.error:
+                            errors += 1
+                            if self.verbose:
+                                logger.debug(f"[{completed}/{total}] Skipped: {filepath} ({file_result.error})")
+                        elif self.verbose:
+                            n_funcs = len(file_result.function_metrics)
+                            logger.info(f"[{completed}/{total}] Analyzed: {filepath} ({n_funcs} functions)")
+                    except Exception as e:
                         errors += 1
-                        if self.verbose:
-                            logger.debug(f"[{completed}/{total}] Skipped: {filepath} ({file_result.error})")
-                    elif self.verbose:
-                        n_funcs = len(file_result.function_metrics)
-                        logger.info(f"[{completed}/{total}] Analyzed: {filepath} ({n_funcs} functions)")
-                except Exception as e:
-                    errors += 1
-                    results.append(FileResult(
-                        file_path=filepath,
-                        language="unknown",
-                        error=f"worker_error: {e}",
-                    ))
-                    logger.error(f"[{completed}/{total}] Failed: {filepath}: {e}")
+                        results.append(FileResult(
+                            file_path=filepath,
+                            language="unknown",
+                            error=f"worker_error: {e}",
+                        ))
+                        logger.error(f"[{completed}/{total}] Failed: {filepath}: {e}")
 
-                # Progress logging for non-verbose mode
-                if not self.verbose and completed % max(1, total // 20) == 0:
-                    pct = completed * 100 // total
-                    elapsed = time.time() - start_time
-                    rate = completed / elapsed if elapsed > 0 else 0
-                    logger.debug(
-                        "Progress: %d%% (%d/%d) | %.1f files/sec | %d errors",
-                        pct, completed, total, rate, errors,
-                    )
+                    # Progress bar for non-verbose mode
+                    if not self.verbose and completed % max(1, total // 20) == 0:
+                        pct = completed * 100 // total
+                        elapsed = time.time() - start_time
+                        rate = completed / elapsed if elapsed > 0 else 0
+                        print(
+                            f"\r  Progress: {pct}% ({completed}/{total}) "
+                            f"| {rate:.1f} files/sec | {errors} errors",
+                            end="", flush=True
+                        )
 
         elapsed = time.time() - start_time
         rate = total / elapsed if elapsed > 0 else 0
