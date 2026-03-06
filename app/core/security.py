@@ -90,13 +90,24 @@ def hash_otp(otp: str) -> str:
 # Fernet encryption for GitHub tokens
 # ---------------------------------------------------------------------------
 
+# Build the Fernet instance once at module load so we don't pay key-parsing
+# cost on every encrypt/decrypt call.  The lambda defers construction until
+# the first call so the module can be imported even before settings are loaded
+# (e.g. during Alembic env.py startup when FERNET_KEY may be empty).
+_fernet_instance: Fernet | None = None
+
+
+def _fernet() -> Fernet:
+    global _fernet_instance
+    if _fernet_instance is None:
+        _fernet_instance = Fernet(settings.FERNET_KEY.encode())
+    return _fernet_instance
+
 
 def encrypt_github_token(plain_token: str) -> str:
-    f = Fernet(settings.FERNET_KEY.encode())
-    return f.encrypt(plain_token.encode()).decode()
+    return _fernet().encrypt(plain_token.encode()).decode()
 
 
 def decrypt_github_token(encrypted_token: str) -> str:
-    f = Fernet(settings.FERNET_KEY.encode())
-    return f.decrypt(encrypted_token.encode()).decode()
+    return _fernet().decrypt(encrypted_token.encode()).decode()
 

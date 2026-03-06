@@ -46,6 +46,11 @@ class User(Base):
         "RefreshToken", back_populates="user", cascade="all, delete-orphan"
     )
 
+    # One user → many projects
+    projects = relationship(
+        "Project", back_populates="user", cascade="all, delete-orphan"
+    )
+
     def __repr__(self) -> str:
         return f"<User id={self.id} username={self.username} role={self.role}>"
 
