@@ -1,26 +1,14 @@
-from pydantic import BaseModel, EmailStr
-
-
-class LoginRequest(BaseModel):
-    email: EmailStr
-    password: str
+from pydantic import BaseModel
 
 
 class SignupRequest(BaseModel):
-    email: EmailStr
+    username: str
     password: str
-    first_name: str
-    last_name: str
 
 
-class OTPVerifyRequest(BaseModel):
-    email: EmailStr
-    otp: str
-
-
-class OTPSentResponse(BaseModel):
-    detail: str
-    email: str
+class LoginRequest(BaseModel):
+    username: str
+    password: str
 
 
 class TokenResponse(BaseModel):
@@ -44,5 +32,7 @@ class AuthMessage(BaseModel):
 class AccessTokenResponse(BaseModel):
     access_token: str
     token_type: str = "bearer"
+
+
 
 

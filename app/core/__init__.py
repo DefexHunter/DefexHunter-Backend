@@ -1,1 +1,1 @@
-# Empty init for core package
+# Empty init for models package
