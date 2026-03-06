@@ -16,6 +16,9 @@ numpy==1.26.2
 lark==1.1.9
 fastapi-mail==1.4.2
 cryptography==44.0.2
+# JM1 metrics extraction dependencies
+lizard==1.17.10
+Pygments==2.18.0
 huggingface-hub>=0.20.0
 requests>=2.31.0
 lizard==1.17.10

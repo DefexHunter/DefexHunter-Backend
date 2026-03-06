@@ -1,0 +1,24 @@
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.Python
+*.egg-info/
+dist/
+build/
+.git/
+.gitignore
+.idea/
+.vscode/
+*.log
+*.sqlite3
+.env.local
+.env.*.local
+# test artefacts
+.pytest_cache/
+htmlcov/
+.coverage
+# local repo workspace (mounted as volume at runtime)
+repos/
+

@@ -77,6 +77,10 @@ class Settings(BaseSettings):
             ]
         raise ValueError(v)
 
+    # Shared repository workspace (cloned repos — reused by SCA service)
+    # Layout: {REPO_WORKSPACE_DIR}/{owner}/{repo}/{branch}/
+    REPO_WORKSPACE_DIR: str = "/data/repos"
+
     # Microservice URLs
     SCA_SERVICE_URL: str = "http://localhost:8001"
 
