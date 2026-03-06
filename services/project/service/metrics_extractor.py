@@ -26,17 +26,38 @@ def _build_rows(
     commit_sha: str,
     file_metrics_dict: dict,
     results_by_path: dict,
+    clone_dir: Path,
 ) -> list[FileMetrics]:
     """Build FileMetrics ORM rows from aggregation results."""
     rows = []
-    for file_path, metrics in file_metrics_dict.items():
-        result = results_by_path.get(file_path)
+    for _key, metrics in file_metrics_dict.items():
+        # The aggregator stores the original absolute path in the metrics dict.
+        # Use it to (a) look up the FileResult for function_metrics and
+        # (b) compute a repo-relative POSIX path (no absolute paths in DB).
+        original_abs_path = metrics.get("file_path")
+        if not original_abs_path:
+            logger.warning(
+                "Skipping metrics entry with missing file_path (key=%r)", _key
+            )
+            continue
+
+        result = results_by_path.get(original_abs_path)
         func_metrics = result.function_metrics if result else []
+
+        try:
+            rel_path = Path(original_abs_path).relative_to(clone_dir).as_posix()
+        except ValueError:
+            # Defensive fallback: should not happen when clone_dir is correct
+            logger.warning(
+                "Could not make %r relative to %s; using basename only",
+                original_abs_path, clone_dir,
+            )
+            rel_path = Path(original_abs_path).name
 
         rows.append(FileMetrics(
             id=uuid.uuid4(),
             project_id=project_id,
-            file_path=file_path,
+            file_path=rel_path,
             commit_sha=commit_sha,
             metrics_json=metrics,
             function_metrics=func_metrics,
@@ -101,7 +122,7 @@ async def run_extraction(
         # ── Step 3: Aggregate file-level metrics ─────────────────────────────
         file_metrics_dict = aggregate_file_metrics(results)
         results_by_path = {r.file_path: r for r in results if not r.error}
-        rows = _build_rows(project_id, commit_sha, file_metrics_dict, results_by_path)
+        rows = _build_rows(project_id, commit_sha, file_metrics_dict, results_by_path, clone_dir)
 
         # ── Step 4: Persist to DB ────────────────────────────────────────────
         async with SessionLocal() as db:
