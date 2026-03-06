@@ -76,7 +76,7 @@ async def run_extraction(
         try:
             github_token = decrypt_github_token(github_token_encrypted)
         except Exception:
-                        logger.warning(
+            logger.warning(
                 "Could not decrypt GitHub token for project=%s",
                 project_id,
                 exc_info=True,
