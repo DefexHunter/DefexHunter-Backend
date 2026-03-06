@@ -38,22 +38,36 @@ async def upsert(
     return ev
 
 
-async def get_pending(db: AsyncSession, email: str) -> EmailVerification | None:
-    """Return the pending verification row only if it has not expired."""
-    result = await db.execute(
-        select(EmailVerification).where(
-            EmailVerification.email == email,
-            EmailVerification.expires_at > datetime.now(timezone.utc),
-        )
+async def get_pending(db: AsyncSession, email: str, *, for_update: bool = False) -> EmailVerification | None:
+    """Return the pending verification row only if it has not expired.
+
+    Args:
+        db: Database session
+        email: Email address to look up
+        for_update: If True, locks the row with SELECT FOR UPDATE to prevent race conditions
+    """
+    query = select(EmailVerification).where(
+        EmailVerification.email == email,
+        EmailVerification.expires_at > datetime.now(timezone.utc),
     )
+
+    if for_update:
+        query = query.with_for_update()
+
+    result = await db.execute(query)
     return result.scalar_one_or_none()
 
 
 async def delete_by_email(db: AsyncSession, email: str) -> None:
-    """Hard-delete the verification row after a successful OTP check."""
+    """Hard-delete the verification row after a successful OTP check.
+
+    Flushes the deletion to ensure it's processed before subsequent operations.
+    Caller is responsible for committing the transaction.
+    """
     await db.execute(
         delete(EmailVerification).where(EmailVerification.email == email)
     )
+    await db.flush()
 
 
 async def purge_expired(db: AsyncSession) -> None:

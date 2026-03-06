@@ -44,12 +44,16 @@ async def get_valid(db: AsyncSession, token: str) -> RefreshToken | None:
     return result.scalar_one_or_none()
 
 
-async def revoke(db: AsyncSession, token: str) -> None:
-    """Hard-delete a single token row (logout)."""
-    await db.execute(
+async def revoke(db: AsyncSession, token: str) -> bool:
+    """Hard-delete a single token row (logout).
+
+    Returns True if a token row was deleted, False if no matching token existed.
+    """
+    result = await db.execute(
         delete(RefreshToken).where(RefreshToken.token == hash_token(token))
     )
     await db.commit()
+    return result.rowcount > 0
 
 
 async def purge_expired(db: AsyncSession) -> None:
