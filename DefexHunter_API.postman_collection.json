@@ -1,8 +1,7 @@
 {
 	"info": {
-		"_postman_id": "defexhunter-unified-api-2026",
 		"name": "DefexHunter API - Complete",
-		"description": "Complete API test suite for DefexHunter Backend - Authentication & Project Management\n\n**Base URL:** http://localhost:8000\n\n**Auth model:** Bearer token in Authorization header.\n\n## Authentication Flow\n\n**Two-step email signup:**\n1. POST /api/v1/auth/signup/email  → OTP sent to inbox (202)\n2. POST /api/v1/auth/signup/email/verify  → submit OTP → tokens + user created (201)\n\n**Login:** POST /api/v1/auth/login/email  → `access_token` + `refresh_token` in JSON body.\n\n**Protected endpoints:** `Authorization: Bearer <access_token>` header.\n\n**Refresh:** POST /api/v1/auth/refresh  body `{\"refresh_token\": \"...\"}` → new `access_token`.\n\n**Logout:** POST /api/v1/auth/logout  body `{\"refresh_token\": \"...\"}` → token revoked in DB.\n\n## Project Management\n\nAfter authenticating and connecting GitHub, you can:\n- List accessible GitHub repositories\n- List branches for a specific repository\n- Create projects linked to a repo/branch\n- Manage your projects (list, get, delete)\n\n**Before running:**\n1. Start server: `uvicorn app.main:app --reload`\n2. PostgreSQL running with migrations applied: `alembic upgrade head`\n3. Set MAIL_* and GITHUB_* env vars\n4. Tokens are auto-saved by test scripts.",
+		"description": "Complete API test suite for DefexHunter Backend - Authentication & Project Management\n\n**Base URL:** http://localhost:8000\n\n**Auth model:** Bearer token in Authorization header.\n\n## Authentication Flow\n\n**Signup:** POST /api/v1/auth/signup  → {username, password} → tokens immediately (201)\n\n**Login:** POST /api/v1/auth/login  → {username, password} → `access_token` + `refresh_token` in JSON body.\n\n**GitHub OAuth:** GET /api/v1/auth/github → redirect → callback → tokens. New users get their GitHub login as username.\n\n**Connect GitHub:** GET /api/v1/auth/github/connect (logged-in user) → links GitHub to existing account.\n\n**Protected endpoints:** `Authorization: Bearer <access_token>` header.\n\n**Refresh:** POST /api/v1/auth/refresh  body `{\"refresh_token\": \"...\"}` → new `access_token`.\n\n**Logout:** POST /api/v1/auth/logout  body `{\"refresh_token\": \"...\"}` → token revoked in DB.\n\n## Project Management\n\nAfter authenticating and connecting GitHub, you can:\n- List accessible GitHub repositories\n- List branches for a specific repository\n- Create projects linked to a repo/branch\n- Manage your projects (list, get, delete)\n\n**Before running:**\n1. Start server: `uvicorn app.main:app --reload`\n2. PostgreSQL running with migrations applied: `alembic upgrade head`\n3. Set GITHUB_* env vars\n4. Tokens are auto-saved by test scripts.",
 		"schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
 	},
 	"auth": {
@@ -71,11 +70,6 @@
 			"type": "string"
 		},
 		{
-			"key": "signup_email",
-			"value": "",
-			"type": "string"
-		},
-		{
 			"key": "project_id",
 			"value": "",
 			"type": "string"
@@ -106,59 +100,10 @@
 			"name": "🔐 Authentication",
 			"item": [
 				{
-					"name": "Email Signup & Verification",
+					"name": "Signup",
 					"item": [
 						{
-							"name": "1. Initiate Signup (Send OTP)",
-							"event": [
-								{
-									"listen": "test",
-									"script": {
-										"exec": [
-											"pm.test('Status 202 Accepted', () => pm.response.to.have.status(202));",
-											"const j = pm.response.json();",
-											"pm.test('Has detail message', () => pm.expect(j).to.have.property('detail'));",
-											"pm.test('Has email echo', () => pm.expect(j).to.have.property('email'));",
-											"pm.collectionVariables.set('signup_email', j.email);",
-											"console.log('✉️ OTP sent to:', j.email);"
-										],
-										"type": "text/javascript"
-									}
-								}
-							],
-							"request": {
-								"auth": {
-									"type": "noauth"
-								},
-								"method": "POST",
-								"header": [
-									{
-										"key": "Content-Type",
-										"value": "application/json"
-									}
-								],
-								"body": {
-									"mode": "raw",
-									"raw": "{\n  \"email\": \"testuser@example.com\",\n  \"password\": \"Test@1234\",\n  \"first_name\": \"Test\",\n  \"last_name\": \"User\"\n}"
-								},
-								"url": {
-									"raw": "{{base_url}}/api/v1/auth/signup/email",
-									"host": [
-										"{{base_url}}"
-									],
-									"path": [
-										"api",
-										"v1",
-										"auth",
-										"signup",
-										"email"
-									]
-								},
-								"description": "Step 1: Validate credentials and send 6-digit OTP to email. User account is NOT created yet."
-							}
-						},
-						{
-							"name": "2. Verify OTP (Complete Signup)",
+							"name": "1. Signup (201 — tokens issued)",
 							"event": [
 								{
 									"listen": "test",
@@ -178,131 +123,116 @@
 								}
 							],
 							"request": {
-								"auth": {
-									"type": "noauth"
-								},
+								"auth": { "type": "noauth" },
 								"method": "POST",
-								"header": [
-									{
-										"key": "Content-Type",
-										"value": "application/json"
-									}
-								],
+								"header": [{ "key": "Content-Type", "value": "application/json" }],
 								"body": {
 									"mode": "raw",
-									"raw": "{\n  \"email\": \"testuser@example.com\",\n  \"otp\": \"PASTE_OTP_HERE\"\n}"
+									"raw": "{\n  \"username\": \"testuser\",\n  \"password\": \"Test@1234\"\n}"
 								},
 								"url": {
-									"raw": "{{base_url}}/api/v1/auth/signup/email/verify",
-									"host": [
-										"{{base_url}}"
-									],
-									"path": [
-										"api",
-										"v1",
-										"auth",
-										"signup",
-										"email",
-										"verify"
-									]
+									"raw": "{{base_url}}/api/v1/auth/signup",
+									"host": ["{{base_url}}"],
+									"path": ["api", "v1", "auth", "signup"]
 								},
-								"description": "Step 2: Submit the OTP received by email. On success, user is created and tokens are returned."
+								"description": "Create a new account with username + password. Returns tokens immediately — no email verification step."
 							}
 						},
 						{
-							"name": "❌ Wrong OTP",
+							"name": "❌ Duplicate Username (409)",
 							"event": [
 								{
 									"listen": "test",
 									"script": {
 										"exec": [
-											"pm.test('Status 400', () => pm.response.to.have.status(400));"
+											"pm.test('Status 409 Conflict', () => pm.response.to.have.status(409));",
+											"pm.test('Detail says username taken', () => {",
+											"    pm.expect(pm.response.json().detail).to.include('already taken');",
+											"});"
 										],
 										"type": "text/javascript"
 									}
 								}
 							],
 							"request": {
-								"auth": {
-									"type": "noauth"
-								},
+								"auth": { "type": "noauth" },
 								"method": "POST",
-								"header": [
-									{
-										"key": "Content-Type",
-										"value": "application/json"
-									}
-								],
+								"header": [{ "key": "Content-Type", "value": "application/json" }],
 								"body": {
 									"mode": "raw",
-									"raw": "{\n  \"email\": \"testuser@example.com\",\n  \"otp\": \"000000\"\n}"
+									"raw": "{\n  \"username\": \"testuser\",\n  \"password\": \"Test@1234\"\n}"
 								},
 								"url": {
-									"raw": "{{base_url}}/api/v1/auth/signup/email/verify",
-									"host": [
-										"{{base_url}}"
-									],
-									"path": [
-										"api",
-										"v1",
-										"auth",
-										"signup",
-										"email",
-										"verify"
-									]
+									"raw": "{{base_url}}/api/v1/auth/signup",
+									"host": ["{{base_url}}"],
+									"path": ["api", "v1", "auth", "signup"]
 								}
 							}
 						},
 						{
-							"name": "❌ Duplicate Email",
+							"name": "❌ Weak Password (422)",
 							"event": [
 								{
 									"listen": "test",
 									"script": {
 										"exec": [
-											"pm.test('Status 409 Conflict', () => pm.response.to.have.status(409));"
+											"pm.test('Status 422 — weak password', () => pm.response.to.have.status(422));"
 										],
 										"type": "text/javascript"
 									}
 								}
 							],
 							"request": {
-								"auth": {
-									"type": "noauth"
-								},
+								"auth": { "type": "noauth" },
 								"method": "POST",
-								"header": [
-									{
-										"key": "Content-Type",
-										"value": "application/json"
-									}
-								],
+								"header": [{ "key": "Content-Type", "value": "application/json" }],
 								"body": {
 									"mode": "raw",
-									"raw": "{\n  \"email\": \"testuser@example.com\",\n  \"password\": \"Test@1234\",\n  \"first_name\": \"Test\",\n  \"last_name\": \"User\"\n}"
+									"raw": "{\n  \"username\": \"weakuser\",\n  \"password\": \"password\"\n}"
 								},
 								"url": {
-									"raw": "{{base_url}}/api/v1/auth/signup/email",
-									"host": [
-										"{{base_url}}"
-									],
-									"path": [
-										"api",
-										"v1",
-										"auth",
-										"signup",
-										"email"
-									]
+									"raw": "{{base_url}}/api/v1/auth/signup",
+									"host": ["{{base_url}}"],
+									"path": ["api", "v1", "auth", "signup"]
 								}
+							}
+						},
+						{
+							"name": "❌ Invalid Username Format (422)",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"exec": [
+											"pm.test('Status 422 — invalid username', () => pm.response.to.have.status(422));"
+										],
+										"type": "text/javascript"
+									}
+								}
+							],
+							"request": {
+								"auth": { "type": "noauth" },
+								"method": "POST",
+								"header": [{ "key": "Content-Type", "value": "application/json" }],
+								"body": {
+									"mode": "raw",
+									"raw": "{\n  \"username\": \"a!\",\n  \"password\": \"Test@1234\"\n}"
+								},
+								"url": {
+									"raw": "{{base_url}}/api/v1/auth/signup",
+									"host": ["{{base_url}}"],
+									"path": ["api", "v1", "auth", "signup"]
+								},
+								"description": "Username must be 3–64 chars, letters/digits/underscores/hyphens only."
 							}
 						}
 					]
 				},
 				{
-					"name": "Email Login",
+					"name": "Login",
 					"item": [
 						{
-							"name": "Login with Email",
+							"name": "Login with Username",
 							"event": [
 								{
 									"listen": "test",
@@ -321,76 +251,112 @@
 								}
 							],
 							"request": {
-								"auth": {
-									"type": "noauth"
-								},
+								"auth": { "type": "noauth" },
 								"method": "POST",
-								"header": [
-									{
-										"key": "Content-Type",
-										"value": "application/json"
-									}
-								],
+								"header": [{ "key": "Content-Type", "value": "application/json" }],
 								"body": {
 									"mode": "raw",
-									"raw": "{\n  \"email\": \"testuser@example.com\",\n  \"password\": \"Test@1234\"\n}"
+									"raw": "{\n  \"username\": \"testuser\",\n  \"password\": \"Test@1234\"\n}"
 								},
 								"url": {
-									"raw": "{{base_url}}/api/v1/auth/login/email",
-									"host": [
-										"{{base_url}}"
-									],
-									"path": [
-										"api",
-										"v1",
-										"auth",
-										"login",
-										"email"
-									]
+									"raw": "{{base_url}}/api/v1/auth/login",
+									"host": ["{{base_url}}"],
+									"path": ["api", "v1", "auth", "login"]
 								}
 							}
 						},
 						{
-							"name": "❌ Wrong Password",
+							"name": "❌ Wrong Password (401)",
 							"event": [
 								{
 									"listen": "test",
 									"script": {
 										"exec": [
-											"pm.test('Status 401', () => pm.response.to.have.status(401));"
+											"pm.test('Status 401', () => pm.response.to.have.status(401));",
+											"pm.test('Generic credentials error', () => {",
+											"    pm.expect(pm.response.json().detail).to.include('Invalid credentials');",
+											"});"
 										],
 										"type": "text/javascript"
 									}
 								}
 							],
 							"request": {
-								"auth": {
-									"type": "noauth"
-								},
+								"auth": { "type": "noauth" },
 								"method": "POST",
-								"header": [
-									{
-										"key": "Content-Type",
-										"value": "application/json"
-									}
-								],
+								"header": [{ "key": "Content-Type", "value": "application/json" }],
 								"body": {
 									"mode": "raw",
-									"raw": "{\n  \"email\": \"testuser@example.com\",\n  \"password\": \"WrongPass@99\"\n}"
+									"raw": "{\n  \"username\": \"testuser\",\n  \"password\": \"WrongPass@99\"\n}"
 								},
 								"url": {
-									"raw": "{{base_url}}/api/v1/auth/login/email",
-									"host": [
-										"{{base_url}}"
-									],
-									"path": [
-										"api",
-										"v1",
-										"auth",
-										"login",
-										"email"
-									]
+									"raw": "{{base_url}}/api/v1/auth/login",
+									"host": ["{{base_url}}"],
+									"path": ["api", "v1", "auth", "login"]
 								}
+							}
+						},
+						{
+							"name": "❌ Unknown Username (401)",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"exec": [
+											"pm.test('Status 401', () => pm.response.to.have.status(401));",
+											"pm.test('Generic message', () => {",
+											"    pm.expect(pm.response.json().detail).to.include('Invalid credentials');",
+											"});"
+										],
+										"type": "text/javascript"
+									}
+								}
+							],
+							"request": {
+								"auth": { "type": "noauth" },
+								"method": "POST",
+								"header": [{ "key": "Content-Type", "value": "application/json" }],
+								"body": {
+									"mode": "raw",
+									"raw": "{\n  \"username\": \"nonexistent_user\",\n  \"password\": \"Test@1234\"\n}"
+								},
+								"url": {
+									"raw": "{{base_url}}/api/v1/auth/login",
+									"host": ["{{base_url}}"],
+									"path": ["api", "v1", "auth", "login"]
+								}
+							}
+						},
+						{
+							"name": "❌ GitHub-Only Account (400)",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"exec": [
+											"pm.test('Status 400', () => pm.response.to.have.status(400));",
+											"pm.test('Tells user to use GitHub', () => {",
+											"    pm.expect(pm.response.json().detail).to.include('GitHub authentication');",
+											"});"
+										],
+										"type": "text/javascript"
+									}
+								}
+							],
+							"request": {
+								"auth": { "type": "noauth" },
+								"method": "POST",
+								"header": [{ "key": "Content-Type", "value": "application/json" }],
+								"body": {
+									"mode": "raw",
+									"raw": "{\n  \"username\": \"github_only_user\",\n  \"password\": \"Test@1234\"\n}"
+								},
+								"url": {
+									"raw": "{{base_url}}/api/v1/auth/login",
+									"host": ["{{base_url}}"],
+									"path": ["api", "v1", "auth", "login"]
+								},
+								"description": "A user who signed up via GitHub (no password) must be told to use GitHub login."
 							}
 						}
 					]
@@ -408,9 +374,9 @@
 											"pm.test('Status 200', () => pm.response.to.have.status(200));",
 											"const j = pm.response.json();",
 											"pm.test('Has id', () => pm.expect(j).to.have.property('id'));",
-											"pm.test('Has email', () => pm.expect(j).to.have.property('email'));",
-											"pm.test('Has first_name', () => pm.expect(j).to.have.property('first_name'));",
-											"pm.test('Has last_name', () => pm.expect(j).to.have.property('last_name'));",
+											"pm.test('Has username', () => pm.expect(j).to.have.property('username'));",
+											"pm.test('Has role', () => pm.expect(j).to.have.property('role'));",
+											"pm.test('Has created_at', () => pm.expect(j).to.have.property('created_at'));",
 											"pm.collectionVariables.set('user_id', j.id);"
 										],
 										"type": "text/javascript"
@@ -422,15 +388,8 @@
 								"header": [],
 								"url": {
 									"raw": "{{base_url}}/api/v1/auth/me",
-									"host": [
-										"{{base_url}}"
-									],
-									"path": [
-										"api",
-										"v1",
-										"auth",
-										"me"
-									]
+									"host": ["{{base_url}}"],
+									"path": ["api", "v1", "auth", "me"]
 								}
 							}
 						},
@@ -452,31 +411,17 @@
 								}
 							],
 							"request": {
-								"auth": {
-									"type": "noauth"
-								},
+								"auth": { "type": "noauth" },
 								"method": "POST",
-								"header": [
-									{
-										"key": "Content-Type",
-										"value": "application/json"
-									}
-								],
+								"header": [{ "key": "Content-Type", "value": "application/json" }],
 								"body": {
 									"mode": "raw",
 									"raw": "{\n  \"refresh_token\": \"{{refresh_token}}\"\n}"
 								},
 								"url": {
 									"raw": "{{base_url}}/api/v1/auth/refresh",
-									"host": [
-										"{{base_url}}"
-									],
-									"path": [
-										"api",
-										"v1",
-										"auth",
-										"refresh"
-									]
+									"host": ["{{base_url}}"],
+									"path": ["api", "v1", "auth", "refresh"]
 								}
 							}
 						},
@@ -495,31 +440,17 @@
 								}
 							],
 							"request": {
-								"auth": {
-									"type": "noauth"
-								},
+								"auth": { "type": "noauth" },
 								"method": "POST",
-								"header": [
-									{
-										"key": "Content-Type",
-										"value": "application/json"
-									}
-								],
+								"header": [{ "key": "Content-Type", "value": "application/json" }],
 								"body": {
 									"mode": "raw",
 									"raw": "{\n  \"refresh_token\": \"{{refresh_token}}\"\n}"
 								},
 								"url": {
 									"raw": "{{base_url}}/api/v1/auth/logout",
-									"host": [
-										"{{base_url}}"
-									],
-									"path": [
-										"api",
-										"v1",
-										"auth",
-										"logout"
-									]
+									"host": ["{{base_url}}"],
+									"path": ["api", "v1", "auth", "logout"]
 								}
 							}
 						}
@@ -531,24 +462,15 @@
 						{
 							"name": "Initiate GitHub Login (Browser)",
 							"request": {
-								"auth": {
-									"type": "noauth"
-								},
+								"auth": { "type": "noauth" },
 								"method": "GET",
 								"header": [],
 								"url": {
 									"raw": "{{base_url}}/api/v1/auth/github",
-									"host": [
-										"{{base_url}}"
-									],
-									"path": [
-										"api",
-										"v1",
-										"auth",
-										"github"
-									]
+									"host": ["{{base_url}}"],
+									"path": ["api", "v1", "auth", "github"]
 								},
-								"description": "Open in browser. GitHub redirects back to /api/v1/auth/github/callback?code=...&state=..."
+								"description": "Open in browser. GitHub redirects to /api/v1/auth/github/callback?code=...&state=...\nNew users get their GitHub login as their username. Returning users get fresh tokens."
 							}
 						},
 						{
@@ -573,105 +495,66 @@
 								}
 							],
 							"request": {
-								"auth": {
-									"type": "noauth"
-								},
+								"auth": { "type": "noauth" },
 								"method": "GET",
 								"header": [],
 								"url": {
 									"raw": "{{base_url}}/api/v1/auth/github/callback?code=PASTE_CODE_HERE&state=PASTE_STATE_HERE",
-									"host": [
-										"{{base_url}}"
-									],
-									"path": [
-										"api",
-										"v1",
-										"auth",
-										"github",
-										"callback"
-									],
+									"host": ["{{base_url}}"],
+									"path": ["api", "v1", "auth", "github", "callback"],
 									"query": [
-										{
-											"key": "code",
-											"value": "PASTE_CODE_HERE"
-										},
-										{
-											"key": "state",
-											"value": "PASTE_STATE_HERE"
-										}
+										{ "key": "code", "value": "PASTE_CODE_HERE" },
+										{ "key": "state", "value": "PASTE_STATE_HERE" }
 									]
 								},
-								"description": "Paste code and state from browser redirect URL"
+								"description": "Paste code and state from browser redirect URL."
 							}
 						},
 						{
-							"name": "Connect GitHub to Email Account",
+							"name": "Connect GitHub to Account",
 							"request": {
 								"method": "GET",
 								"header": [],
 								"url": {
 									"raw": "{{base_url}}/api/v1/auth/github/connect",
-									"host": [
-										"{{base_url}}"
-									],
-									"path": [
-										"api",
-										"v1",
-										"auth",
-										"github",
-										"connect"
-									]
+									"host": ["{{base_url}}"],
+									"path": ["api", "v1", "auth", "github", "connect"]
 								},
-								"description": "Requires Bearer token. Open in browser. Links GitHub to existing email account."
+								"description": "Requires Bearer token (set access_token variable first). Open in browser. Links GitHub to the current username/password account."
 							}
 						},
-						{
-							"name": "GitHub Connect Callback (Manual)",
-							"event": [
-								{
-									"listen": "test",
-									"script": {
-										"exec": [
-											"pm.test('Status 200', () => pm.response.to.have.status(200));",
-											"pm.test('User has github_id', () => {",
-											"    const j = pm.response.json();",
-											"    pm.expect(j).to.have.property('github_id');",
-											"    pm.expect(j.github_id).to.not.be.null;",
-											"});"
-										],
-										"type": "text/javascript"
-									}
-								}
-							],
-							"request": {
-								"method": "GET",
-								"header": [],
-								"url": {
-									"raw": "{{base_url}}/api/v1/auth/github/connect/callback?code=PASTE_CODE_HERE&state=PASTE_STATE_HERE",
-									"host": [
-										"{{base_url}}"
+					{
+						"name": "GitHub Connect Callback (Manual)",
+						"event": [
+							{
+								"listen": "test",
+								"script": {
+									"exec": [
+										"// On success redirects to: {FRONTEND_URL}/settings/github?connected=true",
+										"// On error redirects to:   {FRONTEND_URL}/settings/github?error=<message>",
+										"pm.test('Redirect issued (302) or followed', () => {",
+										"    pm.expect([200, 302]).to.include(pm.response.code);",
+										"});"
 									],
-									"path": [
-										"api",
-										"v1",
-										"auth",
-										"github",
-										"connect",
-										"callback"
-									],
-									"query": [
-										{
-											"key": "code",
-											"value": "PASTE_CODE_HERE"
-										},
-										{
-											"key": "state",
-											"value": "PASTE_STATE_HERE"
-										}
-									]
+									"type": "text/javascript"
 								}
 							}
+						],
+						"request": {
+							"method": "GET",
+							"header": [],
+							"url": {
+								"raw": "{{base_url}}/api/v1/auth/github/connect/callback?code=PASTE_CODE_HERE&state=PASTE_STATE_HERE",
+								"host": ["{{base_url}}"],
+								"path": ["api", "v1", "auth", "github", "connect", "callback"],
+								"query": [
+									{ "key": "code", "value": "PASTE_CODE_HERE" },
+									{ "key": "state", "value": "PASTE_STATE_HERE" }
+								]
+							},
+							"description": "GitHub redirects here after the user authorises the connect flow.\n\nOn success → 302 to {FRONTEND_URL}/settings/github?connected=true\nOn error   → 302 to {FRONTEND_URL}/settings/github?error=<message>\n\nRequires a valid Bearer access_token (the user must already be logged in)."
 						}
+					}
 					]
 				}
 			]
@@ -1402,7 +1285,9 @@
 							"listen": "test",
 							"script": {
 								"exec": [
-									"pm.test('Status 200', () => pm.response.to.have.status(200));",
+									"pm.test('Status 200 or 302', () => {",
+									"    pm.expect(pm.response.code).to.be.oneOf([200, 302]);",
+									"});",
 									"console.log('✓ Step 5 complete - GitHub connected');"
 								],
 								"type": "text/javascript"
