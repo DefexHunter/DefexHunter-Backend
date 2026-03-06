@@ -22,7 +22,7 @@ from .function_extractor import extract_functions, FunctionInfo
 from .loc_counter import classify_lines, LOCMetrics
 from .halstead_calculator import compute_halstead, HalsteadMetrics
 from .complexity_estimator import estimate_essential_complexity, estimate_design_complexity
-from .aggregator import aggregate_file_metrics, aggregate_repo_summary, merge_with_pydriller
+from .aggregator import aggregate_file_metrics, aggregate_repo_summary, merge_with_pydriller, normalize_path
 from .parallel import ParallelAnalyzer, analyze_single_file, FileResult
 from .output_formatter import format_output, write_json, print_summary
 
@@ -31,7 +31,7 @@ __all__ = [
     "classify_lines", "LOCMetrics",
     "compute_halstead", "HalsteadMetrics",
     "estimate_essential_complexity", "estimate_design_complexity",
-    "aggregate_file_metrics", "aggregate_repo_summary", "merge_with_pydriller",
+    "aggregate_file_metrics", "aggregate_repo_summary", "merge_with_pydriller", "normalize_path",
     "ParallelAnalyzer", "analyze_single_file", "FileResult",
     "format_output", "write_json", "print_summary",
 ]

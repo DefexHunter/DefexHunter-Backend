@@ -249,7 +249,11 @@ def _aggregate_from_functions(filepath: str, func_metrics: List[dict]) -> dict:
     return result
 
 
-def _normalize_path(filepath: str) -> str:
+def normalize_path(filepath: str) -> str:
     """Normalize a file path for consistent matching."""
     return filepath.replace("\\", "/").strip("/").lower()
+
+
+# Keep private alias for internal callers
+_normalize_path = normalize_path
 
