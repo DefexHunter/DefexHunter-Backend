@@ -67,8 +67,18 @@ def _do_clone(repo_full_name: str, branch: str, commit_sha: str,
             f"{result.stderr.strip()[:500]}"
         )
 
-    _write_last_sha(clone_dir, commit_sha)
-    logger.info("Clone complete: %s (sha=%s)", clone_dir, commit_sha[:8])
+    rev_result = subprocess.run(
+        ["git", "-C", str(clone_dir), "rev-parse", "HEAD"],
+        capture_output=True, text=True, timeout=30,
+    )
+    if rev_result.returncode != 0:
+        raise RuntimeError(
+            f"git rev-parse HEAD failed in {clone_dir}: "
+            f"{rev_result.stderr.strip()[:500]}"
+        )
+    actual_sha = rev_result.stdout.strip()
+    _write_last_sha(clone_dir, actual_sha)
+    logger.info("Clone complete: %s (sha=%s)", clone_dir, actual_sha[:8])
 
 
 def ensure_repo_cloned(
