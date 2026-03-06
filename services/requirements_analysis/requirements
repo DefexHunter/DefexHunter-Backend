@@ -1,0 +1,26 @@
+# Core FastAPI
+fastapi==0.129.0
+uvicorn[standard]==0.41.0
+pydantic[email]==2.12.5
+pydantic-settings==2.13.1
+
+# Environment & config
+python-dotenv==1.2.1
+
+# File processing
+python-multipart==0.0.22
+python-docx==1.1.2
+pandas==2.2.3
+openpyxl==3.1.5
+tabulate==0.9.0
+
+# Gemini AI
+google-genai==0.3.0
+
+# Rate limiting
+slowapi==0.1.9
+
+# PostgreSQL (optional - for future persistence)
+sqlalchemy==2.0.46
+asyncpg==0.31.0
+alembic==1.18.4
