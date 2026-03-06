@@ -9,6 +9,7 @@ Re-clones only when the requested SHA differs (efficient for repeated calls).
 """
 
 import logging
+import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -43,11 +44,7 @@ def _do_clone(repo_full_name: str, branch: str, commit_sha: str,
 
     clone_dir.parent.mkdir(parents=True, exist_ok=True)
 
-    clone_url = (
-        f"https://{github_token}@github.com/{repo_full_name}.git"
-        if github_token
-        else f"https://github.com/{repo_full_name}.git"
-    )
+    clone_url = f"https://github.com/{repo_full_name}.git"
 
     cmd = [
         "git", "clone",
@@ -58,8 +55,17 @@ def _do_clone(repo_full_name: str, branch: str, commit_sha: str,
         str(clone_dir),
     ]
 
+    env = None
+    if github_token:
+        # Pass the token via git's env-var config mechanism so it is never
+        # embedded in the URL or visible in process listings (ps aux).
+        env = os.environ.copy()
+        env["GIT_CONFIG_COUNT"] = "1"
+        env["GIT_CONFIG_KEY_0"] = "http.extraHeader"
+        env["GIT_CONFIG_VALUE_0"] = f"Authorization: Bearer {github_token}"
+
     logger.info("Cloning %s@%s into %s", repo_full_name, branch, clone_dir)
-    result = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
+    result = subprocess.run(cmd, capture_output=True, text=True, timeout=300, env=env)
 
     if result.returncode != 0:
         raise RuntimeError(
