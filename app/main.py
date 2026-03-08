@@ -1,4 +1,5 @@
 from contextlib import asynccontextmanager
+import logging
 
 import httpx
 from fastapi import FastAPI
@@ -6,6 +7,12 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.core.config import settings
 from app.api.routes.api_router import api_router
+
+# Configure root logger so that all INFO+ messages are visible in container logs.
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(levelname)s  [%(name)s] %(message)s",
+)
 
 
 @asynccontextmanager

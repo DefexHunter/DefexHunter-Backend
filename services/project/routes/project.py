@@ -69,6 +69,12 @@ async def create_project(
 ):
     """Validates the repo/branch via GitHub API, fetches the latest commit SHA,
     then creates the project record and triggers background metrics extraction."""
+
+    # Capture the encrypted token BEFORE create_project() calls db.commit().
+    # SQLAlchemy's default expire_on_commit=True expires all ORM attributes
+    # after commit, making lazy reloads unreliable for background tasks.
+    token_encrypted = current_user.github_token_encrypted
+
     project = await project_service.create_project(db, current_user, data)
 
     background_tasks.add_task(
@@ -77,7 +83,7 @@ async def create_project(
         project.repo_full_name,
         project.branch,
         project.last_commit_sha,
-        current_user.github_token_encrypted,
+        token_encrypted,
     )
 
     return project
@@ -175,6 +181,9 @@ async def trigger_extraction(
     """Deletes existing metrics rows and re-runs extraction in the background."""
     project = await project_service.get_project(db, current_user, project_id)
 
+    # Capture token before commit expires ORM attributes.
+    token_encrypted = current_user.github_token_encrypted
+
     await metrics_repository.delete_by_project(db, project_id)
     await db.commit()
 
@@ -184,7 +193,7 @@ async def trigger_extraction(
         project.repo_full_name,
         project.branch,
         project.last_commit_sha,
-        current_user.github_token_encrypted,
+        token_encrypted,
     )
 
     return {"message": "Metrics extraction started.", "project_id": str(project_id)}
