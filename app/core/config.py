@@ -83,6 +83,7 @@ class Settings(BaseSettings):
 
     # Microservice URLs
     SCA_SERVICE_URL: str = "http://localhost:8001"
+    ML_SERVICE_URL: str = "http://localhost:8003"
 
     # Postgres
     POSTGRES_SERVER: str
