@@ -93,6 +93,21 @@
 			"key": "test_branch",
 			"value": "main",
 			"type": "string"
+		},
+		{
+			"key": "api_base_url",
+			"value": "http://localhost:8000",
+			"type": "string"
+		},
+		{
+			"key": "api_prefix",
+			"value": "/api/v1",
+			"type": "string"
+		},
+		{
+			"key": "bearer_token",
+			"value": "",
+			"type": "string"
 		}
 	],
 	"item": [
@@ -1651,6 +1666,105 @@
 							]
 						}
 					}
+				}
+			]
+		},
+		{
+			"name": "SCA",
+			"item": []
+		},
+		{
+			"name": "ML",
+			"item": [
+				{
+					"name": "Fetch Missing Defect Probabilities",
+					"request": {
+						"auth": {
+							"type": "bearer",
+							"bearer": [
+								{
+									"key": "token",
+									"value": "{{bearer_token}}",
+									"type": "string"
+								}
+							]
+						},
+						"method": "POST",
+						"header": [],
+						"url": {
+							"raw": "{{api_base_url}}{{api_prefix}}/projects/{{project_id}}/calculate-defects",
+							"host": [
+								"{{api_base_url}}{{api_prefix}}"
+							],
+							"path": [
+								"projects",
+								"{{project_id}}",
+								"calculate-defects"
+							]
+						},
+						"description": "Scans the DB for file metrics in the project that lack a `defect_probability`, forwards them to the ML service, updates DB, and returns results."
+					},
+					"response": []
+				},
+				{
+					"name": "Get Project Defective Files",
+					"request": {
+						"auth": {
+							"type": "bearer",
+							"bearer": [
+								{
+									"key": "token",
+									"value": "{{bearer_token}}",
+									"type": "string"
+								}
+							]
+						},
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{api_base_url}}{{api_prefix}}/projects/{{project_id}}/defects",
+							"host": [
+								"{{api_base_url}}{{api_prefix}}"
+							],
+							"path": [
+								"projects",
+								"{{project_id}}",
+								"defects"
+							]
+						},
+						"description": "Retrieves the list of files in the project that have a `defect_probability` > 0.5."
+					},
+					"response": []
+				},
+				{
+					"name": "Get Project Stats (ML summary)",
+					"request": {
+						"auth": {
+							"type": "bearer",
+							"bearer": [
+								{
+									"key": "token",
+									"value": "{{bearer_token}}",
+									"type": "string"
+								}
+							]
+						},
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{api_base_url}}{{api_prefix}}/projects/{{project_id}}/stats",
+							"host": [
+								"{{api_base_url}}{{api_prefix}}"
+							],
+							"path": [
+								"projects",
+								"{{project_id}}",
+								"stats"
+							]
+						},
+						"description": "Returns the overall project stats including total files, total missing probability, total defective ones, and defect ratio."
+					},
+					"response": []
 				}
 			]
 		}
