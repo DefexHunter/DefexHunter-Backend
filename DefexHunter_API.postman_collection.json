@@ -1677,14 +1677,37 @@
 			"name": "ML",
 			"item": [
 				{
-					"name": "Fetch Missing Defect Probabilities",
+					"name": "Predict Project Defects",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"pm.test('Status is one of 200/404/409/422', () => {",
+									"    pm.expect([200, 404, 409, 422]).to.include(pm.response.code);",
+									"});",
+									"if (pm.response.code === 200) {",
+									"    const j = pm.response.json();",
+									"    pm.test('Has predictions payload', () => {",
+									"        pm.expect(j).to.have.property('project_id');",
+									"        pm.expect(j).to.have.property('predictions');",
+									"        pm.expect(j.predictions).to.be.an('array');",
+									"    });",
+									"} else {",
+									"    console.log('Prediction not ready yet:', pm.response.json().detail);",
+									"}"
+								],
+								"type": "text/javascript"
+							}
+						}
+					],
 					"request": {
 						"auth": {
 							"type": "bearer",
 							"bearer": [
 								{
 									"key": "token",
-									"value": "{{bearer_token}}",
+									"value": "{{access_token}}",
 									"type": "string"
 								}
 							]
@@ -1692,77 +1715,126 @@
 						"method": "POST",
 						"header": [],
 						"url": {
-							"raw": "{{api_base_url}}{{api_prefix}}/projects/{{project_id}}/calculate-defects",
+							"raw": "{{base_url}}/api/v1/projects/:project_id/predict",
 							"host": [
-								"{{api_base_url}}{{api_prefix}}"
+								"{{base_url}}"
 							],
 							"path": [
+								"api",
+								"v1",
 								"projects",
-								"{{project_id}}",
-								"calculate-defects"
+								":project_id",
+								"predict"
+							],
+							"variable": [
+								{
+									"key": "project_id",
+									"value": "{{project_id}}",
+									"description": "UUID of the project"
+								}
 							]
 						},
-						"description": "Scans the DB for file metrics in the project that lack a `defect_probability`, forwards them to the ML service, updates DB, and returns results."
+						"description": "Runs project-level defect prediction using stored COMPLETED metrics. Endpoint: POST /api/v1/projects/{project_id}/predict."
 					},
 					"response": []
 				},
 				{
-					"name": "Get Project Defective Files",
+					"name": "ML Model Info (via API proxy)",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"pm.test('Status 200', () => pm.response.to.have.status(200));",
+									"const j = pm.response.json();",
+									"pm.test('Contains model metadata', () => {",
+									"    pm.expect(j).to.have.property('feature_names');",
+									"    pm.expect(j).to.have.property('ensemble_weights');",
+									"    pm.expect(j).to.have.property('status');",
+									"});"
+								],
+								"type": "text/javascript"
+							}
+						}
+					],
 					"request": {
 						"auth": {
-							"type": "bearer",
-							"bearer": [
-								{
-									"key": "token",
-									"value": "{{bearer_token}}",
-									"type": "string"
-								}
-							]
+							"type": "noauth"
 						},
 						"method": "GET",
 						"header": [],
 						"url": {
-							"raw": "{{api_base_url}}{{api_prefix}}/projects/{{project_id}}/defects",
+							"raw": "{{base_url}}/api/v1/ml/model/info",
 							"host": [
-								"{{api_base_url}}{{api_prefix}}"
+								"{{base_url}}"
 							],
 							"path": [
-								"projects",
-								"{{project_id}}",
-								"defects"
+								"api",
+								"v1",
+								"ml",
+								"model",
+								"info"
 							]
 						},
-						"description": "Retrieves the list of files in the project that have a `defect_probability` > 0.5."
+						"description": "Gets ensemble metadata through the monolith proxy endpoint GET /api/v1/ml/model/info."
 					},
 					"response": []
 				},
 				{
-					"name": "Get Project Stats (ML summary)",
+					"name": "ML Predict (via API proxy)",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"pm.test('Status is 200 or 503', () => {",
+									"    pm.expect([200, 503]).to.include(pm.response.code);",
+									"});",
+									"if (pm.response.code === 200) {",
+									"    const j = pm.response.json();",
+									"    pm.test('Has prediction response', () => {",
+									"        pm.expect(j).to.have.property('predictions');",
+									"        pm.expect(j).to.have.property('total_files');",
+									"    });",
+									"}"
+								],
+								"type": "text/javascript"
+							}
+						}
+					],
 					"request": {
 						"auth": {
-							"type": "bearer",
-							"bearer": [
-								{
-									"key": "token",
-									"value": "{{bearer_token}}",
-									"type": "string"
-								}
-							]
+							"type": "noauth"
 						},
-						"method": "GET",
-						"header": [],
+						"method": "POST",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"project_id\": \"manual-test-project\",\n  \"files\": [\n    {\n      \"file_path\": \"src/Foo.java\",\n      \"metrics\": {\n        \"LOC_BLANK\": 10,\n        \"BRANCH_COUNT\": 5,\n        \"LOC_CODE_AND_COMMENT\": 2,\n        \"LOC_COMMENTS\": 8,\n        \"CYCLOMATIC_COMPLEXITY\": 12,\n        \"DESIGN_COMPLEXITY\": 6,\n        \"ESSENTIAL_COMPLEXITY\": 4,\n        \"LOC_EXECUTABLE\": 80,\n        \"HALSTEAD_CONTENT\": 150,\n        \"HALSTEAD_DIFFICULTY\": 20,\n        \"HALSTEAD_EFFORT\": 3000,\n        \"HALSTEAD_ERROR_EST\": 1.5,\n        \"HALSTEAD_LENGTH\": 200,\n        \"HALSTEAD_LEVEL\": 0.05,\n        \"HALSTEAD_PROG_TIME\": 166,\n        \"HALSTEAD_VOLUME\": 900,\n        \"NUM_OPERANDS\": 60,\n        \"NUM_OPERATORS\": 40,\n        \"NUM_UNIQUE_OPERANDS\": 25,\n        \"NUM_UNIQUE_OPERATORS\": 15,\n        \"LOC_TOTAL\": 100\n      }\n    }\n  ]\n}",
+							"options": {
+								"raw": {
+									"language": "json"
+								}
+							}
+						},
 						"url": {
-							"raw": "{{api_base_url}}{{api_prefix}}/projects/{{project_id}}/stats",
+							"raw": "{{base_url}}/api/v1/ml/predict",
 							"host": [
-								"{{api_base_url}}{{api_prefix}}"
+								"{{base_url}}"
 							],
 							"path": [
-								"projects",
-								"{{project_id}}",
-								"stats"
+								"api",
+								"v1",
+								"ml",
+								"predict"
 							]
 						},
-						"description": "Returns the overall project stats including total files, total missing probability, total defective ones, and defect ratio."
+						"description": "Calls proxied ML prediction endpoint POST /api/v1/ml/predict with a direct test payload."
 					},
 					"response": []
 				}
