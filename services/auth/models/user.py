@@ -26,6 +26,7 @@ class User(Base):
     password_hash: Mapped[str | None] = mapped_column(String(128), nullable=True)
     github_id: Mapped[int | None] = mapped_column(unique=True, nullable=True, index=True)
     github_token_encrypted: Mapped[str | None] = mapped_column(Text, nullable=True)
+    profile_picture_url: Mapped[str | None] = mapped_column(Text, nullable=True)
     role: Mapped[UserRole] = mapped_column(
         Enum(UserRole, name="user_role"), default=UserRole.USER, nullable=False
     )
@@ -53,4 +54,3 @@ class User(Base):
 
     def __repr__(self) -> str:
         return f"<User id={self.id} username={self.username} role={self.role}>"
-
