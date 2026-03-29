@@ -8,8 +8,8 @@ redirect to the frontend with tokens as query parameters.
 import urllib.parse
 import uuid
 
-from fastapi import APIRouter, Depends, HTTPException, status
-from fastapi.responses import RedirectResponse
+from fastapi import APIRouter, Depends, HTTPException, status, UploadFile, File
+from fastapi.responses import RedirectResponse, FileResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
@@ -27,7 +27,7 @@ from services.auth.schemas.auth import (
     SignupRequest,
     TokenResponse,
 )
-from services.auth.schemas.user import UserRead
+from services.auth.schemas.user import UserRead, UserUpdate, PasswordUpdate
 from services.auth.service import auth_service, github_service
 
 router = APIRouter()
@@ -290,6 +290,83 @@ async def logout(
 )
 async def me(current_user: User = Depends(get_current_user)):
     return current_user
+
+
+# ──────────────────── Update Current User Profile ────────────────
+
+@router.patch(
+    "/me",
+    response_model=UserRead,
+    summary="Update current authenticated user's profile",
+)
+async def update_me(
+    update_data: UserUpdate,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    return await auth_service.update_profile(db, current_user, update_data)
+
+
+# ──────────────────── Update Current User Password ───────────────
+
+@router.put(
+    "/me/password",
+    response_model=AuthMessage,
+    summary="Update current authenticated user's password",
+)
+async def update_my_password(
+    passwords: PasswordUpdate,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    return await auth_service.update_password(db, current_user, passwords)
+
+
+# ──────────────────── Profile Picture Upload/Fetch ────────────────
+
+
+@router.post(
+    "/me/profile-picture",
+    response_model=UserRead,
+    summary="Upload a profile picture for the current user",
+)
+async def upload_profile_picture(
+    file: UploadFile = File(...),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    return await auth_service.upload_profile_picture(db, current_user, file)
+
+
+@router.get(
+    "/me/profile-picture",
+    summary="Get current user's profile picture",
+    responses={200: {"content": {"image/*": {}}}},
+)
+async def get_my_profile_picture(
+    current_user: User = Depends(get_current_user),
+):
+    path, mime = auth_service.resolve_profile_picture_path(current_user)
+    return FileResponse(path, media_type=mime)
+
+
+@router.get(
+    "/users/{user_id}/profile-picture",
+    summary="Get a user's profile picture by user id",
+    responses={200: {"content": {"image/*": {}}}},
+)
+async def get_user_profile_picture(
+    user_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+):
+    user = await user_repository.get_by_id(db, user_id)
+    if not user:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="User not found.",
+        )
+    path, mime = auth_service.resolve_profile_picture_path(user)
+    return FileResponse(path, media_type=mime)
 
 
 
