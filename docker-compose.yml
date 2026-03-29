@@ -39,6 +39,7 @@ services:
       POSTGRES_PASSWORD: postgres
       POSTGRES_DB: defexhunter_db
       REPO_WORKSPACE_DIR: /data/repos
+      ML_SERVICE_URL: http://ml:8003
     ports:
       - "8000:8000"
     volumes:
@@ -49,7 +50,30 @@ services:
       timeout: 5s
       retries: 5
 
+  # ── ML Service ──────────────────────────────────────────────────────────────
+  ml:
+    build:
+      context: ./services/ml
+      dockerfile: Dockerfile
+    container_name: defexhunter_ml
+    restart: always
+    depends_on:
+      db:
+        condition: service_healthy
+    env_file:
+      - .env
+    environment:
+      POSTGRES_SERVER: db
+      POSTGRES_PORT: 5432
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: defexhunter_db
+      ML_SERVICE_URL: http://ml:8003
+    ports:
+      - "8003:8003"
+    volumes:
+      - ./services/ml/model:/app/model
+
 volumes:
   postgres_data:
   repos_data:
-
