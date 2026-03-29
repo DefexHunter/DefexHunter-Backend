@@ -1,9 +1,11 @@
 """Authentication / authorization service – orchestrates all auth flows."""
 
+import mimetypes
 import re
 import uuid
+from pathlib import Path
 
-from fastapi import HTTPException, status
+from fastapi import HTTPException, status, UploadFile
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -20,8 +22,8 @@ from app.core.security import (
 from services.auth.models.user import User, UserRole
 from services.auth.repository import user_repository
 from services.auth.repository import refresh_token_repository
-from services.auth.schemas.auth import SignupRequest, LoginRequest, TokenResponse
-from services.auth.schemas.user import UserRead
+from services.auth.schemas.auth import SignupRequest, LoginRequest, TokenResponse, AuthMessage
+from services.auth.schemas.user import UserRead, UserUpdate, PasswordUpdate
 from services.auth.service import github_service
 
 # ---------- helpers ----------
@@ -293,5 +295,119 @@ async def logout(db: AsyncSession, refresh_token: str) -> None:
         )
 
 
+# ---------- PROFILE UPDATE ----------
 
 
+async def update_profile(db: AsyncSession, user: User, update_data: UserUpdate) -> UserRead:
+    """Update user's profile details (username, profile_picture_url)."""
+    if update_data.username is not None and update_data.username != user.username:
+        _validate_username(update_data.username)
+        existing = await user_repository.get_by_username(db, update_data.username)
+        if existing:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Username already taken.",
+            )
+        user.username = update_data.username
+    
+    if update_data.profile_picture_url is not None:
+        user.profile_picture_url = update_data.profile_picture_url
+        
+    updated_user = await user_repository.update_user(db, user)
+    await db.commit()
+    await db.refresh(updated_user)
+    return UserRead.model_validate(updated_user)
+
+
+async def upload_profile_picture(
+    db: AsyncSession,
+    user: User,
+    file: UploadFile,
+) -> UserRead:
+    """Save an uploaded image to disk and update the user's profile picture URL."""
+    if not file.filename:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="A file name is required for upload.",
+        )
+
+    # Basic content-type guard
+    if file.content_type is None or not file.content_type.startswith("image/"):
+        raise HTTPException(
+            status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
+            detail="Only image uploads are supported.",
+        )
+
+    allowed_ext = {".jpg", ".jpeg", ".png", ".gif", ".webp"}
+    suffix = Path(file.filename).suffix.lower() or ".bin"
+    if suffix not in allowed_ext:
+        suffix = ".png"
+
+    storage_dir = Path(settings.PROFILE_PICTURE_DIR)
+    storage_dir.mkdir(parents=True, exist_ok=True)
+
+    new_filename = f"{user.id}{suffix}"
+    destination = storage_dir / new_filename
+
+    # Remove previous file if it differs
+    if user.profile_picture_url:
+        old_path = storage_dir / Path(user.profile_picture_url).name
+        if old_path.is_file() and old_path != destination:
+            old_path.unlink(missing_ok=True)
+
+    content = await file.read()
+    destination.write_bytes(content)
+
+    # Persist relative path so API can serve via FileResponse
+    user.profile_picture_url = f"/profile_pictures/{new_filename}"
+    updated_user = await user_repository.update_user(db, user)
+    await db.commit()
+    await db.refresh(updated_user)
+    return UserRead.model_validate(updated_user)
+
+
+def resolve_profile_picture_path(user: User) -> tuple[Path, str | None]:
+    """Return (path, mimetype) for the stored profile picture or raise 404."""
+    if not user.profile_picture_url:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Profile picture not set.",
+        )
+
+    filename = Path(user.profile_picture_url).name
+    storage_dir = Path(settings.PROFILE_PICTURE_DIR)
+    path = storage_dir / filename
+    if not path.is_file():
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Profile picture file not found.",
+        )
+
+    mime, _ = mimetypes.guess_type(str(path))
+    return path, mime
+
+
+async def update_password(db: AsyncSession, user: User, passwords: PasswordUpdate) -> AuthMessage:
+    """Update user's password."""
+    if user.password_hash is None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="This account uses GitHub authentication implicitly. Please set a password first or continue using GitHub.",
+        )
+
+    if not verify_password(passwords.current_password, user.password_hash):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Incorrect current password.",
+        )
+
+    _validate_strong_password(passwords.new_password)
+    
+    user.password_hash = hash_password(passwords.new_password)
+    await user_repository.update_user(db, user)
+    
+    # Optionally revoke all existing sessions to force re-login on passing to new password
+    await refresh_token_repository.delete_all_for_user(db, user.id)
+    
+    await db.commit()
+    return AuthMessage(detail="Password successfully updated. All sessions have been revoked. Please log in again.")
