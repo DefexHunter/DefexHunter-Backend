@@ -72,7 +72,7 @@ services:
     ports:
       - "8003:8003"
     volumes:
-      - ./services/ml/model:/app/model
+      - ./services/ml/model:/app/model:ro
 
 volumes:
   postgres_data:
