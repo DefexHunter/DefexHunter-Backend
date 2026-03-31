@@ -105,10 +105,16 @@ def _build_feature_matrix(metrics_list: list[dict]) -> np.ndarray:
 
     Missing or None values default to 0.0.
     """
-    rows = [
-        [float(m.get(feat, 0.0)) for feat in JM1_FEATURES]
-        for m in metrics_list
-    ]
+    rows: list[list[float]] = []
+    for m in metrics_list:
+        row: list[float] = []
+        for feat in JM1_FEATURES:
+            value = m.get(feat)
+            if value is None:
+                row.append(0.0)
+            else:
+                row.append(float(value))
+        rows.append(row)
     return np.array(rows, dtype=np.float64)
 
 
@@ -171,6 +177,12 @@ def ensemble_predict(
     # Step 6 — weighted average
     w_rf, w_xgb, w_svm = weights
     total_weight = w_rf + w_xgb + w_svm
+    if total_weight == 0:
+        logger.error("Ensemble weights must not sum to zero; received weights: %s", weights)
+        raise ValueError("Ensemble weights must not all be zero or sum to zero.")
+    if total_weight == 0:
+        logger.error("Ensemble weights must not sum to zero; received weights: %s", weights)
+        raise ValueError("Ensemble weights must not all be zero or sum to zero.")
     final_prob = (w_rf * rf_prob + w_xgb * xgb_prob + w_svm * svm_prob) / total_weight
 
     # Step 7 — final class via argmax
