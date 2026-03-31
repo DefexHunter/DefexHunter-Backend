@@ -180,6 +180,9 @@ def ensemble_predict(
     if total_weight == 0:
         logger.error("Ensemble weights must not sum to zero; received weights: %s", weights)
         raise ValueError("Ensemble weights must not all be zero or sum to zero.")
+    if total_weight == 0:
+        logger.error("Ensemble weights must not sum to zero; received weights: %s", weights)
+        raise ValueError("Ensemble weights must not all be zero or sum to zero.")
     final_prob = (w_rf * rf_prob + w_xgb * xgb_prob + w_svm * svm_prob) / total_weight
 
     # Step 7 — final class via argmax
