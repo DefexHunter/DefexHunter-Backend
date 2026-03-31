@@ -105,10 +105,16 @@ def _build_feature_matrix(metrics_list: list[dict]) -> np.ndarray:
 
     Missing or None values default to 0.0.
     """
-    rows = [
-        [float(m.get(feat, 0.0)) for feat in JM1_FEATURES]
-        for m in metrics_list
-    ]
+    rows: list[list[float]] = []
+    for m in metrics_list:
+        row: list[float] = []
+        for feat in JM1_FEATURES:
+            value = m.get(feat)
+            if value is None:
+                row.append(0.0)
+            else:
+                row.append(float(value))
+        rows.append(row)
     return np.array(rows, dtype=np.float64)
 
 
