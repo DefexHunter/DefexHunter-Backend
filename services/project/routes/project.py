@@ -5,11 +5,14 @@ All endpoints require a valid Bearer access token.
 
 import uuid
 
-from fastapi import APIRouter, BackgroundTasks, Depends, status
+import httpx
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import settings
 from app.core.deps import get_db, get_current_user
 from services.auth.models.user import User
+from services.project.models.file_metrics import ExtractionStatus
 from services.project.schemas.project import (
     GitHubBranchRead,
     GitHubRepoRead,
@@ -17,8 +20,10 @@ from services.project.schemas.project import (
     ProjectRead,
 )
 from services.project.schemas.metrics import ExtractionStatusRead, FileMetricsRead
+from services.project.schemas.prediction import ProjectPredictionResponse
 from services.project.service import project_service
 from services.project.service import metrics_extractor
+from services.project.service import ml_client
 from services.project.repository import metrics_repository
 
 router = APIRouter()
@@ -197,3 +202,82 @@ async def trigger_extraction(
     )
 
     return {"message": "Metrics extraction started.", "project_id": str(project_id)}
+
+
+# ──────────────────── ML prediction endpoint ─────────────────────
+
+
+@router.post(
+    "/{project_id}/predict",
+    response_model=ProjectPredictionResponse,
+    summary="Run defect prediction for a project using the ML service",
+)
+async def predict_defects(
+    project_id: uuid.UUID,
+    request: Request,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Fetch this project's completed JM1 metrics from the DB and forward them
+    to the ML service to get per-file defect probabilities.
+
+    Returns 409 if metrics extraction is still in progress, or 404 if no
+    metrics have been stored yet (project may still be initialising).
+    """
+    await project_service.get_project(db, current_user, project_id)
+
+    counts = await metrics_repository.get_status_counts(db, project_id)
+
+    if counts["total"] == 0:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=(
+                "No metrics found for this project. "
+                "Metrics are extracted automatically when a project is created; "
+                "please wait a moment and try again."
+            ),
+        )
+
+    if counts["PENDING"] > 0:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=(
+                f"Metrics extraction is still in progress "
+                f"({counts['COMPLETED']}/{counts['total']} files completed). "
+                "Please try again shortly."
+            ),
+        )
+
+    all_rows = await metrics_repository.get_by_project(db, project_id)
+    completed_rows = [
+        r for r in all_rows if r.status == ExtractionStatus.COMPLETED and r.metrics_json
+    ]
+
+    if not completed_rows:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=(
+                "Metrics extraction finished but no completed metric rows are available "
+                "(all files may have failed). Cannot run prediction."
+            ),
+        )
+
+    files = [
+        {"file_path": row.file_path, "metrics": row.metrics_json}
+        for row in completed_rows
+    ]
+
+    http_client: httpx.AsyncClient | None = getattr(request.app.state, "http_client", None)
+    if http_client is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="HTTP client is not initialized; prediction service is temporarily unavailable.",
+        )
+
+    return await ml_client.predict(
+        client=http_client,
+        ml_base_url=settings.ML_SERVICE_URL,
+        api_prefix=settings.API_V1_STR,
+        project_id=project_id,
+        files=files,
+    )
