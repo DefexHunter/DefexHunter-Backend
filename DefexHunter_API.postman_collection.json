@@ -75,6 +75,11 @@
 			"type": "string"
 		},
 		{
+			"key": "scan_id",
+			"value": "",
+			"type": "string"
+		},
+		{
 			"key": "test_owner",
 			"value": "octocat",
 			"type": "string"
@@ -1671,7 +1676,315 @@
 		},
 		{
 			"name": "SCA",
-			"item": []
+			"item": [
+				{
+					"name": "Languages",
+					"item": [
+						{
+							"name": "List Supported Languages",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"exec": [
+											"pm.test('Status 200', () => pm.response.to.have.status(200));",
+											"const j = pm.response.json();",
+											"pm.test('Has languages array', () => pm.expect(j.languages).to.be.an('array').and.not.empty);",
+											"pm.test('Language item shape is valid', () => {",
+											"    const lang = j.languages[0];",
+											"    pm.expect(lang).to.have.property('key');",
+											"    pm.expect(lang).to.have.property('name');",
+											"    pm.expect(lang).to.have.property('extensions');",
+											"});"
+										],
+										"type": "text/javascript"
+									}
+								}
+							],
+							"request": {
+								"auth": {
+									"type": "noauth"
+								},
+								"method": "GET",
+								"header": [],
+								"url": {
+									"raw": "{{base_url}}/api/v1/sca/languages",
+									"host": [
+										"{{base_url}}"
+									],
+									"path": [
+										"api",
+										"v1",
+										"sca",
+										"languages"
+									]
+								}
+							}
+						}
+					]
+				},
+				{
+					"name": "Scan Lifecycle",
+					"item": [
+						{
+							"name": "Start Scan (GitHub repo)",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"exec": [
+											"pm.test('Status 202 Accepted', () => pm.response.to.have.status(202));",
+											"const j = pm.response.json();",
+											"pm.test('Has scan_id', () => pm.expect(j).to.have.property('scan_id'));",
+											"pm.test('Status is queued', () => pm.expect(j.status).to.equal('queued'));",
+											"pm.collectionVariables.set('scan_id', j.scan_id);",
+											"console.log('✓ SCA scan started:', j.scan_id);"
+										],
+										"type": "text/javascript"
+									}
+								}
+							],
+							"request": {
+								"auth": {
+									"type": "noauth"
+								},
+								"method": "POST",
+								"header": [
+									{
+										"key": "Content-Type",
+										"value": "application/json"
+									}
+								],
+								"body": {
+									"mode": "raw",
+									"raw": "{\n  \"source\": \"https://github.com/octocat/Hello-World\",\n  \"source_type\": \"github\",\n  \"language\": \"python\",\n  \"enable_llm\": false,\n  \"llm_workers\": 2\n}"
+								},
+								"url": {
+									"raw": "{{base_url}}/api/v1/sca/scan",
+									"host": [
+										"{{base_url}}"
+									],
+									"path": [
+										"api",
+										"v1",
+										"sca",
+										"scan"
+									]
+								},
+								"description": "Starts SCA analysis through the monolith proxy endpoint POST /api/v1/sca/scan."
+							}
+						},
+						{
+							"name": "Poll Scan Status",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"exec": [
+											"pm.test('Status 200', () => pm.response.to.have.status(200));",
+											"const j = pm.response.json();",
+											"pm.test('Returns same scan_id', () => pm.expect(j.scan_id).to.eql(pm.collectionVariables.get('scan_id')));",
+											"pm.test('Has status', () => pm.expect(j).to.have.property('status'));",
+											"console.log('SCA status:', j.status, '| progress:', j.progress || 'n/a');"
+										],
+										"type": "text/javascript"
+									}
+								}
+							],
+							"request": {
+								"auth": {
+									"type": "noauth"
+								},
+								"method": "GET",
+								"header": [],
+								"url": {
+									"raw": "{{base_url}}/api/v1/sca/scan/:scan_id",
+									"host": [
+										"{{base_url}}"
+									],
+									"path": [
+										"api",
+										"v1",
+										"sca",
+										"scan",
+										":scan_id"
+									],
+									"variable": [
+										{
+											"key": "scan_id",
+											"value": "{{scan_id}}",
+											"description": "UUID of the SCA scan"
+										}
+									]
+								},
+								"description": "Poll this endpoint until status becomes completed or failed."
+							}
+						},
+						{
+							"name": "Cancel Scan",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"exec": [
+											"pm.test('Status 204 No Content', () => pm.response.to.have.status(204));",
+											"console.log('✓ SCA scan cancelled:', pm.collectionVariables.get('scan_id'));"
+										],
+										"type": "text/javascript"
+									}
+								}
+							],
+							"request": {
+								"auth": {
+									"type": "noauth"
+								},
+								"method": "DELETE",
+								"header": [],
+								"url": {
+									"raw": "{{base_url}}/api/v1/sca/scan/:scan_id",
+									"host": [
+										"{{base_url}}"
+									],
+									"path": [
+										"api",
+										"v1",
+										"sca",
+										"scan",
+										":scan_id"
+									],
+									"variable": [
+										{
+											"key": "scan_id",
+											"value": "{{scan_id}}",
+											"description": "UUID of the SCA scan"
+										}
+									]
+								}
+							}
+						}
+					]
+				},
+				{
+					"name": "Error Cases",
+					"item": [
+						{
+							"name": "❌ Start Scan - Unsupported Language (400)",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"exec": [
+											"pm.test('Status 400', () => pm.response.to.have.status(400));",
+											"pm.test('Error mentions unsupported language', () => {",
+											"    pm.expect(pm.response.json().detail).to.include('Unsupported language');",
+											"});"
+										],
+										"type": "text/javascript"
+									}
+								}
+							],
+							"request": {
+								"auth": {
+									"type": "noauth"
+								},
+								"method": "POST",
+								"header": [
+									{
+										"key": "Content-Type",
+										"value": "application/json"
+									}
+								],
+								"body": {
+									"mode": "raw",
+									"raw": "{\n  \"source\": \"https://github.com/octocat/Hello-World\",\n  \"source_type\": \"github\",\n  \"language\": \"brainfuck\",\n  \"enable_llm\": false\n}"
+								},
+								"url": {
+									"raw": "{{base_url}}/api/v1/sca/scan",
+									"host": [
+										"{{base_url}}"
+									],
+									"path": [
+										"api",
+										"v1",
+										"sca",
+										"scan"
+									]
+								}
+							}
+						},
+						{
+							"name": "❌ Get Scan - Not Found (404)",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"exec": [
+											"pm.test('Status 404', () => pm.response.to.have.status(404));",
+											"pm.test('Error is scan not found', () => pm.expect(pm.response.json().detail).to.eql('Scan not found'));"
+										],
+										"type": "text/javascript"
+									}
+								}
+							],
+							"request": {
+								"auth": {
+									"type": "noauth"
+								},
+								"method": "GET",
+								"header": [],
+								"url": {
+									"raw": "{{base_url}}/api/v1/sca/scan/00000000-0000-0000-0000-000000000000",
+									"host": [
+										"{{base_url}}"
+									],
+									"path": [
+										"api",
+										"v1",
+										"sca",
+										"scan",
+										"00000000-0000-0000-0000-000000000000"
+									]
+								}
+							}
+						},
+						{
+							"name": "❌ Delete Scan - Not Found (404)",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"exec": [
+											"pm.test('Status 404', () => pm.response.to.have.status(404));",
+											"pm.test('Error is scan not found', () => pm.expect(pm.response.json().detail).to.eql('Scan not found'));"
+										],
+										"type": "text/javascript"
+									}
+								}
+							],
+							"request": {
+								"auth": {
+									"type": "noauth"
+								},
+								"method": "DELETE",
+								"header": [],
+								"url": {
+									"raw": "{{base_url}}/api/v1/sca/scan/00000000-0000-0000-0000-000000000000",
+									"host": [
+										"{{base_url}}"
+									],
+									"path": [
+										"api",
+										"v1",
+										"sca",
+										"scan",
+										"00000000-0000-0000-0000-000000000000"
+									]
+								}
+							}
+						}
+					]
+				}
+			]
 		},
 		{
 			"name": "ML",
