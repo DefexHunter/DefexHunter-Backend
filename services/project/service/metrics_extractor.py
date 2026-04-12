@@ -59,7 +59,8 @@ def _build_rows(
             project_id=project_id,
             file_path=rel_path,
             commit_sha=commit_sha,
-            metrics_json=metrics,
+            # Keep canonical file path in the dedicated DB column only.
+            metrics_json={k: v for k, v in metrics.items() if k != "file_path"},
             function_metrics=func_metrics,
             status=ExtractionStatus.COMPLETED,
             created_at=datetime.now(timezone.utc),
@@ -86,9 +87,9 @@ async def run_extraction(
         commit_sha: The commit SHA stored on the project.
         github_token_encrypted: Encrypted GitHub token from User.github_token_encrypted.
     """
-    logger.info(
-        "Starting metrics extraction for project=%s repo=%s@%s",
-        project_id, repo_full_name, branch,
+    logger.warning(
+        "Starting metrics extraction for project=%s repo=%s@%s token_encrypted_present=%s",
+        project_id, repo_full_name, branch, bool(github_token_encrypted),
     )
 
     # Decrypt token (or empty string for public repos)
@@ -102,6 +103,11 @@ async def run_extraction(
                 project_id,
                 exc_info=True,
             )
+
+    logger.warning(
+        "Token after decryption for project=%s: present=%s length=%d",
+        project_id, bool(github_token), len(github_token),
+    )
 
     try:
         # ── Step 1: Ensure repo is cloned / up-to-date ──────────────────────

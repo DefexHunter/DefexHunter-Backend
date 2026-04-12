@@ -30,14 +30,12 @@ def _b64(data: bytes) -> str:
 
 
 def generate_state(extra: str = "") -> str:
-    """Generate a signed state string.
 
-    ``extra`` can carry arbitrary data (e.g. ``"connect"`` to mark the
-    connect flow vs the login/signup flow) that is verified on the callback.
-    """
     nonce = os.urandom(16).hex()
     timestamp = str(int(time.time()))
-    payload = f"{nonce}.{timestamp}.{extra}"
+    # base64-encode extra so any dots inside it (e.g. JWT) don't break the split
+    extra_b64 = _b64(extra.encode()) if extra else ""
+    payload = f"{nonce}.{timestamp}.{extra_b64}"
     sig = hmac.new(
         settings.SECRET_KEY.encode(),
         payload.encode(),
@@ -47,14 +45,7 @@ def generate_state(extra: str = "") -> str:
     return _b64(raw.encode())
 
 
-def validate_state(state: str, expected_extra: str = "") -> None:
-    """Validate a state string received from GitHub callback.
-
-    Raises HTTP 400 if:
-    - The state is missing, malformed, or the HMAC signature is wrong.
-    - The state has expired (> STATE_TTL_SECONDS old).
-    - The ``extra`` field does not match ``expected_extra``.
-    """
+def validate_state(state: str, expected_extra_prefix: str = "") -> str:
     if not state:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -65,18 +56,18 @@ def validate_state(state: str, expected_extra: str = "") -> None:
         padding = "=" * (-len(state) % 4)
         raw = base64.urlsafe_b64decode(state + padding).decode()
         parts = raw.split(".")
-        # parts: [nonce, timestamp, extra, signature]
+        # parts: [nonce, timestamp, extra_b64, signature]
         if len(parts) != 4:
             raise ValueError("wrong part count")
-        nonce, timestamp, extra, received_sig = parts
+        nonce, timestamp, extra_b64, received_sig = parts
     except Exception:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Malformed OAuth state.",
         )
 
-    # Re-compute HMAC
-    payload = f"{nonce}.{timestamp}.{extra}"
+    # Re-compute HMAC over the original payload (with encoded extra)
+    payload = f"{nonce}.{timestamp}.{extra_b64}"
     expected_sig = hmac.new(
         settings.SECRET_KEY.encode(),
         payload.encode(),
@@ -104,10 +95,18 @@ def validate_state(state: str, expected_extra: str = "") -> None:
             detail="OAuth state has expired. Please restart the login flow.",
         )
 
-    # Check extra field (distinguishes login vs connect flows)
-    if extra != expected_extra:
+    try:
+        extra_padding = "=" * (-len(extra_b64) % 4)
+        extra = base64.urlsafe_b64decode(extra_b64 + extra_padding).decode()
+    except Exception:
+        extra = ""
+
+    # Check extra field prefix (distinguishes login vs connect flows)
+    if not extra.startswith(expected_extra_prefix):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="OAuth state flow mismatch.",
         )
+
+    return extra
 

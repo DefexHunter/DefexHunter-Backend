@@ -29,5 +29,21 @@ services:
       sca-db:
         condition: service_healthy
 
+  ml-app:
+    build: ./ml
+    container_name: defexhunter-ml-app
+    ports:
+      - "8003:8003"
+    env_file: ./ml/.env
+    volumes:
+      # Bind-mount the model directory so model.pkl can be swapped without
+      # rebuilding the image. Place your trained model.pkl inside services/ml/model/.
+      - ./ml/model:/app/model:ro
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:8003/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
 volumes:
   sca_pg_data:
