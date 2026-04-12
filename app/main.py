@@ -1,11 +1,20 @@
 from contextlib import asynccontextmanager
+import logging
+from pathlib import Path
 
 import httpx
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
 
 from app.core.config import settings
 from app.api.routes.api_router import api_router
+
+# Configure root logger so that all INFO+ messages are visible in container logs.
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(levelname)s  [%(name)s] %(message)s",
+)
 
 
 @asynccontextmanager
@@ -32,8 +41,18 @@ def create_application() -> FastAPI:
         CORSMiddleware,
         allow_origins=cors_origins,
         allow_credentials=True,
-        allow_methods=["*"],
-        allow_headers=["*"],
+        allow_methods=["GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"],
+        allow_headers=["Content-Type", "Authorization"],
+        max_age=600,
+    )
+
+    # Serve stored profile pictures as static files so relative URLs work in browsers.
+    profile_dir = Path(settings.PROFILE_PICTURE_DIR)
+    profile_dir.mkdir(parents=True, exist_ok=True)
+    application.mount(
+        "/profile_pictures",
+        StaticFiles(directory=profile_dir, html=False),
+        name="profile_pictures",
     )
 
     application.include_router(api_router, prefix=settings.API_V1_STR)

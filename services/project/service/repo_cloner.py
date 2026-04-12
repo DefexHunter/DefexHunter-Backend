@@ -80,15 +80,37 @@ def _write_last_sha(clone_dir: Path, sha: str) -> None:
     (clone_dir / ".last_sha").write_text(sha)
 
 
-def _try_update(clone_dir: Path, branch: str) -> bool:
+def _clone_url(repo_full_name: str, github_token: str = "") -> str:
+    """Build the HTTPS clone URL, embedding the token when present."""
+    if github_token:
+        return f"https://x-access-token:{github_token}@github.com/{repo_full_name}.git"
+    return f"https://github.com/{repo_full_name}.git"
+
+
+def _no_prompt_env() -> dict:
+    """Env dict that disables git interactive prompts."""
+    env = os.environ.copy()
+    env["GIT_TERMINAL_PROMPT"] = "0"
+    return env
+
+
+def _try_update(clone_dir: Path, branch: str, github_token: str = "") -> bool:
     """Try to update an existing shallow clone in-place via fetch/checkout.
 
     Fetches the latest commit on *branch* and resets the working tree to it.
     Returns True on success, False if the caller must fall back to a full clone.
     """
+    # Refresh the remote URL with the current token before fetching.
+    subprocess.run(
+        ["git", "-C", str(clone_dir), "remote", "set-url", "origin",
+         _clone_url("/".join(clone_dir.parts[-3:-1]), github_token)],
+        capture_output=True, text=True, timeout=30,
+        env=_no_prompt_env(),
+    )
     fetch = subprocess.run(
         ["git", "-C", str(clone_dir), "fetch", "--depth", "1", "origin", branch],
         capture_output=True, text=True, timeout=300,
+        env=_no_prompt_env(),
     )
     if fetch.returncode != 0:
         logger.debug(
@@ -116,19 +138,14 @@ def _do_clone(repo_full_name: str, branch: str, commit_sha: str,
               github_token: str, clone_dir: Path) -> None:
     """Perform the clone or in-place update (blocking — run inside asyncio.to_thread)."""
 
-    clone_url = f"https://github.com/{repo_full_name}.git"
+    clone_url = _clone_url(repo_full_name, github_token)
 
     if clone_dir.exists():
-        if _try_update(clone_dir, branch):
+        if _try_update(clone_dir, branch, github_token):
             _write_last_sha(clone_dir, commit_sha)
-            logger.info(
-                "Updated existing clone: %s (sha=%s)", clone_dir, commit_sha[:8]
-            )
+            logger.info("Updated existing clone: %s (sha=%s)", clone_dir, commit_sha[:8])
             return
 
-        # In-place update failed — remove the stale clone and fall through to a
-        # fresh clone.  We hold the per-(repo, branch) lock at this point, so no
-        # concurrent task for the same directory can be affected.
         logger.info(
             "In-place update failed for %s; removing stale clone at %s",
             repo_full_name, clone_dir,
@@ -146,17 +163,14 @@ def _do_clone(repo_full_name: str, branch: str, commit_sha: str,
         str(clone_dir),
     ]
 
-    env = None
-    if github_token:
-        # Pass the token via git's env-var config mechanism so it is never
-        # embedded in the URL or visible in process listings (ps aux).
-        env = os.environ.copy()
-        env["GIT_CONFIG_COUNT"] = "1"
-        env["GIT_CONFIG_KEY_0"] = "http.extraHeader"
-        env["GIT_CONFIG_VALUE_0"] = f"Authorization: Bearer {github_token}"
-
-    logger.info("Cloning %s@%s into %s", repo_full_name, branch, clone_dir)
-    result = subprocess.run(cmd, capture_output=True, text=True, timeout=300, env=env)
+    logger.warning(
+        "Cloning %s@%s into %s (token_present=%s)",
+        repo_full_name, branch, clone_dir, bool(github_token),
+    )
+    result = subprocess.run(
+        cmd, capture_output=True, text=True, timeout=300,
+        env=_no_prompt_env(),
+    )
 
     if result.returncode != 0:
         raise RuntimeError(
