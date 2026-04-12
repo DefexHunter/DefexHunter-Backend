@@ -93,6 +93,21 @@
 			"key": "test_branch",
 			"value": "main",
 			"type": "string"
+		},
+		{
+			"key": "api_base_url",
+			"value": "http://localhost:8000",
+			"type": "string"
+		},
+		{
+			"key": "api_prefix",
+			"value": "/api/v1",
+			"type": "string"
+		},
+		{
+			"key": "bearer_token",
+			"value": "",
+			"type": "string"
 		}
 	],
 	"item": [
@@ -1651,6 +1666,177 @@
 							]
 						}
 					}
+				}
+			]
+		},
+		{
+			"name": "SCA",
+			"item": []
+		},
+		{
+			"name": "ML",
+			"item": [
+				{
+					"name": "Predict Project Defects",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"pm.test('Status is one of 200/404/409/422', () => {",
+									"    pm.expect([200, 404, 409, 422]).to.include(pm.response.code);",
+									"});",
+									"if (pm.response.code === 200) {",
+									"    const j = pm.response.json();",
+									"    pm.test('Has predictions payload', () => {",
+									"        pm.expect(j).to.have.property('project_id');",
+									"        pm.expect(j).to.have.property('predictions');",
+									"        pm.expect(j.predictions).to.be.an('array');",
+									"    });",
+									"} else {",
+									"    console.log('Prediction not ready yet:', pm.response.json().detail);",
+									"}"
+								],
+								"type": "text/javascript"
+							}
+						}
+					],
+					"request": {
+						"auth": {
+							"type": "bearer",
+							"bearer": [
+								{
+									"key": "token",
+									"value": "{{access_token}}",
+									"type": "string"
+								}
+							]
+						},
+						"method": "POST",
+						"header": [],
+						"url": {
+							"raw": "{{base_url}}/api/v1/projects/:project_id/predict",
+							"host": [
+								"{{base_url}}"
+							],
+							"path": [
+								"api",
+								"v1",
+								"projects",
+								":project_id",
+								"predict"
+							],
+							"variable": [
+								{
+									"key": "project_id",
+									"value": "{{project_id}}",
+									"description": "UUID of the project"
+								}
+							]
+						},
+						"description": "Runs project-level defect prediction using stored COMPLETED metrics. Endpoint: POST /api/v1/projects/{project_id}/predict."
+					},
+					"response": []
+				},
+				{
+					"name": "ML Model Info (via API proxy)",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"pm.test('Status 200', () => pm.response.to.have.status(200));",
+									"const j = pm.response.json();",
+									"pm.test('Contains model metadata', () => {",
+									"    pm.expect(j).to.have.property('feature_names');",
+									"    pm.expect(j).to.have.property('ensemble_weights');",
+									"    pm.expect(j).to.have.property('status');",
+									"});"
+								],
+								"type": "text/javascript"
+							}
+						}
+					],
+					"request": {
+						"auth": {
+							"type": "noauth"
+						},
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{base_url}}/api/v1/ml/model/info",
+							"host": [
+								"{{base_url}}"
+							],
+							"path": [
+								"api",
+								"v1",
+								"ml",
+								"model",
+								"info"
+							]
+						},
+						"description": "Gets ensemble metadata through the monolith proxy endpoint GET /api/v1/ml/model/info."
+					},
+					"response": []
+				},
+				{
+					"name": "ML Predict (via API proxy)",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"pm.test('Status is 200 or 503', () => {",
+									"    pm.expect([200, 503]).to.include(pm.response.code);",
+									"});",
+									"if (pm.response.code === 200) {",
+									"    const j = pm.response.json();",
+									"    pm.test('Has prediction response', () => {",
+									"        pm.expect(j).to.have.property('predictions');",
+									"        pm.expect(j).to.have.property('total_files');",
+									"    });",
+									"}"
+								],
+								"type": "text/javascript"
+							}
+						}
+					],
+					"request": {
+						"auth": {
+							"type": "noauth"
+						},
+						"method": "POST",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"project_id\": \"manual-test-project\",\n  \"files\": [\n    {\n      \"file_path\": \"src/Foo.java\",\n      \"metrics\": {\n        \"LOC_BLANK\": 10,\n        \"BRANCH_COUNT\": 5,\n        \"LOC_CODE_AND_COMMENT\": 2,\n        \"LOC_COMMENTS\": 8,\n        \"CYCLOMATIC_COMPLEXITY\": 12,\n        \"DESIGN_COMPLEXITY\": 6,\n        \"ESSENTIAL_COMPLEXITY\": 4,\n        \"LOC_EXECUTABLE\": 80,\n        \"HALSTEAD_CONTENT\": 150,\n        \"HALSTEAD_DIFFICULTY\": 20,\n        \"HALSTEAD_EFFORT\": 3000,\n        \"HALSTEAD_ERROR_EST\": 1.5,\n        \"HALSTEAD_LENGTH\": 200,\n        \"HALSTEAD_LEVEL\": 0.05,\n        \"HALSTEAD_PROG_TIME\": 166,\n        \"HALSTEAD_VOLUME\": 900,\n        \"NUM_OPERANDS\": 60,\n        \"NUM_OPERATORS\": 40,\n        \"NUM_UNIQUE_OPERANDS\": 25,\n        \"NUM_UNIQUE_OPERATORS\": 15,\n        \"LOC_TOTAL\": 100\n      }\n    }\n  ]\n}",
+							"options": {
+								"raw": {
+									"language": "json"
+								}
+							}
+						},
+						"url": {
+							"raw": "{{base_url}}/api/v1/ml/predict",
+							"host": [
+								"{{base_url}}"
+							],
+							"path": [
+								"api",
+								"v1",
+								"ml",
+								"predict"
+							]
+						},
+						"description": "Calls proxied ML prediction endpoint POST /api/v1/ml/predict with a direct test payload."
+					},
+					"response": []
 				}
 			]
 		}
