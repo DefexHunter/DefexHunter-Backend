@@ -45,5 +45,17 @@ services:
       timeout: 5s
       retries: 5
 
+  fl-app:
+    build: ./fl
+    container_name: defexhunter-fl-app
+    ports:
+      - "8004:8004"
+    env_file: ./fl/.env
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:8004/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
 volumes:
   sca_pg_data:
