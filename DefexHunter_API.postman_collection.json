@@ -1,7 +1,7 @@
 {
 	"info": {
 		"name": "DefexHunter API - Complete",
-		"description": "Complete API test suite for DefexHunter Backend - Authentication & Project Management\n\n**Base URL:** http://localhost:8000\n\n**Auth model:** Bearer token in Authorization header.\n\n## Authentication Flow\n\n**Signup:** POST /api/v1/auth/signup  → {username, password} → tokens immediately (201)\n\n**Login:** POST /api/v1/auth/login  → {username, password} → `access_token` + `refresh_token` in JSON body.\n\n**GitHub OAuth:** GET /api/v1/auth/github → redirect → callback → tokens. New users get their GitHub login as username.\n\n**Connect GitHub:** GET /api/v1/auth/github/connect (logged-in user) → links GitHub to existing account.\n\n**Protected endpoints:** `Authorization: Bearer <access_token>` header.\n\n**Refresh:** POST /api/v1/auth/refresh  body `{\"refresh_token\": \"...\"}` → new `access_token`.\n\n**Logout:** POST /api/v1/auth/logout  body `{\"refresh_token\": \"...\"}` → token revoked in DB.\n\n## Project Management\n\nAfter authenticating and connecting GitHub, you can:\n- List accessible GitHub repositories\n- List branches for a specific repository\n- Create projects linked to a repo/branch\n- Manage your projects (list, get, delete)\n\n**Before running:**\n1. Start server: `uvicorn app.main:app --reload`\n2. PostgreSQL running with migrations applied: `alembic upgrade head`\n3. Set GITHUB_* env vars\n4. Tokens are auto-saved by test scripts.",
+		"description": "Complete API test suite for the DefexHunter Backend — Authentication, Project Management, SCA, ML, Fuzzy Logic Risk Assessment.\n\n## Services\n\n- **Main API:** `http://localhost:8000` — orchestration, auth, projects, proxy to sub-services\n- **SCA Service:** `http://localhost:8001` — static code analysis\n- **ML Service:** `http://localhost:8003` — defect probability prediction\n- **FL Service:** `http://localhost:8004` — fuzzy logic risk assessment\n\n## Authentication Flow\n\n**Signup:** POST /api/v1/auth/signup → {username, password} → tokens immediately (201)\n\n**Login:** POST /api/v1/auth/login → {username, password} → `access_token` + `refresh_token`\n\n**GitHub OAuth:** GET /api/v1/auth/github → redirect → callback → tokens\n\n**Connect GitHub:** GET /api/v1/auth/github/connect (logged-in user) → links GitHub to existing account\n\n**Protected endpoints:** `Authorization: Bearer <access_token>` header\n\n## Full Analysis Pipeline\n\n1. Create a project (POST /projects)\n2. Run analysis (POST /projects/{id}/analyze) — triggers metrics extraction + SCA scan\n3. Wait for metrics extraction + SCA to complete (poll status endpoints)\n4. Run risk assessment (POST /projects/{id}/risk-assess?scan_id=...) — calls ML + FL\n\n**Before running:**\n1. Start all services: `docker compose up`\n2. PostgreSQL running with migrations applied: `alembic upgrade head`\n3. Set GITHUB_* env vars\n4. Tokens are auto-saved by test scripts.",
 		"schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
 	},
 	"auth": {
@@ -20,17 +20,14 @@
 			"script": {
 				"type": "text/javascript",
 				"exec": [
-					"// Ensure base_url is set",
 					"if (!pm.collectionVariables.get('base_url')) {",
 					"    pm.collectionVariables.set('base_url', 'http://localhost:8000');",
 					"}",
-					"",
-					"// Log current auth status",
 					"const token = pm.collectionVariables.get('access_token');",
 					"if (token) {",
-					"    console.log('✓ Using access_token');",
+					"    console.log('Using access_token');",
 					"} else {",
-					"    console.log('⚠ No access_token set - authenticate first');",
+					"    console.log('No access_token set - authenticate first');",
 					"}"
 				]
 			}
@@ -40,7 +37,6 @@
 			"script": {
 				"type": "text/javascript",
 				"exec": [
-					"// Global test to check response time",
 					"pm.test('Response time < 5000ms', function () {",
 					"    pm.expect(pm.response.responseTime).to.be.below(5000);",
 					"});"
@@ -52,6 +48,11 @@
 		{
 			"key": "base_url",
 			"value": "http://localhost:8000",
+			"type": "string"
+		},
+		{
+			"key": "fl_base_url",
+			"value": "http://localhost:8004",
 			"type": "string"
 		},
 		{
@@ -100,24 +101,14 @@
 			"type": "string"
 		},
 		{
-			"key": "api_base_url",
-			"value": "http://localhost:8000",
-			"type": "string"
-		},
-		{
 			"key": "api_prefix",
 			"value": "/api/v1",
-			"type": "string"
-		},
-		{
-			"key": "bearer_token",
-			"value": "",
 			"type": "string"
 		}
 	],
 	"item": [
 		{
-			"name": "🔐 Authentication",
+			"name": "Authentication",
 			"item": [
 				{
 					"name": "Signup",
@@ -136,7 +127,7 @@
 											"pm.test('token_type is bearer', () => pm.expect(j.token_type).to.eql('bearer'));",
 											"pm.collectionVariables.set('access_token', j.access_token);",
 											"pm.collectionVariables.set('refresh_token', j.refresh_token);",
-											"console.log('✓ Signup complete - tokens saved');"
+											"console.log('Signup complete - tokens saved');"
 										],
 										"type": "text/javascript"
 									}
@@ -159,7 +150,7 @@
 							}
 						},
 						{
-							"name": "❌ Duplicate Username (409)",
+							"name": "Duplicate Username (409)",
 							"event": [
 								{
 									"listen": "test",
@@ -190,7 +181,7 @@
 							}
 						},
 						{
-							"name": "❌ Weak Password (422)",
+							"name": "Weak Password (422)",
 							"event": [
 								{
 									"listen": "test",
@@ -218,7 +209,7 @@
 							}
 						},
 						{
-							"name": "❌ Invalid Username Format (422)",
+							"name": "Invalid Username Format (422)",
 							"event": [
 								{
 									"listen": "test",
@@ -243,7 +234,7 @@
 									"host": ["{{base_url}}"],
 									"path": ["api", "v1", "auth", "signup"]
 								},
-								"description": "Username must be 3–64 chars, letters/digits/underscores/hyphens only."
+								"description": "Username must be 3-64 chars, letters/digits/underscores/hyphens only."
 							}
 						}
 					]
@@ -264,7 +255,7 @@
 											"pm.test('Has refresh_token', () => pm.expect(j).to.have.property('refresh_token'));",
 											"pm.collectionVariables.set('access_token', j.access_token);",
 											"pm.collectionVariables.set('refresh_token', j.refresh_token);",
-											"console.log('✓ Login successful - tokens saved');"
+											"console.log('Login successful - tokens saved');"
 										],
 										"type": "text/javascript"
 									}
@@ -286,7 +277,7 @@
 							}
 						},
 						{
-							"name": "❌ Wrong Password (401)",
+							"name": "Wrong Password (401)",
 							"event": [
 								{
 									"listen": "test",
@@ -317,7 +308,7 @@
 							}
 						},
 						{
-							"name": "❌ Unknown Username (401)",
+							"name": "Unknown Username (401)",
 							"event": [
 								{
 									"listen": "test",
@@ -348,7 +339,7 @@
 							}
 						},
 						{
-							"name": "❌ GitHub-Only Account (400)",
+							"name": "GitHub-Only Account (400)",
 							"event": [
 								{
 									"listen": "test",
@@ -424,7 +415,7 @@
 											"const j = pm.response.json();",
 											"pm.test('Has new access_token', () => pm.expect(j).to.have.property('access_token'));",
 											"pm.collectionVariables.set('access_token', j.access_token);",
-											"console.log('✓ Access token refreshed');"
+											"console.log('Access token refreshed');"
 										],
 										"type": "text/javascript"
 									}
@@ -453,7 +444,7 @@
 									"script": {
 										"exec": [
 											"pm.test('Status 200', () => pm.response.to.have.status(200));",
-											"console.log('✓ Logged out - refresh_token revoked');"
+											"console.log('Logged out - refresh_token revoked');"
 										],
 										"type": "text/javascript"
 									}
@@ -543,44 +534,42 @@
 								"description": "Requires Bearer token (set access_token variable first). Open in browser. Links GitHub to the current username/password account."
 							}
 						},
-					{
-						"name": "GitHub Connect Callback (Manual)",
-						"event": [
-							{
-								"listen": "test",
-								"script": {
-									"exec": [
-										"// On success redirects to: {FRONTEND_URL}/settings/github?connected=true",
-										"// On error redirects to:   {FRONTEND_URL}/settings/github?error=<message>",
-										"pm.test('Redirect issued (302) or followed', () => {",
-										"    pm.expect([200, 302]).to.include(pm.response.code);",
-										"});"
-									],
-									"type": "text/javascript"
+						{
+							"name": "GitHub Connect Callback (Manual)",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"exec": [
+											"pm.test('Redirect issued (302) or followed', () => {",
+											"    pm.expect([200, 302]).to.include(pm.response.code);",
+											"});"
+										],
+										"type": "text/javascript"
+									}
 								}
+							],
+							"request": {
+								"method": "GET",
+								"header": [],
+								"url": {
+									"raw": "{{base_url}}/api/v1/auth/github/connect/callback?code=PASTE_CODE_HERE&state=PASTE_STATE_HERE",
+									"host": ["{{base_url}}"],
+									"path": ["api", "v1", "auth", "github", "connect", "callback"],
+									"query": [
+										{ "key": "code", "value": "PASTE_CODE_HERE" },
+										{ "key": "state", "value": "PASTE_STATE_HERE" }
+									]
+								},
+								"description": "GitHub redirects here after the user authorises the connect flow.\n\nOn success -> 302 to {FRONTEND_URL}/settings/github?connected=true\nOn error   -> 302 to {FRONTEND_URL}/settings/github?error=<message>"
 							}
-						],
-						"request": {
-							"method": "GET",
-							"header": [],
-							"url": {
-								"raw": "{{base_url}}/api/v1/auth/github/connect/callback?code=PASTE_CODE_HERE&state=PASTE_STATE_HERE",
-								"host": ["{{base_url}}"],
-								"path": ["api", "v1", "auth", "github", "connect", "callback"],
-								"query": [
-									{ "key": "code", "value": "PASTE_CODE_HERE" },
-									{ "key": "state", "value": "PASTE_STATE_HERE" }
-								]
-							},
-							"description": "GitHub redirects here after the user authorises the connect flow.\n\nOn success → 302 to {FRONTEND_URL}/settings/github?connected=true\nOn error   → 302 to {FRONTEND_URL}/settings/github?error=<message>\n\nRequires a valid Bearer access_token (the user must already be logged in)."
 						}
-					}
 					]
 				}
 			]
 		},
 		{
-			"name": "📁 Projects",
+			"name": "Projects",
 			"item": [
 				{
 					"name": "GitHub Integration",
@@ -605,7 +594,7 @@
 											"    pm.collectionVariables.set('test_owner', parts[0]);",
 											"    pm.collectionVariables.set('test_repo', parts[1]);",
 											"    pm.collectionVariables.set('test_repo_full', repo.full_name);",
-											"    console.log('✓ Found repo:', repo.full_name);",
+											"    console.log('Found repo:', repo.full_name);",
 											"}"
 										],
 										"type": "text/javascript"
@@ -617,16 +606,8 @@
 								"header": [],
 								"url": {
 									"raw": "{{base_url}}/api/v1/projects/github/repos",
-									"host": [
-										"{{base_url}}"
-									],
-									"path": [
-										"api",
-										"v1",
-										"projects",
-										"github",
-										"repos"
-									]
+									"host": ["{{base_url}}"],
+									"path": ["api", "v1", "projects", "github", "repos"]
 								},
 								"description": "List all GitHub repositories accessible to authenticated user. Requires GitHub connected."
 							}
@@ -649,7 +630,7 @@
 											"    pm.test('Has name', () => pm.expect(branch).to.have.property('name'));",
 											"    pm.test('Has commit_sha', () => pm.expect(branch).to.have.property('commit_sha'));",
 											"    pm.collectionVariables.set('test_branch', branch.name);",
-											"    console.log('✓ Found branch:', branch.name);",
+											"    console.log('Found branch:', branch.name);",
 											"}"
 										],
 										"type": "text/javascript"
@@ -661,19 +642,8 @@
 								"header": [],
 								"url": {
 									"raw": "{{base_url}}/api/v1/projects/github/repos/:owner/:repo/branches",
-									"host": [
-										"{{base_url}}"
-									],
-									"path": [
-										"api",
-										"v1",
-										"projects",
-										"github",
-										"repos",
-										":owner",
-										":repo",
-										"branches"
-									],
+									"host": ["{{base_url}}"],
+									"path": ["api", "v1", "projects", "github", "repos", ":owner", ":repo", "branches"],
 									"variable": [
 										{
 											"key": "owner",
@@ -708,7 +678,7 @@
 											"pm.test('Has last_commit_sha', () => pm.expect(j).to.have.property('last_commit_sha'));",
 											"pm.test('Status is ACTIVE', () => pm.expect(j.status).to.equal('ACTIVE'));",
 											"pm.collectionVariables.set('project_id', j.id);",
-											"console.log('✓ Project created:', j.id);"
+											"console.log('Project created:', j.id);"
 										],
 										"type": "text/javascript"
 									}
@@ -716,26 +686,15 @@
 							],
 							"request": {
 								"method": "POST",
-								"header": [
-									{
-										"key": "Content-Type",
-										"value": "application/json"
-									}
-								],
+								"header": [{ "key": "Content-Type", "value": "application/json" }],
 								"body": {
 									"mode": "raw",
 									"raw": "{\n  \"name\": \"My Test Project\",\n  \"repo_full_name\": \"{{test_repo_full}}\",\n  \"branch\": \"{{test_branch}}\"\n}"
 								},
 								"url": {
 									"raw": "{{base_url}}/api/v1/projects",
-									"host": [
-										"{{base_url}}"
-									],
-									"path": [
-										"api",
-										"v1",
-										"projects"
-									]
+									"host": ["{{base_url}}"],
+									"path": ["api", "v1", "projects"]
 								},
 								"description": "Create a new project linked to a GitHub repo/branch. Validates repo exists and fetches latest commit SHA."
 							}
@@ -775,14 +734,8 @@
 								"header": [],
 								"url": {
 									"raw": "{{base_url}}/api/v1/projects",
-									"host": [
-										"{{base_url}}"
-									],
-									"path": [
-										"api",
-										"v1",
-										"projects"
-									]
+									"host": ["{{base_url}}"],
+									"path": ["api", "v1", "projects"]
 								},
 								"description": "Get all projects belonging to the authenticated user."
 							}
@@ -814,15 +767,8 @@
 								"header": [],
 								"url": {
 									"raw": "{{base_url}}/api/v1/projects/:project_id",
-									"host": [
-										"{{base_url}}"
-									],
-									"path": [
-										"api",
-										"v1",
-										"projects",
-										":project_id"
-									],
+									"host": ["{{base_url}}"],
+									"path": ["api", "v1", "projects", ":project_id"],
 									"variable": [
 										{
 											"key": "project_id",
@@ -843,7 +789,7 @@
 										"exec": [
 											"pm.test('Status 204 No Content', () => pm.response.to.have.status(204));",
 											"pm.test('Response body is empty', () => pm.expect(pm.response.text()).to.equal(''));",
-											"console.log('✓ Project deleted');"
+											"console.log('Project deleted');"
 										],
 										"type": "text/javascript"
 									}
@@ -854,15 +800,8 @@
 								"header": [],
 								"url": {
 									"raw": "{{base_url}}/api/v1/projects/:project_id",
-									"host": [
-										"{{base_url}}"
-									],
-									"path": [
-										"api",
-										"v1",
-										"projects",
-										":project_id"
-									],
+									"host": ["{{base_url}}"],
+									"path": ["api", "v1", "projects", ":project_id"],
 									"variable": [
 										{
 											"key": "project_id",
@@ -895,11 +834,11 @@
 											"pm.test('Has pending',   () => pm.expect(j).to.have.property('pending'));",
 											"console.log('Extraction — total:', j.total, '| completed:', j.completed, '| pending:', j.pending, '| failed:', j.failed);",
 											"if (j.pending > 0) {",
-											"    console.log('⏳ Still processing. Re-run in a few seconds.');",
+											"    console.log('Still processing. Re-run in a few seconds.');",
 											"} else if (j.total > 0 && j.pending === 0 && j.failed === 0) {",
-											"    console.log('✓ Extraction complete! Run Get Project Metrics to see results.');",
+											"    console.log('Extraction complete! Run Get Project Metrics to see results.');",
 											"} else if (j.failed > 0 && j.pending === 0) {",
-											"    console.log('⚠ Done with', j.failed, 'failure(s). Check /metrics for details.');",
+											"    console.log('Done with', j.failed, 'failure(s). Check /metrics for details.');",
 											"}"
 										],
 										"type": "text/javascript"
@@ -911,17 +850,8 @@
 								"header": [],
 								"url": {
 									"raw": "{{base_url}}/api/v1/projects/:project_id/metrics/status",
-									"host": [
-										"{{base_url}}"
-									],
-									"path": [
-										"api",
-										"v1",
-										"projects",
-										":project_id",
-										"metrics",
-										"status"
-									],
+									"host": ["{{base_url}}"],
+									"path": ["api", "v1", "projects", ":project_id", "metrics", "status"],
 									"variable": [
 										{
 											"key": "project_id",
@@ -930,7 +860,7 @@
 										}
 									]
 								},
-								"description": "Poll this after creating a project to track JM1 metrics extraction progress.\n\nReturns counts: total, completed, failed, pending.\n\nWhen pending === 0 the extraction is done — run Get Project Metrics to see results."
+								"description": "Poll this after creating a project to track JM1 metrics extraction progress.\n\nReturns counts: total, completed, failed, pending.\n\nWhen pending === 0 the extraction is done."
 							}
 						},
 						{
@@ -944,14 +874,13 @@
 											"const j = pm.response.json();",
 											"pm.test('Response is array', () => pm.expect(j).to.be.an('array'));",
 											"if (j.length === 0) {",
-											"    console.log('⚠ Empty — extraction may still be pending. Check /metrics/status first.');",
+											"    console.log('Empty — extraction may still be pending. Check /metrics/status first.');",
 											"} else {",
 											"    pm.test('Each entry has file_path', () => j.forEach(f => pm.expect(f).to.have.property('file_path')));",
 											"    pm.test('Each entry has status',    () => j.forEach(f => pm.expect(f).to.have.property('status')));",
 											"    const completed = j.filter(f => f.status === 'COMPLETED').length;",
 											"    const failed    = j.filter(f => f.status === 'FAILED').length;",
 											"    console.log('Files:', j.length, '| COMPLETED:', completed, '| FAILED:', failed);",
-											"    console.log('First file:', j[0].file_path);",
 											"}"
 										],
 										"type": "text/javascript"
@@ -963,16 +892,8 @@
 								"header": [],
 								"url": {
 									"raw": "{{base_url}}/api/v1/projects/:project_id/metrics",
-									"host": [
-										"{{base_url}}"
-									],
-									"path": [
-										"api",
-										"v1",
-										"projects",
-										":project_id",
-										"metrics"
-									],
+									"host": ["{{base_url}}"],
+									"path": ["api", "v1", "projects", ":project_id", "metrics"],
 									"variable": [
 										{
 											"key": "project_id",
@@ -981,7 +902,7 @@
 										}
 									]
 								},
-								"description": "Get per-file JM1 metrics for a project. Returns an empty array if extraction has not completed yet.\n\nCheck Get Metrics Extraction Status first to confirm pending === 0."
+								"description": "Get per-file JM1 metrics for a project. Returns an empty array if extraction has not completed yet."
 							}
 						},
 						{
@@ -995,8 +916,7 @@
 											"const j = pm.response.json();",
 											"pm.test('Has message',    () => pm.expect(j).to.have.property('message'));",
 											"pm.test('Has project_id', () => pm.expect(j).to.have.property('project_id'));",
-											"console.log('✓ Re-extraction started for project:', j.project_id);",
-											"console.log('Poll /metrics/status to track progress.');"
+											"console.log('Re-extraction started for project:', j.project_id);"
 										],
 										"type": "text/javascript"
 									}
@@ -1007,16 +927,233 @@
 								"header": [],
 								"url": {
 									"raw": "{{base_url}}/api/v1/projects/:project_id/metrics/extract",
-									"host": [
-										"{{base_url}}"
-									],
-									"path": [
-										"api",
-										"v1",
-										"projects",
-										":project_id",
-										"metrics",
-										"extract"
+									"host": ["{{base_url}}"],
+									"path": ["api", "v1", "projects", ":project_id", "metrics", "extract"],
+									"variable": [
+										{
+											"key": "project_id",
+											"value": "{{project_id}}",
+											"description": "UUID of the project"
+										}
+									]
+								},
+								"description": "Delete existing metrics and re-run JM1 extraction in the background. Returns 202 immediately."
+							}
+						}
+					]
+				},
+				{
+					"name": "Analysis Pipeline",
+					"description": "End-to-end analysis: metrics extraction + SCA scan + ML prediction + FL risk assessment.",
+					"item": [
+						{
+							"name": "Analyze Project (Metrics + SCA)",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"exec": [
+											"pm.test('Status 202 Accepted', () => pm.response.to.have.status(202));",
+											"const j = pm.response.json();",
+											"pm.test('Has project_id', () => pm.expect(j).to.have.property('project_id'));",
+											"pm.test('Has message', () => pm.expect(j).to.have.property('message'));",
+											"if (j.scan_id) {",
+											"    pm.collectionVariables.set('scan_id', j.scan_id);",
+											"    console.log('SCA scan started:', j.scan_id);",
+											"} else {",
+											"    console.log('SCA scan not started (service may be unavailable)');",
+											"}",
+											"console.log('Poll metrics status + SCA scan status before running risk-assess.');"
+										],
+										"type": "text/javascript"
+									}
+								}
+							],
+							"request": {
+								"method": "POST",
+								"header": [],
+								"url": {
+									"raw": "{{base_url}}/api/v1/projects/:project_id/analyze",
+									"host": ["{{base_url}}"],
+									"path": ["api", "v1", "projects", ":project_id", "analyze"],
+									"variable": [
+										{
+											"key": "project_id",
+											"value": "{{project_id}}",
+											"description": "UUID of the project"
+										}
+									]
+								},
+								"description": "Triggers JM1 metrics extraction (background) and SCA scan for the project.\n\nReturns 202 with scan_id. Poll metrics/status and SCA scan status before running risk-assess."
+							}
+						},
+						{
+							"name": "Poll Metrics Status",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"exec": [
+											"pm.test('Status 200', () => pm.response.to.have.status(200));",
+											"const j = pm.response.json();",
+											"console.log('Metrics — total:', j.total, '| completed:', j.completed, '| pending:', j.pending);",
+											"if (j.pending > 0) console.log('Still extracting... re-run this step.');",
+											"else console.log('Extraction done. Check SCA status next.');"
+										],
+										"type": "text/javascript"
+									}
+								}
+							],
+							"request": {
+								"method": "GET",
+								"header": [],
+								"url": {
+									"raw": "{{base_url}}/api/v1/projects/:project_id/metrics/status",
+									"host": ["{{base_url}}"],
+									"path": ["api", "v1", "projects", ":project_id", "metrics", "status"],
+									"variable": [
+										{
+											"key": "project_id",
+											"value": "{{project_id}}"
+										}
+									]
+								}
+							}
+						},
+						{
+							"name": "Poll SCA Scan Status",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"exec": [
+											"pm.test('Status 200', () => pm.response.to.have.status(200));",
+											"const j = pm.response.json();",
+											"console.log('SCA status:', j.status, '| progress:', j.progress || 'n/a');",
+											"if (j.status === 'completed') {",
+											"    console.log('SCA done. fuzzy_inputs:', JSON.stringify(j.fuzzy_inputs));",
+											"    console.log('Ready for risk-assess.');",
+											"} else {",
+											"    console.log('SCA still running... re-run this step.');",
+											"}"
+										],
+										"type": "text/javascript"
+									}
+								}
+							],
+							"request": {
+								"auth": { "type": "noauth" },
+								"method": "GET",
+								"header": [],
+								"url": {
+									"raw": "{{base_url}}/api/v1/sca/scan/:scan_id",
+									"host": ["{{base_url}}"],
+									"path": ["api", "v1", "sca", "scan", ":scan_id"],
+									"variable": [
+										{
+											"key": "scan_id",
+											"value": "{{scan_id}}",
+											"description": "SCA scan UUID from analyze step"
+										}
+									]
+								},
+								"description": "Poll until status is 'completed', then run risk-assess."
+							}
+						},
+						{
+							"name": "Predict Defects (ML only)",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"exec": [
+											"pm.test('Status is one of 200/404/409/422', () => {",
+											"    pm.expect([200, 404, 409, 422]).to.include(pm.response.code);",
+											"});",
+											"if (pm.response.code === 200) {",
+											"    const j = pm.response.json();",
+											"    pm.test('Has predictions', () => {",
+											"        pm.expect(j).to.have.property('project_id');",
+											"        pm.expect(j).to.have.property('predictions');",
+											"        pm.expect(j.predictions).to.be.an('array');",
+											"    });",
+											"    console.log('ML predictions received:', j.predictions.length, 'files');",
+											"} else {",
+											"    console.log('Prediction not ready:', pm.response.json().detail);",
+											"}"
+										],
+										"type": "text/javascript"
+									}
+								}
+							],
+							"request": {
+								"method": "POST",
+								"header": [],
+								"url": {
+									"raw": "{{base_url}}/api/v1/projects/:project_id/predict",
+									"host": ["{{base_url}}"],
+									"path": ["api", "v1", "projects", ":project_id", "predict"],
+									"variable": [
+										{
+											"key": "project_id",
+											"value": "{{project_id}}",
+											"description": "UUID of the project"
+										}
+									]
+								},
+								"description": "Run ML defect prediction only (without SCA/FL fusion). Useful for debugging the ML step independently."
+							}
+						},
+						{
+							"name": "Risk Assessment — ML + SCA + FL (Full)",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"exec": [
+											"pm.test('Status is 200 or expected error', () => {",
+											"    pm.expect([200, 404, 409, 422, 503]).to.include(pm.response.code);",
+											"});",
+											"if (pm.response.code === 200) {",
+											"    const j = pm.response.json();",
+											"    pm.test('Has file_results', () => pm.expect(j.file_results).to.be.an('array'));",
+											"    pm.test('Has project_summary', () => {",
+											"        pm.expect(j.project_summary).to.have.property('overall_risk_level');",
+											"        pm.expect(j.project_summary).to.have.property('overall_risk_score');",
+											"        pm.expect(j.project_summary).to.have.property('high_risk_count');",
+											"    });",
+											"    pm.test('Each file has fuzzy memberships', () => {",
+											"        j.file_results.forEach(f => {",
+											"            pm.expect(f).to.have.property('risk_score');",
+											"            pm.expect(f).to.have.property('risk_level');",
+											"            pm.expect(f).to.have.property('confidence');",
+											"            pm.expect(f).to.have.property('memberships');",
+											"        });",
+											"    });",
+											"    console.log('Overall risk:', j.project_summary.overall_risk_level,",
+											"                '| score:', j.project_summary.overall_risk_score,",
+											"                '| files:', j.project_summary.total_files);",
+											"} else {",
+											"    console.log('Risk assessment not ready:', pm.response.json().detail);",
+											"}"
+										],
+										"type": "text/javascript"
+									}
+								}
+							],
+							"request": {
+								"method": "POST",
+								"header": [],
+								"url": {
+									"raw": "{{base_url}}/api/v1/projects/:project_id/risk-assess?scan_id={{scan_id}}",
+									"host": ["{{base_url}}"],
+									"path": ["api", "v1", "projects", ":project_id", "risk-assess"],
+									"query": [
+										{
+											"key": "scan_id",
+											"value": "{{scan_id}}",
+											"description": "Optional SCA scan UUID for severity/security scores"
+										}
 									],
 									"variable": [
 										{
@@ -1026,7 +1163,45 @@
 										}
 									]
 								},
-								"description": "Delete existing metrics and re-run JM1 extraction in the background. Returns 202 immediately.\n\nPoll Get Metrics Extraction Status to track progress."
+								"description": "Full pipeline: fetches ML predictions from stored metrics, fetches SCA fuzzy_inputs if scan_id is provided, then calls the FL service to fuse everything into per-file and project-level risk levels.\n\nPrerequisites:\n1. Metrics extraction must be complete\n2. Optionally, SCA scan should be complete for severity/security enrichment"
+							}
+						},
+						{
+							"name": "Risk Assessment — ML Only (No SCA)",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"exec": [
+											"pm.test('Status is 200 or expected error', () => {",
+											"    pm.expect([200, 404, 409, 422, 503]).to.include(pm.response.code);",
+											"});",
+											"if (pm.response.code === 200) {",
+											"    const j = pm.response.json();",
+											"    pm.test('Has results', () => pm.expect(j.file_results).to.be.an('array'));",
+											"    console.log('Risk (ML-only):', j.project_summary.overall_risk_level,",
+											"                '| score:', j.project_summary.overall_risk_score);",
+											"}"
+										],
+										"type": "text/javascript"
+									}
+								}
+							],
+							"request": {
+								"method": "POST",
+								"header": [],
+								"url": {
+									"raw": "{{base_url}}/api/v1/projects/:project_id/risk-assess",
+									"host": ["{{base_url}}"],
+									"path": ["api", "v1", "projects", ":project_id", "risk-assess"],
+									"variable": [
+										{
+											"key": "project_id",
+											"value": "{{project_id}}"
+										}
+									]
+								},
+								"description": "Risk assessment using ML predictions only (no SCA enrichment). SCA severity/security default to 0."
 							}
 						}
 					]
@@ -1035,7 +1210,7 @@
 					"name": "Error Cases",
 					"item": [
 						{
-							"name": "❌ Create Project - No Auth",
+							"name": "Create Project - No Auth (403)",
 							"event": [
 								{
 									"listen": "test",
@@ -1048,35 +1223,22 @@
 								}
 							],
 							"request": {
-								"auth": {
-									"type": "noauth"
-								},
+								"auth": { "type": "noauth" },
 								"method": "POST",
-								"header": [
-									{
-										"key": "Content-Type",
-										"value": "application/json"
-									}
-								],
+								"header": [{ "key": "Content-Type", "value": "application/json" }],
 								"body": {
 									"mode": "raw",
 									"raw": "{\n  \"name\": \"Test Project\",\n  \"repo_full_name\": \"octocat/Hello-World\",\n  \"branch\": \"main\"\n}"
 								},
 								"url": {
 									"raw": "{{base_url}}/api/v1/projects",
-									"host": [
-										"{{base_url}}"
-									],
-									"path": [
-										"api",
-										"v1",
-										"projects"
-									]
+									"host": ["{{base_url}}"],
+									"path": ["api", "v1", "projects"]
 								}
 							}
 						},
 						{
-							"name": "❌ Create Project - Invalid Repo",
+							"name": "Create Project - Invalid Repo (400/404)",
 							"event": [
 								{
 									"listen": "test",
@@ -1092,31 +1254,20 @@
 							],
 							"request": {
 								"method": "POST",
-								"header": [
-									{
-										"key": "Content-Type",
-										"value": "application/json"
-									}
-								],
+								"header": [{ "key": "Content-Type", "value": "application/json" }],
 								"body": {
 									"mode": "raw",
 									"raw": "{\n  \"name\": \"Test Invalid Repo\",\n  \"repo_full_name\": \"invalid/nonexistent-repo-xyz-123\",\n  \"branch\": \"main\"\n}"
 								},
 								"url": {
 									"raw": "{{base_url}}/api/v1/projects",
-									"host": [
-										"{{base_url}}"
-									],
-									"path": [
-										"api",
-										"v1",
-										"projects"
-									]
+									"host": ["{{base_url}}"],
+									"path": ["api", "v1", "projects"]
 								}
 							}
 						},
 						{
-							"name": "❌ Get Project - Not Owner",
+							"name": "Get Project - Not Owner (403/404)",
 							"event": [
 								{
 									"listen": "test",
@@ -1135,542 +1286,12 @@
 								"header": [],
 								"url": {
 									"raw": "{{base_url}}/api/v1/projects/00000000-0000-0000-0000-000000000000",
-									"host": [
-										"{{base_url}}"
-									],
-									"path": [
-										"api",
-										"v1",
-										"projects",
-										"00000000-0000-0000-0000-000000000000"
-									]
+									"host": ["{{base_url}}"],
+									"path": ["api", "v1", "projects", "00000000-0000-0000-0000-000000000000"]
 								}
 							}
 						}
 					]
-				}
-			]
-		},
-		{
-			"name": "🔄 Complete Workflow",
-			"item": [
-				{
-					"name": "1. Signup with Email",
-					"event": [
-						{
-							"listen": "test",
-							"script": {
-								"exec": [
-									"pm.test('Status 202', () => pm.response.to.have.status(202));",
-									"console.log('⏸ Check your email for OTP, then run step 2');"
-								],
-								"type": "text/javascript"
-							}
-						}
-					],
-					"request": {
-						"auth": {
-							"type": "noauth"
-						},
-						"method": "POST",
-						"header": [
-							{
-								"key": "Content-Type",
-								"value": "application/json"
-							}
-						],
-						"body": {
-							"mode": "raw",
-							"raw": "{\n  \"email\": \"workflow@example.com\",\n  \"password\": \"Workflow@2026\",\n  \"first_name\": \"Work\",\n  \"last_name\": \"Flow\"\n}"
-						},
-						"url": {
-							"raw": "{{base_url}}/api/v1/auth/signup/email",
-							"host": [
-								"{{base_url}}"
-							],
-							"path": [
-								"api",
-								"v1",
-								"auth",
-								"signup",
-								"email"
-							]
-						}
-					}
-				},
-				{
-					"name": "2. Verify OTP",
-					"event": [
-						{
-							"listen": "test",
-							"script": {
-								"exec": [
-									"pm.test('Status 201', () => pm.response.to.have.status(201));",
-									"const j = pm.response.json();",
-									"pm.collectionVariables.set('access_token', j.access_token);",
-									"pm.collectionVariables.set('refresh_token', j.refresh_token);",
-									"console.log('✓ Step 2 complete - tokens saved');"
-								],
-								"type": "text/javascript"
-							}
-						}
-					],
-					"request": {
-						"auth": {
-							"type": "noauth"
-						},
-						"method": "POST",
-						"header": [
-							{
-								"key": "Content-Type",
-								"value": "application/json"
-							}
-						],
-						"body": {
-							"mode": "raw",
-							"raw": "{\n  \"email\": \"workflow@example.com\",\n  \"otp\": \"PASTE_OTP_HERE\"\n}"
-						},
-						"url": {
-							"raw": "{{base_url}}/api/v1/auth/signup/email/verify",
-							"host": [
-								"{{base_url}}"
-							],
-							"path": [
-								"api",
-								"v1",
-								"auth",
-								"signup",
-								"email",
-								"verify"
-							]
-						}
-					}
-				},
-				{
-					"name": "3. Get Current User",
-					"event": [
-						{
-							"listen": "test",
-							"script": {
-								"exec": [
-									"pm.test('Status 200', () => pm.response.to.have.status(200));",
-									"console.log('✓ Step 3 complete - user info retrieved');"
-								],
-								"type": "text/javascript"
-							}
-						}
-					],
-					"request": {
-						"method": "GET",
-						"header": [],
-						"url": {
-							"raw": "{{base_url}}/api/v1/auth/me",
-							"host": [
-								"{{base_url}}"
-							],
-							"path": [
-								"api",
-								"v1",
-								"auth",
-								"me"
-							]
-						}
-					}
-				},
-				{
-					"name": "4. Connect GitHub (Browser)",
-					"request": {
-						"method": "GET",
-						"header": [],
-						"url": {
-							"raw": "{{base_url}}/api/v1/auth/github/connect",
-							"host": [
-								"{{base_url}}"
-							],
-							"path": [
-								"api",
-								"v1",
-								"auth",
-								"github",
-								"connect"
-							]
-						},
-						"description": "Open in browser to connect GitHub. Then run step 5 with code/state from callback."
-					}
-				},
-				{
-					"name": "5. GitHub Connect Callback",
-					"event": [
-						{
-							"listen": "test",
-							"script": {
-								"exec": [
-									"pm.test('Status 200 or 302', () => {",
-									"    pm.expect(pm.response.code).to.be.oneOf([200, 302]);",
-									"});",
-									"console.log('✓ Step 5 complete - GitHub connected');"
-								],
-								"type": "text/javascript"
-							}
-						}
-					],
-					"request": {
-						"method": "GET",
-						"header": [],
-						"url": {
-							"raw": "{{base_url}}/api/v1/auth/github/connect/callback?code=PASTE_CODE&state=PASTE_STATE",
-							"host": [
-								"{{base_url}}"
-							],
-							"path": [
-								"api",
-								"v1",
-								"auth",
-								"github",
-								"connect",
-								"callback"
-							],
-							"query": [
-								{
-									"key": "code",
-									"value": "PASTE_CODE"
-								},
-								{
-									"key": "state",
-									"value": "PASTE_STATE"
-								}
-							]
-						}
-					}
-				},
-				{
-					"name": "6. List GitHub Repos",
-					"event": [
-						{
-							"listen": "test",
-							"script": {
-								"exec": [
-									"pm.test('Status 200', () => pm.response.to.have.status(200));",
-									"const repos = pm.response.json();",
-									"if (repos.length > 0) {",
-									"    const repo = repos[0];",
-									"    const parts = repo.full_name.split('/');",
-									"    pm.collectionVariables.set('test_owner', parts[0]);",
-									"    pm.collectionVariables.set('test_repo', parts[1]);",
-									"    pm.collectionVariables.set('test_repo_full', repo.full_name);",
-									"}",
-									"console.log('✓ Step 6 complete - repos listed');"
-								],
-								"type": "text/javascript"
-							}
-						}
-					],
-					"request": {
-						"method": "GET",
-						"header": [],
-						"url": {
-							"raw": "{{base_url}}/api/v1/projects/github/repos",
-							"host": [
-								"{{base_url}}"
-							],
-							"path": [
-								"api",
-								"v1",
-								"projects",
-								"github",
-								"repos"
-							]
-						}
-					}
-				},
-				{
-					"name": "7. List Branches",
-					"event": [
-						{
-							"listen": "test",
-							"script": {
-								"exec": [
-									"pm.test('Status 200', () => pm.response.to.have.status(200));",
-									"const branches = pm.response.json();",
-									"if (branches.length > 0) {",
-									"    pm.collectionVariables.set('test_branch', branches[0].name);",
-									"}",
-									"console.log('✓ Step 7 complete - branches listed');"
-								],
-								"type": "text/javascript"
-							}
-						}
-					],
-					"request": {
-						"method": "GET",
-						"header": [],
-						"url": {
-							"raw": "{{base_url}}/api/v1/projects/github/repos/{{test_owner}}/{{test_repo}}/branches",
-							"host": [
-								"{{base_url}}"
-							],
-							"path": [
-								"api",
-								"v1",
-								"projects",
-								"github",
-								"repos",
-								"{{test_owner}}",
-								"{{test_repo}}",
-								"branches"
-							]
-						}
-					}
-				},
-				{
-					"name": "8. Create Project",
-					"event": [
-						{
-							"listen": "test",
-							"script": {
-								"exec": [
-									"pm.test('Status 201', () => pm.response.to.have.status(201));",
-									"const j = pm.response.json();",
-									"pm.collectionVariables.set('project_id', j.id);",
-									"console.log('✓ Step 8 complete - project created');"
-								],
-								"type": "text/javascript"
-							}
-						}
-					],
-					"request": {
-						"method": "POST",
-						"header": [
-							{
-								"key": "Content-Type",
-								"value": "application/json"
-							}
-						],
-						"body": {
-							"mode": "raw",
-							"raw": "{\n  \"name\": \"Workflow Test Project\",\n  \"repo_full_name\": \"{{test_repo_full}}\",\n  \"branch\": \"{{test_branch}}\"\n}"
-						},
-						"url": {
-							"raw": "{{base_url}}/api/v1/projects",
-							"host": [
-								"{{base_url}}"
-							],
-							"path": [
-								"api",
-								"v1",
-								"projects"
-							]
-						}
-					}
-				},
-				{
-					"name": "9. Get Project",
-					"event": [
-						{
-							"listen": "test",
-							"script": {
-								"exec": [
-									"pm.test('Status 200', () => pm.response.to.have.status(200));",
-									"console.log('✓ Step 9 complete - project retrieved');"
-								],
-								"type": "text/javascript"
-							}
-						}
-					],
-					"request": {
-						"method": "GET",
-						"header": [],
-						"url": {
-							"raw": "{{base_url}}/api/v1/projects/{{project_id}}",
-							"host": [
-								"{{base_url}}"
-							],
-							"path": [
-								"api",
-								"v1",
-								"projects",
-								"{{project_id}}"
-							]
-						}
-					}
-				},
-				{
-					"name": "10. Poll Metrics Extraction Status",
-					"event": [
-						{
-							"listen": "test",
-							"script": {
-								"exec": [
-									"pm.test('Status 200', () => pm.response.to.have.status(200));",
-									"const j = pm.response.json();",
-									"console.log('Extraction — total:', j.total, '| completed:', j.completed, '| pending:', j.pending, '| failed:', j.failed);",
-									"if (j.pending > 0) console.log('⏳ Still processing. Re-run this step until pending === 0.');",
-									"else console.log('✓ Step 10 complete - extraction done, run step 11.');"
-								],
-								"type": "text/javascript"
-							}
-						}
-					],
-					"request": {
-						"method": "GET",
-						"header": [],
-						"url": {
-							"raw": "{{base_url}}/api/v1/projects/{{project_id}}/metrics/status",
-							"host": [
-								"{{base_url}}"
-							],
-							"path": [
-								"api",
-								"v1",
-								"projects",
-								"{{project_id}}",
-								"metrics",
-								"status"
-							]
-						},
-						"description": "Poll until pending === 0, then run step 11."
-					}
-				},
-				{
-					"name": "11. Get Project Metrics",
-					"event": [
-						{
-							"listen": "test",
-							"script": {
-								"exec": [
-									"pm.test('Status 200', () => pm.response.to.have.status(200));",
-									"const j = pm.response.json();",
-									"pm.test('Response is array', () => pm.expect(j).to.be.an('array'));",
-									"const completed = j.filter(f => f.status === 'COMPLETED').length;",
-									"const failed    = j.filter(f => f.status === 'FAILED').length;",
-									"console.log('✓ Step 11 complete - files:', j.length, '| completed:', completed, '| failed:', failed);"
-								],
-								"type": "text/javascript"
-							}
-						}
-					],
-					"request": {
-						"method": "GET",
-						"header": [],
-						"url": {
-							"raw": "{{base_url}}/api/v1/projects/{{project_id}}/metrics",
-							"host": [
-								"{{base_url}}"
-							],
-							"path": [
-								"api",
-								"v1",
-								"projects",
-								"{{project_id}}",
-								"metrics"
-							]
-						}
-					}
-				},
-				{
-					"name": "12. Trigger Re-Extraction (optional)",
-					"event": [
-						{
-							"listen": "test",
-							"script": {
-								"exec": [
-									"pm.test('Status 202', () => pm.response.to.have.status(202));",
-									"console.log('✓ Step 12 complete - re-extraction started. Poll step 10 again to track.');"
-								],
-								"type": "text/javascript"
-							}
-						}
-					],
-					"request": {
-						"method": "POST",
-						"header": [],
-						"url": {
-							"raw": "{{base_url}}/api/v1/projects/{{project_id}}/metrics/extract",
-							"host": [
-								"{{base_url}}"
-							],
-							"path": [
-								"api",
-								"v1",
-								"projects",
-								"{{project_id}}",
-								"metrics",
-								"extract"
-							]
-						},
-						"description": "Optional: wipe and re-run extraction. Poll step 10 again afterwards."
-					}
-				},
-				{
-					"name": "13. Delete Project",
-					"event": [
-						{
-							"listen": "test",
-							"script": {
-								"exec": [
-									"pm.test('Status 204', () => pm.response.to.have.status(204));",
-									"console.log('✓ Step 13 complete - workflow finished!');"
-								],
-								"type": "text/javascript"
-							}
-						}
-					],
-					"request": {
-						"method": "DELETE",
-						"header": [],
-						"url": {
-							"raw": "{{base_url}}/api/v1/projects/{{project_id}}",
-							"host": [
-								"{{base_url}}"
-							],
-							"path": [
-								"api",
-								"v1",
-								"projects",
-								"{{project_id}}"
-							]
-						}
-					}
-				}
-			],
-			"description": "Complete end-to-end workflow: Signup → Verify → Connect GitHub → List Repos → List Branches → Create Project → Get Project → Poll Metrics Status → Get Metrics → Re-Extraction (optional) → Delete Project"
-		},
-		{
-			"name": "🏥 Health Check",
-			"item": [
-				{
-					"name": "Health",
-					"event": [
-						{
-							"listen": "test",
-							"script": {
-								"exec": [
-									"pm.test('Status 200', () => pm.response.to.have.status(200));",
-									"pm.test('Status is ok', () => {",
-									"    const j = pm.response.json();",
-									"    pm.expect(j.status).to.equal('ok');",
-									"});"
-								],
-								"type": "text/javascript"
-							}
-						}
-					],
-					"request": {
-						"auth": {
-							"type": "noauth"
-						},
-						"method": "GET",
-						"header": [],
-						"url": {
-							"raw": "{{base_url}}/health",
-							"host": [
-								"{{base_url}}"
-							],
-							"path": [
-								"health"
-							]
-						}
-					}
 				}
 			]
 		},
@@ -1702,22 +1323,13 @@
 								}
 							],
 							"request": {
-								"auth": {
-									"type": "noauth"
-								},
+								"auth": { "type": "noauth" },
 								"method": "GET",
 								"header": [],
 								"url": {
 									"raw": "{{base_url}}/api/v1/sca/languages",
-									"host": [
-										"{{base_url}}"
-									],
-									"path": [
-										"api",
-										"v1",
-										"sca",
-										"languages"
-									]
+									"host": ["{{base_url}}"],
+									"path": ["api", "v1", "sca", "languages"]
 								}
 							}
 						}
@@ -1738,40 +1350,26 @@
 											"pm.test('Has scan_id', () => pm.expect(j).to.have.property('scan_id'));",
 											"pm.test('Status is queued', () => pm.expect(j.status).to.equal('queued'));",
 											"pm.collectionVariables.set('scan_id', j.scan_id);",
-											"console.log('✓ SCA scan started:', j.scan_id);"
+											"console.log('SCA scan started:', j.scan_id);"
 										],
 										"type": "text/javascript"
 									}
 								}
 							],
 							"request": {
-								"auth": {
-									"type": "noauth"
-								},
+								"auth": { "type": "noauth" },
 								"method": "POST",
-								"header": [
-									{
-										"key": "Content-Type",
-										"value": "application/json"
-									}
-								],
+								"header": [{ "key": "Content-Type", "value": "application/json" }],
 								"body": {
 									"mode": "raw",
 									"raw": "{\n  \"source\": \"https://github.com/octocat/Hello-World\",\n  \"source_type\": \"github\",\n  \"language\": \"python\",\n  \"enable_llm\": false,\n  \"llm_workers\": 2\n}"
 								},
 								"url": {
 									"raw": "{{base_url}}/api/v1/sca/scan",
-									"host": [
-										"{{base_url}}"
-									],
-									"path": [
-										"api",
-										"v1",
-										"sca",
-										"scan"
-									]
+									"host": ["{{base_url}}"],
+									"path": ["api", "v1", "sca", "scan"]
 								},
-								"description": "Starts SCA analysis through the monolith proxy endpoint POST /api/v1/sca/scan."
+								"description": "Starts SCA analysis through the monolith proxy endpoint."
 							}
 						},
 						{
@@ -1792,23 +1390,13 @@
 								}
 							],
 							"request": {
-								"auth": {
-									"type": "noauth"
-								},
+								"auth": { "type": "noauth" },
 								"method": "GET",
 								"header": [],
 								"url": {
 									"raw": "{{base_url}}/api/v1/sca/scan/:scan_id",
-									"host": [
-										"{{base_url}}"
-									],
-									"path": [
-										"api",
-										"v1",
-										"sca",
-										"scan",
-										":scan_id"
-									],
+									"host": ["{{base_url}}"],
+									"path": ["api", "v1", "sca", "scan", ":scan_id"],
 									"variable": [
 										{
 											"key": "scan_id",
@@ -1828,30 +1416,20 @@
 									"script": {
 										"exec": [
 											"pm.test('Status 204 No Content', () => pm.response.to.have.status(204));",
-											"console.log('✓ SCA scan cancelled:', pm.collectionVariables.get('scan_id'));"
+											"console.log('SCA scan cancelled:', pm.collectionVariables.get('scan_id'));"
 										],
 										"type": "text/javascript"
 									}
 								}
 							],
 							"request": {
-								"auth": {
-									"type": "noauth"
-								},
+								"auth": { "type": "noauth" },
 								"method": "DELETE",
 								"header": [],
 								"url": {
 									"raw": "{{base_url}}/api/v1/sca/scan/:scan_id",
-									"host": [
-										"{{base_url}}"
-									],
-									"path": [
-										"api",
-										"v1",
-										"sca",
-										"scan",
-										":scan_id"
-									],
+									"host": ["{{base_url}}"],
+									"path": ["api", "v1", "sca", "scan", ":scan_id"],
 									"variable": [
 										{
 											"key": "scan_id",
@@ -1868,7 +1446,7 @@
 					"name": "Error Cases",
 					"item": [
 						{
-							"name": "❌ Start Scan - Unsupported Language (400)",
+							"name": "Start Scan - Unsupported Language (400)",
 							"event": [
 								{
 									"listen": "test",
@@ -1884,36 +1462,22 @@
 								}
 							],
 							"request": {
-								"auth": {
-									"type": "noauth"
-								},
+								"auth": { "type": "noauth" },
 								"method": "POST",
-								"header": [
-									{
-										"key": "Content-Type",
-										"value": "application/json"
-									}
-								],
+								"header": [{ "key": "Content-Type", "value": "application/json" }],
 								"body": {
 									"mode": "raw",
 									"raw": "{\n  \"source\": \"https://github.com/octocat/Hello-World\",\n  \"source_type\": \"github\",\n  \"language\": \"brainfuck\",\n  \"enable_llm\": false\n}"
 								},
 								"url": {
 									"raw": "{{base_url}}/api/v1/sca/scan",
-									"host": [
-										"{{base_url}}"
-									],
-									"path": [
-										"api",
-										"v1",
-										"sca",
-										"scan"
-									]
+									"host": ["{{base_url}}"],
+									"path": ["api", "v1", "sca", "scan"]
 								}
 							}
 						},
 						{
-							"name": "❌ Get Scan - Not Found (404)",
+							"name": "Get Scan - Not Found (404)",
 							"event": [
 								{
 									"listen": "test",
@@ -1927,28 +1491,18 @@
 								}
 							],
 							"request": {
-								"auth": {
-									"type": "noauth"
-								},
+								"auth": { "type": "noauth" },
 								"method": "GET",
 								"header": [],
 								"url": {
 									"raw": "{{base_url}}/api/v1/sca/scan/00000000-0000-0000-0000-000000000000",
-									"host": [
-										"{{base_url}}"
-									],
-									"path": [
-										"api",
-										"v1",
-										"sca",
-										"scan",
-										"00000000-0000-0000-0000-000000000000"
-									]
+									"host": ["{{base_url}}"],
+									"path": ["api", "v1", "sca", "scan", "00000000-0000-0000-0000-000000000000"]
 								}
 							}
 						},
 						{
-							"name": "❌ Delete Scan - Not Found (404)",
+							"name": "Delete Scan - Not Found (404)",
 							"event": [
 								{
 									"listen": "test",
@@ -1962,23 +1516,13 @@
 								}
 							],
 							"request": {
-								"auth": {
-									"type": "noauth"
-								},
+								"auth": { "type": "noauth" },
 								"method": "DELETE",
 								"header": [],
 								"url": {
 									"raw": "{{base_url}}/api/v1/sca/scan/00000000-0000-0000-0000-000000000000",
-									"host": [
-										"{{base_url}}"
-									],
-									"path": [
-										"api",
-										"v1",
-										"sca",
-										"scan",
-										"00000000-0000-0000-0000-000000000000"
-									]
+									"host": ["{{base_url}}"],
+									"path": ["api", "v1", "sca", "scan", "00000000-0000-0000-0000-000000000000"]
 								}
 							}
 						}
@@ -2015,30 +1559,12 @@
 						}
 					],
 					"request": {
-						"auth": {
-							"type": "bearer",
-							"bearer": [
-								{
-									"key": "token",
-									"value": "{{access_token}}",
-									"type": "string"
-								}
-							]
-						},
 						"method": "POST",
 						"header": [],
 						"url": {
 							"raw": "{{base_url}}/api/v1/projects/:project_id/predict",
-							"host": [
-								"{{base_url}}"
-							],
-							"path": [
-								"api",
-								"v1",
-								"projects",
-								":project_id",
-								"predict"
-							],
+							"host": ["{{base_url}}"],
+							"path": ["api", "v1", "projects", ":project_id", "predict"],
 							"variable": [
 								{
 									"key": "project_id",
@@ -2047,12 +1573,11 @@
 								}
 							]
 						},
-						"description": "Runs project-level defect prediction using stored COMPLETED metrics. Endpoint: POST /api/v1/projects/{project_id}/predict."
-					},
-					"response": []
+						"description": "Runs project-level defect prediction using stored COMPLETED metrics."
+					}
 				},
 				{
-					"name": "ML Model Info (via API proxy)",
+					"name": "ML Model Info (via proxy)",
 					"event": [
 						{
 							"listen": "test",
@@ -2071,30 +1596,19 @@
 						}
 					],
 					"request": {
-						"auth": {
-							"type": "noauth"
-						},
+						"auth": { "type": "noauth" },
 						"method": "GET",
 						"header": [],
 						"url": {
 							"raw": "{{base_url}}/api/v1/ml/model/info",
-							"host": [
-								"{{base_url}}"
-							],
-							"path": [
-								"api",
-								"v1",
-								"ml",
-								"model",
-								"info"
-							]
+							"host": ["{{base_url}}"],
+							"path": ["api", "v1", "ml", "model", "info"]
 						},
-						"description": "Gets ensemble metadata through the monolith proxy endpoint GET /api/v1/ml/model/info."
-					},
-					"response": []
+						"description": "Gets ensemble metadata through the monolith proxy endpoint."
+					}
 				},
 				{
-					"name": "ML Predict (via API proxy)",
+					"name": "ML Predict (via proxy — raw payload)",
 					"event": [
 						{
 							"listen": "test",
@@ -2116,43 +1630,805 @@
 						}
 					],
 					"request": {
-						"auth": {
-							"type": "noauth"
-						},
+						"auth": { "type": "noauth" },
 						"method": "POST",
-						"header": [
-							{
-								"key": "Content-Type",
-								"value": "application/json"
-							}
-						],
+						"header": [{ "key": "Content-Type", "value": "application/json" }],
 						"body": {
 							"mode": "raw",
 							"raw": "{\n  \"project_id\": \"manual-test-project\",\n  \"files\": [\n    {\n      \"file_path\": \"src/Foo.java\",\n      \"metrics\": {\n        \"LOC_BLANK\": 10,\n        \"BRANCH_COUNT\": 5,\n        \"LOC_CODE_AND_COMMENT\": 2,\n        \"LOC_COMMENTS\": 8,\n        \"CYCLOMATIC_COMPLEXITY\": 12,\n        \"DESIGN_COMPLEXITY\": 6,\n        \"ESSENTIAL_COMPLEXITY\": 4,\n        \"LOC_EXECUTABLE\": 80,\n        \"HALSTEAD_CONTENT\": 150,\n        \"HALSTEAD_DIFFICULTY\": 20,\n        \"HALSTEAD_EFFORT\": 3000,\n        \"HALSTEAD_ERROR_EST\": 1.5,\n        \"HALSTEAD_LENGTH\": 200,\n        \"HALSTEAD_LEVEL\": 0.05,\n        \"HALSTEAD_PROG_TIME\": 166,\n        \"HALSTEAD_VOLUME\": 900,\n        \"NUM_OPERANDS\": 60,\n        \"NUM_OPERATORS\": 40,\n        \"NUM_UNIQUE_OPERANDS\": 25,\n        \"NUM_UNIQUE_OPERATORS\": 15,\n        \"LOC_TOTAL\": 100\n      }\n    }\n  ]\n}",
-							"options": {
-								"raw": {
-									"language": "json"
-								}
-							}
+							"options": { "raw": { "language": "json" } }
 						},
 						"url": {
 							"raw": "{{base_url}}/api/v1/ml/predict",
-							"host": [
-								"{{base_url}}"
+							"host": ["{{base_url}}"],
+							"path": ["api", "v1", "ml", "predict"]
+						},
+						"description": "Calls proxied ML prediction endpoint with a direct test payload containing JM1 metrics."
+					}
+				}
+			]
+		},
+		{
+			"name": "FL (Fuzzy Logic)",
+			"description": "Fuzzy Logic risk assessment — direct service calls (port 8004) and via the main API proxy (port 8000).",
+			"item": [
+				{
+					"name": "Direct Service",
+					"description": "Direct calls to the FL microservice on port 8004 (no auth needed).",
+					"item": [
+						{
+							"name": "FL Health Check",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"exec": [
+											"pm.test('Status 200', () => pm.response.to.have.status(200));",
+											"const j = pm.response.json();",
+											"pm.test('Engine is loaded', () => pm.expect(j.engine_loaded).to.be.true);",
+											"pm.test('Status is ok', () => pm.expect(j.status).to.eql('ok'));"
+										],
+										"type": "text/javascript"
+									}
+								}
 							],
-							"path": [
-								"api",
-								"v1",
-								"ml",
-								"predict"
+							"request": {
+								"auth": { "type": "noauth" },
+								"method": "GET",
+								"header": [],
+								"url": {
+									"raw": "{{fl_base_url}}/health",
+									"host": ["{{fl_base_url}}"],
+									"path": ["health"]
+								}
+							}
+						},
+						{
+							"name": "Assess Risk — Single File",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"exec": [
+											"pm.test('Status 200', () => pm.response.to.have.status(200));",
+											"const j = pm.response.json();",
+											"pm.test('Has file_results', () => pm.expect(j.file_results).to.be.an('array').with.lengthOf(1));",
+											"pm.test('Has project_summary', () => pm.expect(j.project_summary).to.have.property('overall_risk_level'));",
+											"const f = j.file_results[0];",
+											"pm.test('File has risk_level', () => pm.expect(f.risk_level).to.be.oneOf(['VERY_HIGH', 'HIGH', 'MEDIUM', 'LOW', 'VERY_LOW']));",
+											"pm.test('File has risk_score', () => pm.expect(f.risk_score).to.be.within(0, 100));",
+											"pm.test('File has memberships', () => pm.expect(f.memberships).to.have.property('defect_prob'));"
+										],
+										"type": "text/javascript"
+									}
+								}
+							],
+							"request": {
+								"auth": { "type": "noauth" },
+								"method": "POST",
+								"header": [{ "key": "Content-Type", "value": "application/json" }],
+								"body": {
+									"mode": "raw",
+									"raw": "{\n  \"project_id\": \"test-project-001\",\n  \"files\": [\n    {\n      \"file_path\": \"src/Foo.java\",\n      \"defect_probability\": 0.82,\n      \"severity_score\": 0.7,\n      \"security_score\": 0.5\n    }\n  ]\n}",
+									"options": { "raw": { "language": "json" } }
+								},
+								"url": {
+									"raw": "{{fl_base_url}}{{api_prefix}}/fl/assess",
+									"host": ["{{fl_base_url}}"],
+									"path": ["api", "v1", "fl", "assess"]
+								},
+								"description": "Direct FL service call with a single high-risk file."
+							}
+						},
+						{
+							"name": "Assess Risk — Batch Files",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"exec": [
+											"pm.test('Status 200', () => pm.response.to.have.status(200));",
+											"const j = pm.response.json();",
+											"pm.test('Has 3 file results', () => pm.expect(j.file_results).to.have.lengthOf(3));",
+										"pm.test('Summary counts add up', () => {",
+										"    const s = j.project_summary;",
+										"    const total = (s.very_high_risk_count || 0) + s.high_risk_count + s.medium_risk_count + s.low_risk_count + (s.very_low_risk_count || 0);",
+										"    pm.expect(total).to.eql(s.total_files);",
+										"});"
+										],
+										"type": "text/javascript"
+									}
+								}
+							],
+							"request": {
+								"auth": { "type": "noauth" },
+								"method": "POST",
+								"header": [{ "key": "Content-Type", "value": "application/json" }],
+								"body": {
+									"mode": "raw",
+									"raw": "{\n  \"project_id\": \"test-project-batch\",\n  \"files\": [\n    { \"file_path\": \"src/High.java\",   \"defect_probability\": 0.95, \"severity_score\": 0.6, \"security_score\": 0.5 },\n    { \"file_path\": \"src/Medium.java\", \"defect_probability\": 0.45, \"severity_score\": 0.3, \"security_score\": 0.2 },\n    { \"file_path\": \"src/Low.java\",    \"defect_probability\": 0.08, \"severity_score\": 0.1, \"security_score\": 0.05 }\n  ]\n}",
+									"options": { "raw": { "language": "json" } }
+								},
+								"url": {
+									"raw": "{{fl_base_url}}{{api_prefix}}/fl/assess",
+									"host": ["{{fl_base_url}}"],
+									"path": ["api", "v1", "fl", "assess"]
+								},
+								"description": "Direct FL service call with three files at different risk levels."
+							}
+						},
+						{
+							"name": "Assess Risk — No SCA Scores",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"exec": [
+											"pm.test('Status 200', () => pm.response.to.have.status(200));",
+											"const j = pm.response.json();",
+											"pm.test('Risk assessment works without SCA', () => {",
+											"    pm.expect(j.file_results).to.be.an('array').with.lengthOf(1);",
+											"    pm.expect(j.file_results[0].risk_level).to.be.oneOf(['VERY_HIGH', 'HIGH', 'MEDIUM', 'LOW', 'VERY_LOW']);",
+											"});"
+										],
+										"type": "text/javascript"
+									}
+								}
+							],
+							"request": {
+								"auth": { "type": "noauth" },
+								"method": "POST",
+								"header": [{ "key": "Content-Type", "value": "application/json" }],
+								"body": {
+									"mode": "raw",
+									"raw": "{\n  \"files\": [\n    { \"file_path\": \"src/Test.py\", \"defect_probability\": 0.55 }\n  ]\n}",
+									"options": { "raw": { "language": "json" } }
+								},
+								"url": {
+									"raw": "{{fl_base_url}}{{api_prefix}}/fl/assess",
+									"host": ["{{fl_base_url}}"],
+									"path": ["api", "v1", "fl", "assess"]
+								},
+								"description": "FL assessment with SCA scores defaulting to 0 (ML-only risk)."
+							}
+						},
+						{
+							"name": "Assess Risk — Validation Error (empty files)",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"exec": [
+											"pm.test('Status 422', () => pm.response.to.have.status(422));"
+										],
+										"type": "text/javascript"
+									}
+								}
+							],
+							"request": {
+								"auth": { "type": "noauth" },
+								"method": "POST",
+								"header": [{ "key": "Content-Type", "value": "application/json" }],
+								"body": {
+									"mode": "raw",
+									"raw": "{\n  \"files\": []\n}",
+									"options": { "raw": { "language": "json" } }
+								},
+								"url": {
+									"raw": "{{fl_base_url}}{{api_prefix}}/fl/assess",
+									"host": ["{{fl_base_url}}"],
+									"path": ["api", "v1", "fl", "assess"]
+								}
+							}
+						}
+					]
+				},
+				{
+					"name": "Via API Proxy",
+					"description": "Test the FL service through the main API reverse proxy on port 8000.",
+					"item": [
+						{
+							"name": "FL Health (via proxy)",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"exec": [
+											"pm.test('Status 200', () => pm.response.to.have.status(200));",
+											"pm.test('Engine loaded', () => pm.expect(pm.response.json().engine_loaded).to.be.true);"
+										],
+										"type": "text/javascript"
+									}
+								}
+							],
+							"request": {
+								"auth": { "type": "noauth" },
+								"method": "GET",
+								"header": [],
+								"url": {
+									"raw": "{{base_url}}/api/v1/fl/health",
+									"host": ["{{base_url}}"],
+									"path": ["api", "v1", "fl", "health"]
+								},
+								"description": "FL health check through the main API proxy."
+							}
+						},
+						{
+							"name": "FL Assess (via proxy)",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"exec": [
+											"pm.test('Status 200', () => pm.response.to.have.status(200));",
+											"const j = pm.response.json();",
+											"pm.test('Has results', () => pm.expect(j.file_results).to.be.an('array'));",
+											"pm.test('Has summary', () => pm.expect(j.project_summary).to.have.property('overall_risk_level'));"
+										],
+										"type": "text/javascript"
+									}
+								}
+							],
+							"request": {
+								"auth": { "type": "noauth" },
+								"method": "POST",
+								"header": [{ "key": "Content-Type", "value": "application/json" }],
+								"body": {
+									"mode": "raw",
+									"raw": "{\n  \"project_id\": \"proxy-test\",\n  \"files\": [\n    { \"file_path\": \"src/Main.java\", \"defect_probability\": 0.72, \"severity_score\": 0.6, \"security_score\": 0.3 }\n  ]\n}",
+									"options": { "raw": { "language": "json" } }
+								},
+								"url": {
+									"raw": "{{base_url}}/api/v1/fl/assess",
+									"host": ["{{base_url}}"],
+									"path": ["api", "v1", "fl", "assess"]
+								},
+								"description": "FL risk assessment through the main API proxy on port 8000."
+							}
+						}
+					]
+				}
+			]
+		},
+		{
+			"name": "Complete Workflow",
+			"description": "End-to-end workflow: Signup -> Verify -> Connect GitHub -> List Repos -> Create Project -> Analyze (Metrics + SCA) -> Poll -> ML Predict -> Risk Assessment (ML + SCA + FL) -> Delete Project",
+			"item": [
+				{
+					"name": "1. Signup with Email",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"pm.test('Status 202', () => pm.response.to.have.status(202));",
+									"console.log('Check your email for OTP, then run step 2');"
+								],
+								"type": "text/javascript"
+							}
+						}
+					],
+					"request": {
+						"auth": { "type": "noauth" },
+						"method": "POST",
+						"header": [{ "key": "Content-Type", "value": "application/json" }],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"email\": \"workflow@example.com\",\n  \"password\": \"Workflow@2026\",\n  \"first_name\": \"Work\",\n  \"last_name\": \"Flow\"\n}"
+						},
+						"url": {
+							"raw": "{{base_url}}/api/v1/auth/signup/email",
+							"host": ["{{base_url}}"],
+							"path": ["api", "v1", "auth", "signup", "email"]
+						}
+					}
+				},
+				{
+					"name": "2. Verify OTP",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"pm.test('Status 201', () => pm.response.to.have.status(201));",
+									"const j = pm.response.json();",
+									"pm.collectionVariables.set('access_token', j.access_token);",
+									"pm.collectionVariables.set('refresh_token', j.refresh_token);",
+									"console.log('Step 2 complete - tokens saved');"
+								],
+								"type": "text/javascript"
+							}
+						}
+					],
+					"request": {
+						"auth": { "type": "noauth" },
+						"method": "POST",
+						"header": [{ "key": "Content-Type", "value": "application/json" }],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"email\": \"workflow@example.com\",\n  \"otp\": \"PASTE_OTP_HERE\"\n}"
+						},
+						"url": {
+							"raw": "{{base_url}}/api/v1/auth/signup/email/verify",
+							"host": ["{{base_url}}"],
+							"path": ["api", "v1", "auth", "signup", "email", "verify"]
+						}
+					}
+				},
+				{
+					"name": "3. Get Current User",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"pm.test('Status 200', () => pm.response.to.have.status(200));",
+									"console.log('Step 3 complete - user info retrieved');"
+								],
+								"type": "text/javascript"
+							}
+						}
+					],
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{base_url}}/api/v1/auth/me",
+							"host": ["{{base_url}}"],
+							"path": ["api", "v1", "auth", "me"]
+						}
+					}
+				},
+				{
+					"name": "4. Connect GitHub (Browser)",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{base_url}}/api/v1/auth/github/connect",
+							"host": ["{{base_url}}"],
+							"path": ["api", "v1", "auth", "github", "connect"]
+						},
+						"description": "Open in browser to connect GitHub. Then run step 5 with code/state from callback."
+					}
+				},
+				{
+					"name": "5. GitHub Connect Callback",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"pm.test('Status 200 or 302', () => {",
+									"    pm.expect(pm.response.code).to.be.oneOf([200, 302]);",
+									"});",
+									"console.log('Step 5 complete - GitHub connected');"
+								],
+								"type": "text/javascript"
+							}
+						}
+					],
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{base_url}}/api/v1/auth/github/connect/callback?code=PASTE_CODE&state=PASTE_STATE",
+							"host": ["{{base_url}}"],
+							"path": ["api", "v1", "auth", "github", "connect", "callback"],
+							"query": [
+								{ "key": "code", "value": "PASTE_CODE" },
+								{ "key": "state", "value": "PASTE_STATE" }
+							]
+						}
+					}
+				},
+				{
+					"name": "6. List GitHub Repos",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"pm.test('Status 200', () => pm.response.to.have.status(200));",
+									"const repos = pm.response.json();",
+									"if (repos.length > 0) {",
+									"    const repo = repos[0];",
+									"    const parts = repo.full_name.split('/');",
+									"    pm.collectionVariables.set('test_owner', parts[0]);",
+									"    pm.collectionVariables.set('test_repo', parts[1]);",
+									"    pm.collectionVariables.set('test_repo_full', repo.full_name);",
+									"}",
+									"console.log('Step 6 complete - repos listed');"
+								],
+								"type": "text/javascript"
+							}
+						}
+					],
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{base_url}}/api/v1/projects/github/repos",
+							"host": ["{{base_url}}"],
+							"path": ["api", "v1", "projects", "github", "repos"]
+						}
+					}
+				},
+				{
+					"name": "7. List Branches",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"pm.test('Status 200', () => pm.response.to.have.status(200));",
+									"const branches = pm.response.json();",
+									"if (branches.length > 0) {",
+									"    pm.collectionVariables.set('test_branch', branches[0].name);",
+									"}",
+									"console.log('Step 7 complete - branches listed');"
+								],
+								"type": "text/javascript"
+							}
+						}
+					],
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{base_url}}/api/v1/projects/github/repos/{{test_owner}}/{{test_repo}}/branches",
+							"host": ["{{base_url}}"],
+							"path": ["api", "v1", "projects", "github", "repos", "{{test_owner}}", "{{test_repo}}", "branches"]
+						}
+					}
+				},
+				{
+					"name": "8. Create Project",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"pm.test('Status 201', () => pm.response.to.have.status(201));",
+									"const j = pm.response.json();",
+									"pm.collectionVariables.set('project_id', j.id);",
+									"console.log('Step 8 complete - project created:', j.id);"
+								],
+								"type": "text/javascript"
+							}
+						}
+					],
+					"request": {
+						"method": "POST",
+						"header": [{ "key": "Content-Type", "value": "application/json" }],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"name\": \"Workflow Test Project\",\n  \"repo_full_name\": \"{{test_repo_full}}\",\n  \"branch\": \"{{test_branch}}\"\n}"
+						},
+						"url": {
+							"raw": "{{base_url}}/api/v1/projects",
+							"host": ["{{base_url}}"],
+							"path": ["api", "v1", "projects"]
+						}
+					}
+				},
+				{
+					"name": "9. Analyze Project (Metrics + SCA)",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"pm.test('Status 202', () => pm.response.to.have.status(202));",
+									"const j = pm.response.json();",
+									"if (j.scan_id) {",
+									"    pm.collectionVariables.set('scan_id', j.scan_id);",
+									"    console.log('SCA scan started:', j.scan_id);",
+									"}",
+									"console.log('Step 9 complete - analysis started. Poll steps 10 & 11.');"
+								],
+								"type": "text/javascript"
+							}
+						}
+					],
+					"request": {
+						"method": "POST",
+						"header": [],
+						"url": {
+							"raw": "{{base_url}}/api/v1/projects/{{project_id}}/analyze",
+							"host": ["{{base_url}}"],
+							"path": ["api", "v1", "projects", "{{project_id}}", "analyze"]
+						},
+						"description": "Triggers metrics extraction + SCA scan. Returns 202 with scan_id."
+					}
+				},
+				{
+					"name": "10. Poll Metrics Extraction Status",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"pm.test('Status 200', () => pm.response.to.have.status(200));",
+									"const j = pm.response.json();",
+									"console.log('Extraction — total:', j.total, '| completed:', j.completed, '| pending:', j.pending, '| failed:', j.failed);",
+									"if (j.pending > 0) console.log('Still processing. Re-run this step until pending === 0.');",
+									"else console.log('Step 10 complete - extraction done.');"
+								],
+								"type": "text/javascript"
+							}
+						}
+					],
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{base_url}}/api/v1/projects/{{project_id}}/metrics/status",
+							"host": ["{{base_url}}"],
+							"path": ["api", "v1", "projects", "{{project_id}}", "metrics", "status"]
+						},
+						"description": "Poll until pending === 0."
+					}
+				},
+				{
+					"name": "11. Poll SCA Scan Status",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"pm.test('Status 200', () => pm.response.to.have.status(200));",
+									"const j = pm.response.json();",
+									"console.log('SCA status:', j.status, '| progress:', j.progress || 'n/a');",
+									"if (j.status === 'completed') {",
+									"    console.log('Step 11 complete - SCA done. fuzzy_inputs:', JSON.stringify(j.fuzzy_inputs));",
+									"} else {",
+									"    console.log('SCA still running... re-run this step.');",
+									"}"
+								],
+								"type": "text/javascript"
+							}
+						}
+					],
+					"request": {
+						"auth": { "type": "noauth" },
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{base_url}}/api/v1/sca/scan/{{scan_id}}",
+							"host": ["{{base_url}}"],
+							"path": ["api", "v1", "sca", "scan", "{{scan_id}}"]
+						},
+						"description": "Poll until status is 'completed'."
+					}
+				},
+				{
+					"name": "12. Get Project Metrics",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"pm.test('Status 200', () => pm.response.to.have.status(200));",
+									"const j = pm.response.json();",
+									"pm.test('Response is array', () => pm.expect(j).to.be.an('array'));",
+									"const completed = j.filter(f => f.status === 'COMPLETED').length;",
+									"console.log('Step 12 complete - files:', j.length, '| completed:', completed);"
+								],
+								"type": "text/javascript"
+							}
+						}
+					],
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{base_url}}/api/v1/projects/{{project_id}}/metrics",
+							"host": ["{{base_url}}"],
+							"path": ["api", "v1", "projects", "{{project_id}}", "metrics"]
+						}
+					}
+				},
+				{
+					"name": "13. ML Predict (optional standalone check)",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"pm.test('Status is 200 or expected error', () => {",
+									"    pm.expect([200, 404, 409, 422]).to.include(pm.response.code);",
+									"});",
+									"if (pm.response.code === 200) {",
+									"    const j = pm.response.json();",
+									"    console.log('Step 13 complete - ML predictions:', j.predictions.length, 'files');",
+									"} else {",
+									"    console.log('ML not ready:', pm.response.json().detail);",
+									"}"
+								],
+								"type": "text/javascript"
+							}
+						}
+					],
+					"request": {
+						"method": "POST",
+						"header": [],
+						"url": {
+							"raw": "{{base_url}}/api/v1/projects/{{project_id}}/predict",
+							"host": ["{{base_url}}"],
+							"path": ["api", "v1", "projects", "{{project_id}}", "predict"]
+						},
+						"description": "Optional: verify ML predictions independently before running the full risk assessment."
+					}
+				},
+				{
+					"name": "14. Risk Assessment (ML + SCA -> FL)",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"pm.test('Status is 200 or expected error', () => {",
+									"    pm.expect([200, 404, 409, 422, 503]).to.include(pm.response.code);",
+									"});",
+									"if (pm.response.code === 200) {",
+									"    const j = pm.response.json();",
+									"    pm.test('Has file_results', () => pm.expect(j.file_results).to.be.an('array'));",
+									"    pm.test('Has project_summary', () => {",
+									"        pm.expect(j.project_summary).to.have.property('overall_risk_level');",
+									"        pm.expect(j.project_summary).to.have.property('overall_risk_score');",
+									"    });",
+									"    pm.test('Each file has fuzzy details', () => {",
+									"        j.file_results.forEach(f => {",
+									"            pm.expect(f).to.have.property('risk_score');",
+									"            pm.expect(f).to.have.property('risk_level');",
+									"            pm.expect(f).to.have.property('confidence');",
+									"            pm.expect(f).to.have.property('memberships');",
+									"        });",
+									"    });",
+									"    console.log('Step 14 complete - Overall risk:', j.project_summary.overall_risk_level,",
+									"                '| score:', j.project_summary.overall_risk_score,",
+									"                '| files:', j.project_summary.total_files,",
+									"                '| HIGH:', j.project_summary.high_risk_count,",
+									"                '| MEDIUM:', j.project_summary.medium_risk_count,",
+									"                '| LOW:', j.project_summary.low_risk_count);",
+									"} else {",
+									"    console.log('Risk assessment not ready:', pm.response.json().detail);",
+									"}"
+								],
+								"type": "text/javascript"
+							}
+						}
+					],
+					"request": {
+						"method": "POST",
+						"header": [],
+						"url": {
+							"raw": "{{base_url}}/api/v1/projects/{{project_id}}/risk-assess?scan_id={{scan_id}}",
+							"host": ["{{base_url}}"],
+							"path": ["api", "v1", "projects", "{{project_id}}", "risk-assess"],
+							"query": [
+								{
+									"key": "scan_id",
+									"value": "{{scan_id}}",
+									"description": "SCA scan UUID for severity/security enrichment"
+								}
 							]
 						},
-						"description": "Calls proxied ML prediction endpoint POST /api/v1/ml/predict with a direct test payload."
-					},
-					"response": []
+						"description": "Full pipeline: ML predictions + SCA fuzzy_inputs -> FL fuzzy logic engine -> per-file risk levels + project summary."
+					}
+				},
+				{
+					"name": "15. Delete Project (cleanup)",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"pm.test('Status 204', () => pm.response.to.have.status(204));",
+									"console.log('Step 15 complete - workflow finished!');"
+								],
+								"type": "text/javascript"
+							}
+						}
+					],
+					"request": {
+						"method": "DELETE",
+						"header": [],
+						"url": {
+							"raw": "{{base_url}}/api/v1/projects/{{project_id}}",
+							"host": ["{{base_url}}"],
+							"path": ["api", "v1", "projects", "{{project_id}}"]
+						}
+					}
+				}
+			]
+		},
+		{
+			"name": "Health Checks",
+			"description": "Health endpoints for all services.",
+			"item": [
+				{
+					"name": "Main API Health",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"pm.test('Status 200', () => pm.response.to.have.status(200));",
+									"pm.test('Status is ok', () => {",
+									"    const j = pm.response.json();",
+									"    pm.expect(j.status).to.equal('ok');",
+									"});"
+								],
+								"type": "text/javascript"
+							}
+						}
+					],
+					"request": {
+						"auth": { "type": "noauth" },
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{base_url}}/health",
+							"host": ["{{base_url}}"],
+							"path": ["health"]
+						}
+					}
+				},
+				{
+					"name": "FL Service Health (direct)",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"pm.test('Status 200', () => pm.response.to.have.status(200));",
+									"const j = pm.response.json();",
+									"pm.test('Engine is loaded', () => pm.expect(j.engine_loaded).to.be.true);",
+									"pm.test('Status is ok', () => pm.expect(j.status).to.eql('ok'));"
+								],
+								"type": "text/javascript"
+							}
+						}
+					],
+					"request": {
+						"auth": { "type": "noauth" },
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{fl_base_url}}/health",
+							"host": ["{{fl_base_url}}"],
+							"path": ["health"]
+						}
+					}
+				},
+				{
+					"name": "FL Service Health (via proxy)",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"pm.test('Status 200', () => pm.response.to.have.status(200));",
+									"pm.test('Engine loaded', () => pm.expect(pm.response.json().engine_loaded).to.be.true);"
+								],
+								"type": "text/javascript"
+							}
+						}
+					],
+					"request": {
+						"auth": { "type": "noauth" },
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{base_url}}/api/v1/fl/health",
+							"host": ["{{base_url}}"],
+							"path": ["api", "v1", "fl", "health"]
+						}
+					}
 				}
 			]
 		}
 	]
 }
-
