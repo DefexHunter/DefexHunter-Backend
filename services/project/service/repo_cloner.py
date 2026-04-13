@@ -104,6 +104,13 @@ def _try_update(clone_dir: Path, branch: str, env: dict[str, str]) -> bool:
     Fetches the latest commit on *branch* and resets the working tree to it.
     Returns True on success, False if the caller must fall back to a full clone.
     """
+    # Refresh the remote URL with the current token before fetching.
+    subprocess.run(
+        ["git", "-C", str(clone_dir), "remote", "set-url", "origin",
+         _clone_url("/".join(clone_dir.parts[-3:-1]), github_token)],
+        capture_output=True, text=True, timeout=30,
+        env=_no_prompt_env(),
+    )
     fetch = subprocess.run(
         ["git", "-C", str(clone_dir), "fetch", "--depth", "1", "origin", branch],
         capture_output=True, text=True, timeout=300, env=env,
@@ -134,21 +141,16 @@ def _do_clone(repo_full_name: str, branch: str, commit_sha: str,
               github_token: str, clone_dir: Path) -> None:
     """Perform the clone or in-place update (blocking — run inside asyncio.to_thread)."""
 
-    clone_url = f"https://github.com/{repo_full_name}.git"
+    clone_url = _clone_url(repo_full_name, github_token)
 
     env = _build_git_env(github_token)
 
     if clone_dir.exists():
         if _try_update(clone_dir, branch, env):
             _write_last_sha(clone_dir, commit_sha)
-            logger.info(
-                "Updated existing clone: %s (sha=%s)", clone_dir, commit_sha[:8]
-            )
+            logger.info("Updated existing clone: %s (sha=%s)", clone_dir, commit_sha[:8])
             return
 
-        # In-place update failed — remove the stale clone and fall through to a
-        # fresh clone.  We hold the per-(repo, branch) lock at this point, so no
-        # concurrent task for the same directory can be affected.
         logger.info(
             "In-place update failed for %s; removing stale clone at %s",
             repo_full_name, clone_dir,

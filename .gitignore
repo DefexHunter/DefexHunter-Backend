@@ -27,9 +27,9 @@ env/
 ENV/
 
 # Environment
-.env
-.env.*
-!.env.example
+#.env
+#.env.*
+#!.env.example
 
 # IDE
 .vscode/
@@ -45,3 +45,4 @@ htmlcov/
 # Database
 *.db
 alembic/versions/*.pyc
+/services/ml/model/v1.pkl

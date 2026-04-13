@@ -56,6 +56,19 @@ def get_issue_statistics(issues: List[Dict[str, Any]]) -> Dict[str, Any]:
     }
 
 
+def get_fuzzy_inputs_by_file(
+    issues: List[Dict[str, Any]],
+) -> Dict[str, Dict[str, Any]]:
+    """Compute per-file normalised scores for the fuzzy-logic service."""
+    by_file: Dict[str, list] = defaultdict(list)
+    for issue in issues:
+        by_file[issue["file"]].append(issue)
+    return {
+        file_path: get_fuzzy_inputs(file_issues)
+        for file_path, file_issues in by_file.items()
+    }
+
+
 def get_fuzzy_inputs(
     issues: List[Dict[str, Any]],
     stats: Optional[Dict[str, Any]] = None,
