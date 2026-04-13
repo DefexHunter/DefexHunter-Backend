@@ -76,11 +76,29 @@ def _read_last_sha(clone_dir: Path) -> str | None:
     return None
 
 
+def _build_git_env(github_token: str) -> dict[str, str]:
+    """Build a non-interactive git environment.
+
+    When a GitHub token is available, authenticate via an HTTP header so git
+    operations can access private repos without embedding credentials in the URL.
+    """
+    env = os.environ.copy()
+    env["GIT_TERMINAL_PROMPT"] = "0"
+    env["GCM_INTERACTIVE"] = "Never"
+
+    if github_token:
+        env["GIT_CONFIG_COUNT"] = "1"
+        env["GIT_CONFIG_KEY_0"] = "http.extraHeader"
+        env["GIT_CONFIG_VALUE_0"] = f"Authorization: Bearer {github_token}"
+
+    return env
+
+
 def _write_last_sha(clone_dir: Path, sha: str) -> None:
     (clone_dir / ".last_sha").write_text(sha)
 
 
-def _try_update(clone_dir: Path, branch: str) -> bool:
+def _try_update(clone_dir: Path, branch: str, env: dict[str, str]) -> bool:
     """Try to update an existing shallow clone in-place via fetch/checkout.
 
     Fetches the latest commit on *branch* and resets the working tree to it.
@@ -88,7 +106,7 @@ def _try_update(clone_dir: Path, branch: str) -> bool:
     """
     fetch = subprocess.run(
         ["git", "-C", str(clone_dir), "fetch", "--depth", "1", "origin", branch],
-        capture_output=True, text=True, timeout=300,
+        capture_output=True, text=True, timeout=300, env=env,
     )
     if fetch.returncode != 0:
         logger.debug(
@@ -118,8 +136,10 @@ def _do_clone(repo_full_name: str, branch: str, commit_sha: str,
 
     clone_url = f"https://github.com/{repo_full_name}.git"
 
+    env = _build_git_env(github_token)
+
     if clone_dir.exists():
-        if _try_update(clone_dir, branch):
+        if _try_update(clone_dir, branch, env):
             _write_last_sha(clone_dir, commit_sha)
             logger.info(
                 "Updated existing clone: %s (sha=%s)", clone_dir, commit_sha[:8]
@@ -146,14 +166,6 @@ def _do_clone(repo_full_name: str, branch: str, commit_sha: str,
         str(clone_dir),
     ]
 
-    env = None
-    if github_token:
-        # Pass the token via git's env-var config mechanism so it is never
-        # embedded in the URL or visible in process listings (ps aux).
-        env = os.environ.copy()
-        env["GIT_CONFIG_COUNT"] = "1"
-        env["GIT_CONFIG_KEY_0"] = "http.extraHeader"
-        env["GIT_CONFIG_VALUE_0"] = f"Authorization: Bearer {github_token}"
 
     logger.info("Cloning %s@%s into %s", repo_full_name, branch, clone_dir)
     result = subprocess.run(cmd, capture_output=True, text=True, timeout=300, env=env)
