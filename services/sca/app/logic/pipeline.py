@@ -19,7 +19,7 @@ from ..repositories import sca as sca_repo
 
 from .repository import get_source
 from .analyzer import detect_language, process_issues
-from .parser import parse_sarif, get_issue_statistics, get_fuzzy_inputs
+from .parser import parse_sarif, get_issue_statistics, get_fuzzy_inputs, get_fuzzy_inputs_by_file
 from .llm import enrich_issues_with_llm
 from .languages import LANGUAGE_CONFIG
 
@@ -194,9 +194,10 @@ async def _run_pipeline(
         def _compute_stats():
             stats = get_issue_statistics(issues)
             fuzzy = get_fuzzy_inputs(issues, stats)
-            return stats, fuzzy
+            per_file_fuzzy = get_fuzzy_inputs_by_file(issues)
+            return stats, fuzzy, per_file_fuzzy
 
-        stats, fuzzy = await asyncio.to_thread(_compute_stats)
+        stats, fuzzy, per_file_fuzzy = await asyncio.to_thread(_compute_stats)
 
         report = await asyncio.to_thread(process_issues, issues, workspace)
 
@@ -224,6 +225,13 @@ async def _run_pipeline(
             "security_score": fuzzy["security_score"],
             "error_ratio": fuzzy["error_ratio"],
             "warning_ratio": fuzzy["warning_ratio"],
+            "per_file": {
+                fp: {
+                    "severity_score": v["severity_score"],
+                    "security_score": v["security_score"],
+                }
+                for fp, v in per_file_fuzzy.items()
+            },
         }
 
         await _persist_results(
