@@ -65,9 +65,35 @@ async def predict(
         )
 
     if response.status_code != 200:
+        # Try to extract a useful error message from the ML service without assuming
+        # that the response body is always JSON.
+        default_detail: str = "ML service returned an error."
+        detail: Any = default_detail
+
+        content_type = response.headers.get("content-type", "")
+        if "application/json" in content_type.lower():
+            try:
+                data = response.json()
+            except ValueError:
+                # Body is not valid JSON; fall back to text if available.
+                text = (response.text or "").strip()
+                if text:
+                    detail = text
+            else:
+                if isinstance(data, dict):
+                    detail = data.get("detail", default_detail)
+                else:
+                    # Non-dict JSON; use it directly as detail.
+                    detail = data
+        else:
+            # Non-JSON response; use plain text body if present.
+            text = (response.text or "").strip()
+            if text:
+                detail = text
+
         raise HTTPException(
             status_code=response.status_code,
-            detail=response.json().get("detail", "ML service returned an error."),
+            detail=detail,
         )
 
     return response.json()

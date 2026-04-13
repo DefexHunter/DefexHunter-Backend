@@ -81,6 +81,9 @@ class Settings(BaseSettings):
     # Layout: {REPO_WORKSPACE_DIR}/{owner}/{repo}/{branch}/
     REPO_WORKSPACE_DIR: str = "/data/repos"
 
+    # Local storage for user-uploaded profile pictures
+    PROFILE_PICTURE_DIR: str = "data/profile_pictures"
+
     # Microservice URLs
     SCA_SERVICE_URL: str = "http://localhost:8001"
     ML_SERVICE_URL: str = "http://localhost:8003"

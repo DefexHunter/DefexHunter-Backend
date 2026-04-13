@@ -59,7 +59,8 @@ def _build_rows(
             project_id=project_id,
             file_path=rel_path,
             commit_sha=commit_sha,
-            metrics_json=metrics,
+            # Keep canonical file path in the dedicated DB column only.
+            metrics_json={k: v for k, v in metrics.items() if k != "file_path"},
             function_metrics=func_metrics,
             status=ExtractionStatus.COMPLETED,
             created_at=datetime.now(timezone.utc),
