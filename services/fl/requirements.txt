@@ -6,5 +6,5 @@ scikit-fuzzy==0.5.0
 numpy==1.26.4
 scipy==1.14.1
 python-dotenv==1.0.1
-packaging
-networkx
+packaging==24.1
+networkx==3.3
