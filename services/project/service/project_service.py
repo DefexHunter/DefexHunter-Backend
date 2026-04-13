@@ -1,6 +1,8 @@
 """Project service — business logic for project CRUD and GitHub integration."""
 
 import uuid
+from collections import defaultdict
+from datetime import UTC, datetime, timedelta
 
 from fastapi import HTTPException, status
 from sqlalchemy.exc import IntegrityError
@@ -16,6 +18,19 @@ from services.project.schemas.project import (
     ProjectCreate,
     ProjectRead,
 )
+from services.project.schemas.insights import (
+    ActivityFeed,
+    ActivityFeedItem,
+    CommitActivity,
+    CommitActivityPoint,
+    ContributorItem,
+    IssuePrStats,
+    LanguageDistribution,
+    LanguageSlice,
+    RepositoryInsights,
+    RepositorySummary,
+    TopContributors,
+)
 from services.project.service import github_client
 
 
@@ -30,6 +45,47 @@ def _get_github_token(user: User) -> str:
             detail="Connect your GitHub account first (POST /auth/github).",
         )
     return decrypt_github_token(user.github_token_encrypted)
+
+
+def _relative_time(dt: datetime | None) -> str | None:
+    if dt is None:
+        return None
+    now = datetime.now(UTC)
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=UTC)
+    delta = now - dt
+    if delta.total_seconds() < 60:
+        return "just now"
+    if delta.total_seconds() < 3600:
+        mins = int(delta.total_seconds() // 60)
+        return f"{mins} minute{'s' if mins != 1 else ''} ago"
+    if delta.total_seconds() < 86400:
+        hrs = int(delta.total_seconds() // 3600)
+        return f"{hrs} hour{'s' if hrs != 1 else ''} ago"
+    days = int(delta.total_seconds() // 86400)
+    return f"{days} day{'s' if days != 1 else ''} ago"
+
+
+def _event_to_action(event: dict) -> tuple[str, str | None]:
+    event_type = event.get("type", "UnknownEvent")
+    payload = event.get("payload") or {}
+
+    if event_type == "PushEvent":
+        count = payload.get("size", 0)
+        return (f"pushed {count} commit{'s' if count != 1 else ''}", None)
+    if event_type == "IssuesEvent":
+        action = payload.get("action", "updated")
+        issue = payload.get("issue") or {}
+        title = issue.get("title")
+        return (f"{action} issue", title)
+    if event_type == "PullRequestEvent":
+        action = payload.get("action", "updated")
+        pr = payload.get("pull_request") or {}
+        title = pr.get("title")
+        return (f"{action} pull request", title)
+    if event_type == "PullRequestReviewEvent":
+        return ("reviewed a pull request", None)
+    return ("activity recorded", None)
 
 
 # ── GitHub read helpers ──────────────────────────────────────────
@@ -62,6 +118,118 @@ async def list_github_branches(
         GitHubBranchRead(name=b["name"], commit_sha=b["commit"]["sha"])
         for b in raw
     ]
+
+
+async def get_project_insights(
+    db: AsyncSession,
+    user: User,
+    project_id: uuid.UUID,
+    days: int = 30,
+    contributor_limit: int = 3,
+    feed_limit: int = 3,
+) -> RepositoryInsights:
+    project = await get_project(db, user, project_id)
+    token = _get_github_token(user)
+    owner, repo = project.repo_full_name.split("/", 1)
+
+    since = datetime.now(UTC) - timedelta(days=days)
+
+    repo_data = await github_client.get_repo(token, owner, repo)
+    languages = await github_client.get_languages(token, owner, repo)
+    total_commits = await github_client.get_total_commits(token, owner, repo, project.branch)
+    contributor_count = await github_client.get_contributor_count(token, owner, repo)
+    top_contributors = await github_client.list_top_contributors(
+        token, owner, repo, limit=contributor_limit
+    )
+    issue_pr_stats = await github_client.get_issues_pr_stats(token, owner, repo)
+    recent_events = await github_client.list_recent_events(token, owner, repo, limit=feed_limit)
+    files_count = await github_client.get_files_count(token, owner, repo, project.branch)
+    recent_commits = await github_client.list_commits_since(
+        token, owner, repo, project.branch, since=since
+    )
+
+    total_lang_bytes = sum(int(v) for v in languages.values())
+    language_slices: list[LanguageSlice] = []
+    for lang, amount in sorted(languages.items(), key=lambda x: x[1], reverse=True):
+        percentage = (float(amount) / total_lang_bytes * 100.0) if total_lang_bytes else 0.0
+        language_slices.append(
+            LanguageSlice(language=lang, bytes=int(amount), percentage=round(percentage, 2))
+        )
+
+    daily_counts: dict[str, int] = defaultdict(int)
+    for c in recent_commits:
+        raw_date = (c.get("commit") or {}).get("committer", {}).get("date")
+        if not raw_date:
+            continue
+        day = raw_date[:10]
+        daily_counts[day] += 1
+
+    points: list[CommitActivityPoint] = []
+    for i in range(days - 1, -1, -1):
+        day_dt = datetime.now(UTC) - timedelta(days=i)
+        day = day_dt.date().isoformat()
+        points.append(CommitActivityPoint(date=day, commits=daily_counts.get(day, 0)))
+
+    contributor_items = [
+        ContributorItem(
+            username=c.get("login") or c.get("name") or "unknown",
+            avatar_url=c.get("avatar_url"),
+            profile_url=c.get("html_url"),
+            commits=int(c.get("contributions", 0)),
+        )
+        for c in top_contributors[:contributor_limit]
+    ]
+
+    feed_items: list[ActivityFeedItem] = []
+    for event in recent_events[:feed_limit]:
+        action, title = _event_to_action(event)
+        created_at_raw = event.get("created_at")
+        if created_at_raw:
+            created_at = datetime.fromisoformat(created_at_raw.replace("Z", "+00:00"))
+        else:
+            created_at = datetime.now(UTC)
+        actor = (event.get("actor") or {}).get("login") or "unknown"
+        feed_items.append(
+            ActivityFeedItem(
+                id=str(event.get("id", "")),
+                actor=actor,
+                event_type=event.get("type", "UnknownEvent"),
+                action=action,
+                title=title,
+                created_at=created_at,
+            )
+        )
+
+    pushed_at_raw = repo_data.get("pushed_at")
+    pushed_at = (
+        datetime.fromisoformat(pushed_at_raw.replace("Z", "+00:00"))
+        if pushed_at_raw
+        else None
+    )
+
+    return RepositoryInsights(
+        project_id=project.id,
+        repo_full_name=project.repo_full_name,
+        branch=project.branch,
+        summary=RepositorySummary(
+            stars=int(repo_data.get("stargazers_count", 0)),
+            forks=int(repo_data.get("forks_count", 0)),
+            contributors=int(contributor_count),
+            total_commits=int(total_commits),
+            files_count=files_count,
+            last_commit_at=pushed_at,
+            last_commit_relative=_relative_time(pushed_at),
+        ),
+        languages=LanguageDistribution(total_bytes=total_lang_bytes, languages=language_slices),
+        activity=CommitActivity(days=days, points=points),
+        top_contributors=TopContributors(contributors=contributor_items),
+        issues_prs=IssuePrStats(
+            open_issues=int(issue_pr_stats.get("open_issues", 0)),
+            open_prs=int(issue_pr_stats.get("open_prs", 0)),
+            merged_prs=int(issue_pr_stats.get("merged_prs", 0)),
+        ),
+        feed=ActivityFeed(items=feed_items),
+    )
 
 
 # ── Project CRUD ─────────────────────────────────────────────────

@@ -16,6 +16,15 @@ from services.project.schemas.project import (
     ProjectCreate,
     ProjectRead,
 )
+from services.project.schemas.insights import (
+    ActivityFeed,
+    CommitActivity,
+    IssuePrStats,
+    LanguageDistribution,
+    RepositoryInsights,
+    RepositorySummary,
+    TopContributors,
+)
 from services.project.schemas.metrics import ExtractionStatusRead, FileMetricsRead
 from services.project.service import project_service
 from services.project.service import metrics_extractor
@@ -106,6 +115,131 @@ async def get_project(
     db: AsyncSession = Depends(get_db),
 ):
     return await project_service.get_project(db, current_user, project_id)
+
+
+@router.get(
+    "/{project_id}/insights",
+    response_model=RepositoryInsights,
+    summary="Get full repository insights dashboard data",
+)
+async def get_repository_insights(
+    project_id: uuid.UUID,
+    days: int = 30,
+    contributor_limit: int = 3,
+    feed_limit: int = 3,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    return await project_service.get_project_insights(
+        db,
+        current_user,
+        project_id,
+        days=max(1, min(days, 90)),
+        contributor_limit=max(1, min(contributor_limit, 10)),
+        feed_limit=max(1, min(feed_limit, 10)),
+    )
+
+
+@router.get(
+    "/{project_id}/insights/summary",
+    response_model=RepositorySummary,
+    summary="Get repository summary card metrics",
+)
+async def get_repository_summary(
+    project_id: uuid.UUID,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    insights = await project_service.get_project_insights(db, current_user, project_id)
+    return insights.summary
+
+
+@router.get(
+    "/{project_id}/insights/languages",
+    response_model=LanguageDistribution,
+    summary="Get repository language distribution",
+)
+async def get_repository_languages(
+    project_id: uuid.UUID,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    insights = await project_service.get_project_insights(db, current_user, project_id)
+    return insights.languages
+
+
+@router.get(
+    "/{project_id}/insights/activity",
+    response_model=CommitActivity,
+    summary="Get repository commit activity",
+)
+async def get_repository_activity(
+    project_id: uuid.UUID,
+    days: int = 30,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    insights = await project_service.get_project_insights(
+        db,
+        current_user,
+        project_id,
+        days=max(1, min(days, 90)),
+    )
+    return insights.activity
+
+
+@router.get(
+    "/{project_id}/insights/contributors",
+    response_model=TopContributors,
+    summary="Get top contributors",
+)
+async def get_repository_contributors(
+    project_id: uuid.UUID,
+    limit: int = 3,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    insights = await project_service.get_project_insights(
+        db,
+        current_user,
+        project_id,
+        contributor_limit=max(1, min(limit, 10)),
+    )
+    return insights.top_contributors
+
+
+@router.get(
+    "/{project_id}/insights/issues-prs",
+    response_model=IssuePrStats,
+    summary="Get open issues and pull-request stats",
+)
+async def get_repository_issue_pr_stats(
+    project_id: uuid.UUID,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    insights = await project_service.get_project_insights(db, current_user, project_id)
+    return insights.issues_prs
+
+
+@router.get(
+    "/{project_id}/insights/feed",
+    response_model=ActivityFeed,
+    summary="Get last repository activity events",
+)
+async def get_repository_feed(
+    project_id: uuid.UUID,
+    limit: int = 3,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    insights = await project_service.get_project_insights(
+        db,
+        current_user,
+        project_id,
+        feed_limit=max(1, min(limit, 10)),
+    )
+    return insights.feed
 
 
 @router.delete(
