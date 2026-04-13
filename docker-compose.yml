@@ -74,7 +74,7 @@ services:
     ports:
       - "8003:8003"
     volumes:
-      - ./services/ml/model:/app/model
+      - ./services/ml/model:/app/model:ro
 
   # ── FL (Fuzzy Logic) Service ─────────────────────────────────────────
   fl:
