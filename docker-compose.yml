@@ -39,7 +39,9 @@ services:
       POSTGRES_PASSWORD: postgres
       POSTGRES_DB: defexhunter_db
       REPO_WORKSPACE_DIR: /data/repos
+      SCA_SERVICE_URL: http://sca:8001
       ML_SERVICE_URL: http://ml:8003
+      FL_SERVICE_URL: http://fl:8004
     ports:
       - "8000:8000"
     volumes:
@@ -74,6 +76,59 @@ services:
     volumes:
       - ./services/ml/model:/app/model
 
+  # ── FL (Fuzzy Logic) Service ─────────────────────────────────────────
+  fl:
+    build:
+      context: ./services/fl
+      dockerfile: Dockerfile
+    container_name: defexhunter_fl
+    restart: always
+    env_file:
+      - ./services/fl/.env
+    ports:
+      - "8004:8004"
+
+  # ── SCA Database ───────────────────────────────────────────────────
+  sca-db:
+    image: postgres:16-alpine
+    container_name: defexhunter_sca_db
+    restart: always
+    environment:
+      POSTGRES_DB: sca_db
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: changeme
+    ports:
+      - "5433:5432"
+    volumes:
+      - sca_pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      retries: 5
+
+  # ── SCA Service ────────────────────────────────────────────────────
+  sca:
+    build:
+      context: ./services/sca
+      dockerfile: Dockerfile
+    image: services-sca-app:latest
+    container_name: defexhunter_sca
+    restart: always
+    depends_on:
+      sca-db:
+        condition: service_healthy
+    env_file:
+      - ./services/sca/.env
+    environment:
+      POSTGRES_SERVER: sca-db
+    ports:
+      - "8001:8001"
+    deploy:
+      resources:
+        limits:
+          memory: 8g
+
 volumes:
   postgres_data:
   repos_data:
+  sca_pg_data:
