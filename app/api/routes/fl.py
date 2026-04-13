@@ -14,7 +14,10 @@ UPSTREAM = settings.FL_SERVICE_URL.rstrip("/")
 @router.api_route("/{path:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE"])
 async def proxy_fl(path: str, request: Request):
     """Forward the incoming request to the FL service and relay the response."""
-    url = f"{UPSTREAM}{settings.API_V1_STR}/fl/{path}"
+    if path == "health":
+        url = f"{UPSTREAM}/health"
+    else:
+        url = f"{UPSTREAM}{settings.API_V1_STR}/fl/{path}"
 
     headers = dict(request.headers)
     headers.pop("host", None)
