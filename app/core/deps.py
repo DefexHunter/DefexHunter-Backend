@@ -98,7 +98,7 @@ async def inject_user_github_token(headers: dict[str, str]) -> None:
             if not encrypted_token:
                 return
 
-            headers["X-GitHub-Token"] = decrypt_github_token(encrypted_token)
+            headers["x-github-token"] = decrypt_github_token(encrypted_token)
     except (ValueError, JWTError):
         return
     except Exception:
