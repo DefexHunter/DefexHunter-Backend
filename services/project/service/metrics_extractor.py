@@ -107,7 +107,7 @@ async def run_extraction(
         async with cloned_repo(repo_full_name, branch, github_token) as clone_dir:
             try:
                 analyzed_commit_sha = git.Repo(clone_dir).head.commit.hexsha
-            except Exception:
+            except (git.exc.GitError, OSError):
                 logger.warning(
                     "Could not resolve cloned HEAD SHA for project=%s; using stored SHA",
                     project_id,
