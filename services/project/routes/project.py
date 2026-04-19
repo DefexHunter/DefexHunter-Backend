@@ -10,6 +10,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request,
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
+from app.core.security import decrypt_github_token
 from app.core.deps import get_db, get_current_user
 from services.auth.models.user import User
 from services.project.models.file_metrics import ExtractionStatus
@@ -329,12 +330,24 @@ async def analyze_project(
     http_client: httpx.AsyncClient | None = getattr(request.app.state, "http_client", None)
     scan_id: str | None = None
     if http_client is not None:
+        github_token: str | None = None
+        if token_encrypted:
+            try:
+                # Decrypt only at time-of-use for the outbound SCA request.
+                github_token = decrypt_github_token(token_encrypted)
+            except Exception:
+                raise HTTPException(
+                    status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                    detail="Stored GitHub token is invalid. Please reconnect your GitHub account.",
+                )
+
         try:
             sca_result = await sca_client.start_scan(
                 client=http_client,
                 sca_base_url=settings.SCA_SERVICE_URL,
                 api_prefix=settings.API_V1_STR,
                 repo_full_name=project.repo_full_name,
+                github_token=github_token,
                 enable_llm=True,
 
             )
