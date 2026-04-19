@@ -5,40 +5,42 @@ from services.diagram_validation.service.validators.base_validator import Abstra
 class ValidatorFactory:
     """Factory to create validators for diagram types"""
 
+    _BASE_PACKAGE = "services.diagram_validation.service.validators"
+
     _validator_sets = {
         'class': [
-            #'services.diagram_validation.validators.class_diagram_validators.naming_validator.NamingValidator',
-            'services.diagram_validation.validators.class_diagram_validators.structural_validator.StructuralValidator',
-            'services.diagram_validation.validators.class_diagram_validators.relationship_validator.RelationshipValidator',
-            'services.diagram_validation.validators.class_diagram_validators.semantic_validator.SemanticValidator',
-            'services.diagram_validation.validators.class_diagram_validators.completeness_validator.CompletenessValidator',
-            'services.diagram_validation.validators.class_diagram_validators.cohesion_coupling_validator.CohesionCouplingValidator',
+            #f'{_BASE_PACKAGE}.class_diagram_validators.naming_validator.NamingValidator',
+            f'{_BASE_PACKAGE}.class_diagram_validators.structural_validator.StructuralValidator',
+            f'{_BASE_PACKAGE}.class_diagram_validators.relationship_validator.RelationshipValidator',
+            f'{_BASE_PACKAGE}.class_diagram_validators.semantic_validator.SemanticValidator',
+            f'{_BASE_PACKAGE}.class_diagram_validators.completeness_validator.CompletenessValidator',
+            f'{_BASE_PACKAGE}.class_diagram_validators.cohesion_coupling_validator.CohesionCouplingValidator',
         ],
         'sequence': [
-            'services.diagram_validation.validators.sequence_diagram_validators.message_validator.MessageValidator',
-            'services.diagram_validation.validators.sequence_diagram_validators.lifeline_validator.LifelineValidator',
-            'services.diagram_validation.validators.sequence_diagram_validators.timing_validator.TimingValidator',
-            'services.diagram_validation.validators.sequence_diagram_validators.completeness_validator.CompletenessValidator',
-            'services.diagram_validation.validators.sequence_diagram_validators.fragment_validator.FragmentValidator',
-            'services.diagram_validation.validators.sequence_diagram_validators.sequence_flow_validator.SequenceFlowValidator',
-            'services.diagram_validation.validators.sequence_diagram_validators.activation_validator.ActivationValidator',
+            f'{_BASE_PACKAGE}.sequence_diagram_validators.message_validator.MessageValidator',
+            f'{_BASE_PACKAGE}.sequence_diagram_validators.lifeline_validator.LifelineValidator',
+            f'{_BASE_PACKAGE}.sequence_diagram_validators.timing_validator.TimingValidator',
+            f'{_BASE_PACKAGE}.sequence_diagram_validators.completeness_validator.CompletenessValidator',
+            f'{_BASE_PACKAGE}.sequence_diagram_validators.fragment_validator.FragmentValidator',
+            f'{_BASE_PACKAGE}.sequence_diagram_validators.sequence_flow_validator.SequenceFlowValidator',
+            f'{_BASE_PACKAGE}.sequence_diagram_validators.activation_validator.ActivationValidator',
         ],
         'activity': [
-            'services.diagram_validation.validators.activity_diagram_validators.flow_validator.FlowValidator',
-            'services.diagram_validation.validators.activity_diagram_validators.node_validator.NodeValidator',
-            'services.diagram_validation.validators.activity_diagram_validators.synchronization_validator.SynchronizationValidator',
-            'services.diagram_validation.validators.activity_diagram_validators.completeness_validator.CompletenessValidator',
-            'services.diagram_validation.validators.activity_diagram_validators.performance_validator.PerformanceValidator',
-            'services.diagram_validation.validators.activity_diagram_validators.loop_detection_validator.LoopDetectionValidator',
-            'services.diagram_validation.validators.activity_diagram_validators.guard_completeness_validator.GuardCompletenessValidator',
-            'services.diagram_validation.validators.activity_diagram_validators.exception_flow_validator.ExceptionFlowValidator',
-            'services.diagram_validation.validators.activity_diagram_validators.cyclomatic_complexity_validator.CyclomaticComplexityValidator',
+            f'{_BASE_PACKAGE}.activity_diagram_validators.flow_validator.FlowValidator',
+            f'{_BASE_PACKAGE}.activity_diagram_validators.node_validator.NodeValidator',
+            f'{_BASE_PACKAGE}.activity_diagram_validators.synchronization_validator.SynchronizationValidator',
+            f'{_BASE_PACKAGE}.activity_diagram_validators.completeness_validator.CompletenessValidator',
+            f'{_BASE_PACKAGE}.activity_diagram_validators.performance_validator.PerformanceValidator',
+            f'{_BASE_PACKAGE}.activity_diagram_validators.loop_detection_validator.LoopDetectionValidator',
+            f'{_BASE_PACKAGE}.activity_diagram_validators.guard_completeness_validator.GuardCompletenessValidator',
+            f'{_BASE_PACKAGE}.activity_diagram_validators.exception_flow_validator.ExceptionFlowValidator',
+            f'{_BASE_PACKAGE}.activity_diagram_validators.cyclomatic_complexity_validator.CyclomaticComplexityValidator',
         ],
         'usecase': [
-            'services.diagram_validation.validators.use_case_diagram_validators.actor_validator.ActorValidator',
-            'services.diagram_validation.validators.use_case_diagram_validators.use_case_validator.UseCaseValidator',
-            'services.diagram_validation.validators.use_case_diagram_validators.relationship_validator.RelationshipValidator',
-            'services.diagram_validation.validators.use_case_diagram_validators.completeness_validator.CompletenessValidator',
+            f'{_BASE_PACKAGE}.use_case_diagram_validators.actor_validator.ActorValidator',
+            f'{_BASE_PACKAGE}.use_case_diagram_validators.use_case_validator.UseCaseValidator',
+            f'{_BASE_PACKAGE}.use_case_diagram_validators.relationship_validator.RelationshipValidator',
+            f'{_BASE_PACKAGE}.use_case_diagram_validators.completeness_validator.CompletenessValidator',
         ],
     }
 
