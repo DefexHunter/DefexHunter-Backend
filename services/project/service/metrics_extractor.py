@@ -16,7 +16,7 @@ from services.project.service.jm1 import ParallelAnalyzer
 from services.project.service.jm1 import aggregate_file_metrics, normalize_path
 from services.project.models.file_metrics import FileMetrics, ExtractionStatus
 from services.project.repository import metrics_repository
-from services.project.service.repo_cloner import ensure_repo_cloned
+from services.project.service.clone_service import cloned_repo
 
 logger = logging.getLogger(__name__)
 
@@ -92,49 +92,42 @@ async def run_extraction(
         project_id, repo_full_name, branch, bool(github_token_encrypted),
     )
 
-    # Decrypt token (or empty string for public repos)
-    github_token = ""
-    if github_token_encrypted:
-        try:
-            github_token = decrypt_github_token(github_token_encrypted)
-        except Exception:
-            logger.warning(
-                "Could not decrypt GitHub token for project=%s",
+    try:
+        # Decrypt only when we are about to clone.
+        github_token: str | None = None
+        if github_token_encrypted:
+            try:
+                github_token = decrypt_github_token(github_token_encrypted)
+            except Exception:
+                raise RuntimeError("Could not decrypt stored GitHub token.") from None
+
+        # ── Step 1: Clone into a temporary directory (always cleaned up) ─────
+        async with cloned_repo(repo_full_name, branch, github_token) as clone_dir:
+            # ── Step 2: Run JM1 analysis (CPU-bound → thread) ────────────────
+            logger.info("Running JM1 analysis on %s", clone_dir)
+            analyzer = ParallelAnalyzer()
+            results = await asyncio.to_thread(analyzer.analyze, str(clone_dir))
+
+            if not results:
+                logger.warning("No files analyzed for project=%s", project_id)
+                return
+
+            # ── Step 3: Aggregate file-level metrics ─────────────────────────
+            file_metrics_dict = aggregate_file_metrics(results)
+            results_by_path = {normalize_path(r.file_path): r for r in results if not r.error}
+            rows = _build_rows(
                 project_id,
-                exc_info=True,
+                commit_sha,
+                file_metrics_dict,
+                results_by_path,
+                clone_dir,
             )
 
-    logger.warning(
-        "Token after decryption for project=%s: present=%s length=%d",
-        project_id, bool(github_token), len(github_token),
-    )
-
-    try:
-        # ── Step 1: Ensure repo is cloned / up-to-date ──────────────────────
-        clone_dir: Path = await asyncio.to_thread(
-            ensure_repo_cloned,
-            repo_full_name, branch, commit_sha, github_token,
-        )
-
-        # ── Step 2: Run JM1 analysis (CPU-bound → thread) ───────────────────
-        logger.info("Running JM1 analysis on %s", clone_dir)
-        analyzer = ParallelAnalyzer()
-        results = await asyncio.to_thread(analyzer.analyze, str(clone_dir))
-
-        if not results:
-            logger.warning("No files analyzed for project=%s", project_id)
-            return
-
-        # ── Step 3: Aggregate file-level metrics ─────────────────────────────
-        file_metrics_dict = aggregate_file_metrics(results)
-        results_by_path = {normalize_path(r.file_path): r for r in results if not r.error}
-        rows = _build_rows(project_id, commit_sha, file_metrics_dict, results_by_path, clone_dir)
-
-        # ── Step 4: Persist to DB ────────────────────────────────────────────
-        async with SessionLocal() as db:
-            await metrics_repository.delete_by_project(db, project_id)
-            await metrics_repository.bulk_upsert(db, rows)
-            await db.commit()
+            # ── Step 4: Persist to DB ────────────────────────────────────────
+            async with SessionLocal() as db:
+                await metrics_repository.delete_by_project(db, project_id)
+                await metrics_repository.bulk_upsert(db, rows)
+                await db.commit()
 
         logger.info(
             "Metrics extraction complete for project=%s: %d files",
