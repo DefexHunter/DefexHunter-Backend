@@ -27,7 +27,7 @@ def _get_github_token(user: User) -> str:
     if not user.github_token_encrypted:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="Connect your GitHub account first (POST /auth/github).",
+            detail="Connect your GitHub account first (GET /auth/github/connect).",
         )
     return decrypt_github_token(user.github_token_encrypted)
 
