@@ -10,6 +10,7 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
+import git
 from app.core.security import decrypt_github_token
 from app.db.session import SessionLocal
 from services.project.service.jm1 import ParallelAnalyzer
@@ -91,6 +92,7 @@ async def run_extraction(
         "Starting metrics extraction for project=%s repo=%s@%s token_encrypted_present=%s",
         project_id, repo_full_name, branch, bool(github_token_encrypted),
     )
+    analyzed_commit_sha = commit_sha
 
     try:
         # Decrypt only when we are about to clone.
@@ -103,6 +105,14 @@ async def run_extraction(
 
         # ── Step 1: Clone into a temporary directory (always cleaned up) ─────
         async with cloned_repo(repo_full_name, branch, github_token) as clone_dir:
+            try:
+                analyzed_commit_sha = git.Repo(clone_dir).head.commit.hexsha
+            except Exception:
+                logger.warning(
+                    "Could not resolve cloned HEAD SHA for project=%s; using stored SHA",
+                    project_id,
+                )
+
             # ── Step 2: Run JM1 analysis (CPU-bound → thread) ────────────────
             logger.info("Running JM1 analysis on %s", clone_dir)
             analyzer = ParallelAnalyzer()
@@ -117,7 +127,7 @@ async def run_extraction(
             results_by_path = {normalize_path(r.file_path): r for r in results if not r.error}
             rows = _build_rows(
                 project_id,
-                commit_sha,
+                analyzed_commit_sha,
                 file_metrics_dict,
                 results_by_path,
                 clone_dir,
@@ -144,7 +154,7 @@ async def run_extraction(
                 id=uuid.uuid4(),
                 project_id=project_id,
                 file_path="__extraction_error__",
-                commit_sha=commit_sha,
+                commit_sha=analyzed_commit_sha,
                 metrics_json=None,
                 function_metrics=None,
                 status=ExtractionStatus.FAILED,
@@ -153,4 +163,3 @@ async def run_extraction(
             )
             db.add(failed_row)
             await db.commit()
-
