@@ -109,8 +109,8 @@ async def run_extraction(
                 analyzed_commit_sha = git.Repo(clone_dir).head.commit.hexsha
             except (git.exc.GitError, OSError) as exc:
                 logger.warning(
-                    "Could not resolve cloned HEAD SHA for project=%s; using stored SHA: %s",
-                    project_id, exc,
+                    "Could not resolve cloned HEAD SHA for project=%s; using stored SHA: %s: %s",
+                    project_id, type(exc).__name__, exc,
                 )
 
             # ── Step 2: Run JM1 analysis (CPU-bound → thread) ────────────────
