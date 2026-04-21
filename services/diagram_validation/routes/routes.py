@@ -1,6 +1,6 @@
 """Diagram validation API routes"""
-from fastapi import APIRouter
-from pydantic import BaseModel, Field
+from fastapi import APIRouter, UploadFile, File, Form
+from pydantic import BaseModel
 from typing import Optional, List
 from datetime import datetime
 import uuid
@@ -24,32 +24,7 @@ from services.diagram_validation.service.parsers.parser_factory import ParserFac
 router = APIRouter(prefix="/diagram-validation", tags=["Diagram Validation"])
 
 
-# Request/Response Models
-class DiagramValidationRequest(BaseModel):
-    """Request model for diagram validation"""
-    diagram_content: str = Field(
-        ...,
-        description="Raw diagram content",
-        min_length=10,
-        max_length=100000
-    )
-    diagram_name: Optional[str] = Field(
-        "diagram",
-        description="Optional diagram name",
-        max_length=255
-    )
-    format: Optional[str] = Field(
-        None,
-        description="Diagram format: 'plantuml', 'mermaid', or 'xmi'",
-        max_length=20
-    )
-    diagram_type: Optional[str] = Field(
-        None,
-        description="Diagram type: 'class', 'sequence', 'activity', or 'usecase'",
-        max_length=20
-    )
-
-
+# Response Models
 class DiagramValidationResponse(BaseModel):
     """Response model for diagram validation"""
     detected_format: Optional[str] = None
@@ -124,11 +99,22 @@ def get_type_detector():
 
 
 @router.post("/validate", response_model=DiagramValidationResponse)
-async def validate_diagram(request: DiagramValidationRequest):
+async def validate_diagram(
+    diagram_file: UploadFile = File(..., description="UTF-8 text file containing diagram content"),
+    diagram_name: Optional[str] = Form("diagram"),
+    format: Optional[str] = Form(
+        None,
+        description="Diagram format: 'plantuml', 'mermaid', or 'xmi'"
+    ),
+    diagram_type: Optional[str] = Form(
+        None,
+        description="Diagram type: 'class', 'sequence', 'activity', or 'usecase'"
+    )
+):
     """
-    Validate a UML diagram with automatic format and type detection.
+    Validate a UML diagram from uploaded text file with automatic format and type detection.
 
-    - **diagram_content**: Raw diagram text content
+    - **diagram_file**: `.txt` file containing raw diagram text content
     - **diagram_name**: Optional name for the diagram
     - **format**: Optional manual format specification (plantuml, mermaid, xmi)
     - **diagram_type**: Optional manual type specification (class, sequence, activity, usecase)
@@ -137,9 +123,64 @@ async def validate_diagram(request: DiagramValidationRequest):
     """
     detected_format = None
     detected_type = None
-    detection_method = "manual" if (request.format or request.diagram_type) else "auto"
+    detection_method = "manual" if (format or diagram_type) else "auto"
 
     try:
+        # Step 0: Validate and read uploaded file
+        if not diagram_file.filename:
+            return DiagramValidationResponse(
+                detected_format=None,
+                detected_type=None,
+                detection_method=detection_method,
+                detection_successful=False,
+                error="No file name provided",
+                suggestion="Upload a valid .txt file containing diagram text"
+            )
+
+        if not diagram_file.filename.lower().endswith(".txt"):
+            return DiagramValidationResponse(
+                detected_format=None,
+                detected_type=None,
+                detection_method=detection_method,
+                detection_successful=False,
+                error=f"Invalid file type '{diagram_file.filename}'",
+                suggestion="Please upload a .txt file containing diagram text"
+            )
+
+        raw_bytes = await diagram_file.read()
+
+        try:
+            diagram_content = raw_bytes.decode("utf-8", errors="strict").strip()
+        except UnicodeDecodeError:
+            return DiagramValidationResponse(
+                detected_format=None,
+                detected_type=None,
+                detection_method=detection_method,
+                detection_successful=False,
+                error="File decode error",
+                suggestion="Upload a UTF-8 encoded .txt file"
+            )
+
+        if len(diagram_content) < 10:
+            return DiagramValidationResponse(
+                detected_format=None,
+                detected_type=None,
+                detection_method=detection_method,
+                detection_successful=False,
+                error="Diagram content too short",
+                suggestion="Ensure uploaded text has at least 10 characters"
+            )
+
+        if len(diagram_content) > 100000:
+            return DiagramValidationResponse(
+                detected_format=None,
+                detected_type=None,
+                detection_method=detection_method,
+                detection_successful=False,
+                error="Diagram content too large",
+                suggestion="Limit uploaded diagram content to 100000 characters"
+            )
+
         format_detector = get_format_detector()
         type_detector = get_type_detector()
         validation_engine = get_validation_engine()
@@ -147,9 +188,13 @@ async def validate_diagram(request: DiagramValidationRequest):
         fuzzy_classifier = get_fuzzy_classifier()
 
         # Step 1: Determine format
-        if request.format:
-            detected_format = request.format.lower()
-            valid_formats = [DiagramFormat.PLANTUML.value, DiagramFormat.MERMAID.value, DiagramFormat.XMI.value]
+        if format:
+            detected_format = format.lower().strip()
+            valid_formats = [
+                DiagramFormat.PLANTUML.value,
+                DiagramFormat.MERMAID.value,
+                DiagramFormat.XMI.value
+            ]
             if detected_format not in valid_formats:
                 return DiagramValidationResponse(
                     detected_format=detected_format,
@@ -160,7 +205,7 @@ async def validate_diagram(request: DiagramValidationRequest):
                     suggestion=f"Valid formats: {', '.join(valid_formats)}"
                 )
         else:
-            detected_format = format_detector.detect_format(request.diagram_content)
+            detected_format = format_detector.detect_format(diagram_content)
             if not detected_format:
                 return DiagramValidationResponse(
                     detected_format=None,
@@ -172,10 +217,14 @@ async def validate_diagram(request: DiagramValidationRequest):
                 )
 
         # Step 2: Determine diagram type
-        if request.diagram_type:
-            detected_type = request.diagram_type.lower()
-            valid_types = [DiagramType.CLASS.value, DiagramType.SEQUENCE.value,
-                           DiagramType.ACTIVITY.value, DiagramType.USECASE.value]
+        if diagram_type:
+            detected_type = diagram_type.lower().strip()
+            valid_types = [
+                DiagramType.CLASS.value,
+                DiagramType.SEQUENCE.value,
+                DiagramType.ACTIVITY.value,
+                DiagramType.USECASE.value
+            ]
             if detected_type not in valid_types:
                 return DiagramValidationResponse(
                     detected_format=detected_format,
@@ -186,12 +235,12 @@ async def validate_diagram(request: DiagramValidationRequest):
                     suggestion=f"Valid types: {', '.join(valid_types)}"
                 )
         else:
-            detected_type = type_detector.detect_type(request.diagram_content, detected_format)
+            detected_type = type_detector.detect_type(diagram_content, detected_format)
             if not detected_type:
                 return DiagramValidationResponse(
                     detected_format=detected_format,
                     detected_type=None,
-                    detection_method="auto" if not request.format else "partial",
+                    detection_method="auto" if not format else "partial",
                     detection_successful=False,
                     error="Could not auto-detect diagram type",
                     suggestion="Please specify 'diagram_type' manually: 'class', 'sequence', 'activity', or 'usecase'"
@@ -199,57 +248,61 @@ async def validate_diagram(request: DiagramValidationRequest):
 
         # Step 3: Validate diagram
         result = validation_engine.validate(
-            content=request.diagram_content,
+            content=diagram_content,
             diagram_type=detected_type,
             format=detected_format
         )
 
-        diagram = result['diagram']
-        violations = result['violations']
+        diagram = result["diagram"]
+        violations = result["violations"]
 
         # Step 4: Calculate metrics
         score_data = defect_scorer.calculate_score(violations)
 
         metrics = MetricsResponse(complexity_score=0.0)
-        if detected_type == 'class':
+        if detected_type == DiagramType.CLASS.value:
             complexity_data = defect_scorer.calculate_complexity(diagram)
             metrics = MetricsResponse(**complexity_data)
 
         # Step 5: Risk assessment
         risk_result = fuzzy_classifier.classify_risk(
-            defect_score=score_data['total_score'],
+            defect_score=score_data["total_score"],
             complexity_score=metrics.complexity_score
         )
 
         risk_level_map = {
-            'low': RiskLevel.LOW,
-            'medium': RiskLevel.MEDIUM,
-            'high': RiskLevel.HIGH
+            "low": RiskLevel.LOW,
+            "medium": RiskLevel.MEDIUM,
+            "high": RiskLevel.HIGH
         }
-        risk_level = risk_level_map.get(risk_result['risk_level'].lower(), RiskLevel.MEDIUM)
+        risk_level = risk_level_map.get(
+            str(risk_result.get("risk_level", "medium")).lower(),
+            RiskLevel.MEDIUM
+        )
 
         # Step 6: Build summary
         summary = ValidationSummary(
             total_violations=len(violations),
-            high=score_data['severity_counts']['high'],
-            medium=score_data['severity_counts']['medium'],
-            low=score_data['severity_counts']['low'],
-            defect_score=float(score_data['total_score']),
+            high=score_data["severity_counts"]["high"],
+            medium=score_data["severity_counts"]["medium"],
+            low=score_data["severity_counts"]["low"],
+            defect_score=float(score_data["total_score"]),
             risk_level=risk_level,
-            risk_score=risk_result['risk_score'],
-            confidence=risk_result['confidence']
+            risk_score=float(risk_result["risk_score"]),
+            confidence=float(risk_result["confidence"])
         )
 
         # Step 7: Convert violations
         violation_responses = [
             ViolationResponse(
-                id=v['id'],
-                severity=v['severity'],
-                category=v.get('category', 'general'),
-                element=v['element'],
-                description=v.get('message', v.get('description', '')),
-                suggestion=v.get('suggestion', v.get('recommendation'))
-            ) for v in violations
+                id=v["id"],
+                severity=v["severity"],
+                category=v.get("category", "general"),
+                element=v["element"],
+                description=v.get("message", v.get("description", "")),
+                suggestion=v.get("suggestion", v.get("recommendation"))
+            )
+            for v in violations
         ]
 
         return DiagramValidationResponse(
@@ -258,7 +311,7 @@ async def validate_diagram(request: DiagramValidationRequest):
             detection_method=detection_method,
             detection_successful=True,
             validation_id=str(uuid.uuid4()),
-            diagram_name=request.diagram_name,
+            diagram_name=(diagram_name or diagram_file.filename),
             timestamp=datetime.now(),
             summary=summary,
             violations=violation_responses,
@@ -276,7 +329,7 @@ async def validate_diagram(request: DiagramValidationRequest):
             detection_method=detection_method,
             detection_successful=False,
             error=f"Validation error: {str(e)}",
-            suggestion="Check diagram syntax for the specified format"
+            suggestion="Check uploaded file content and diagram syntax for the specified format"
         )
 
 
