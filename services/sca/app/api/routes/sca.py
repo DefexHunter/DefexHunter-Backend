@@ -2,7 +2,7 @@
 
 import uuid
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, Header, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ...core.deps import get_db
@@ -27,6 +27,7 @@ router = APIRouter()
 )
 async def start_scan(
     body: ScanRequest,
+    x_github_token: str | None = Header(default=None, alias="X-GitHub-Token"),
     db: AsyncSession = Depends(get_db),
 ):
     """Start a new static code analysis scan (returns immediately)."""
@@ -52,6 +53,7 @@ async def start_scan(
         language=body.language,
         enable_llm=body.enable_llm,
         llm_workers=body.llm_workers,
+        github_token=x_github_token,
     )
 
     return ScanCreatedResponse(
