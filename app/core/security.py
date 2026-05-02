@@ -100,6 +100,8 @@ _fernet_instance: Fernet | None = None
 def _fernet() -> Fernet:
     global _fernet_instance
     if _fernet_instance is None:
+        if not settings.FERNET_KEY:
+            raise RuntimeError("FERNET_KEY or ENCRYPTION_KEY must be set.")
         _fernet_instance = Fernet(settings.FERNET_KEY.encode())
     return _fernet_instance
 
