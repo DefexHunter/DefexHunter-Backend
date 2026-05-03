@@ -46,6 +46,7 @@ services:
       - "8000:8000"
     volumes:
       - repos_data:/data/repos
+      - profile_pictures_data:/data/profile_pictures
     healthcheck:
       test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:8000/health')\""]
       interval: 10s
@@ -132,3 +133,4 @@ volumes:
   postgres_data:
   repos_data:
   sca_pg_data:
+  profile_pictures_data:
