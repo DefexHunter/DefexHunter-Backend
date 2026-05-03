@@ -31,9 +31,9 @@ async def lifespan(app: FastAPI):
     logger.info(f"Max file size: {settings.MAX_FILE_SIZE_MB}MB")
     logger.info(f"Rate limit: {settings.RATE_LIMIT}")
 
-    # Validate Gemini API key
-    if not settings.GEMINI_API_KEY:
-        logger.error("⚠️  GEMINI_API_KEY not set! Service will fail.")
+    # Validate LLM API key
+    if not settings.LLM_API_KEY:
+        logger.error("⚠️  LLM_API_KEY not set! Service will fail.")
 
     yield
 
@@ -89,11 +89,11 @@ app = create_application()
 @app.get("/health", tags=["Health"])
 async def health_check():
     """Health check endpoint."""
-    gemini_configured = bool(settings.GEMINI_API_KEY)
+    llm_configured = bool(settings.LLM_API_KEY)
 
     return {
-        "status": "healthy" if gemini_configured else "degraded",
+        "status": "healthy" if llm_configured else "degraded",
         "version": settings.VERSION,
-        "gemini_api_configured": gemini_configured,
+        "llm_api_configured": llm_configured,
         "max_file_size_mb": settings.MAX_FILE_SIZE_MB
     }
