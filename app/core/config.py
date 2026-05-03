@@ -86,7 +86,7 @@ class Settings(BaseSettings):
     REPO_WORKSPACE_DIR: str = "/data/repos"
 
     # Local storage for user-uploaded profile pictures
-    PROFILE_PICTURE_DIR: str = "data/profile_pictures"
+    PROFILE_PICTURE_DIR: str = "/data/profile_pictures"
 
     # Microservice URLs
     SCA_SERVICE_URL: str = "http://localhost:8001"
