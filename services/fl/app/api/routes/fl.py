@@ -5,6 +5,7 @@ import logging
 from fastapi import APIRouter
 
 from ...logic.engine import FuzzyRiskEngine
+from ...logic.explainability import ExplanationGenerator
 from ...schemas.fl import (
     FileRiskResult,
     OutlierInfo,
@@ -37,6 +38,7 @@ async def assess_risk(body: RiskAssessmentRequest) -> RiskAssessmentResponse:
         for f in body.files
     ]
     engine = FuzzyRiskEngine(file_values)
+    generator = ExplanationGenerator()
 
     file_results: list[dict] = []
 
@@ -46,6 +48,15 @@ async def assess_risk(body: RiskAssessmentRequest) -> RiskAssessmentResponse:
             severity_score=f.severity_score,
             security_score=f.security_score,
         )
+        
+        explanation_result = generator.generate(
+            memberships=result["memberships"],
+            risk_level=result["risk_level"],
+            outlier_info=result.get("outlier_info", {}),
+        )
+        result["explanation"] = explanation_result["explanation"]
+        result["key_factors"] = explanation_result["key_factors"]
+        
         result["file_path"] = f.file_path
         result["defect_probability"] = f.defect_probability
         file_results.append(result)
