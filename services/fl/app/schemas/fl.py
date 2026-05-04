@@ -53,6 +53,13 @@ class OutlierInfo(BaseModel):
     )
 
 
+class KeyFactor(BaseModel):
+    variable: str = Field(..., description="Input variable name")
+    dominant_state: str = Field(..., description="Dominant fuzzy state")
+    dominant_degree: float = Field(..., description="Membership degree of dominant state")
+    description: str = Field(..., description="Human-readable interpretation")
+
+
 class FileRiskResult(BaseModel):
     file_path: str
     defect_probability: float = Field(
@@ -77,6 +84,13 @@ class FileRiskResult(BaseModel):
     outlier_info: OutlierInfo = Field(
         default_factory=OutlierInfo,
         description="Outlier detection result based on Five Number Summary MFs",
+    )
+    explanation: str = Field(
+        "", description="Human-readable explanation of why this risk level was assigned"
+    )
+    key_factors: list[KeyFactor] = Field(
+        default_factory=list,
+        description="Ranked list of factors driving the risk assessment"
     )
 
 
