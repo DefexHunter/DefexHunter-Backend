@@ -89,10 +89,15 @@ Return JSON with this shape:
   ],
   "issues": [
     {{
-      "type": "Ambiguity" | "Incompleteness",
+      "type": "Ambiguity" | "Incompleteness" | "Non-testability" | "Implementation leakage" |
+              "Unrealistic constraints" | "Hidden dependencies" | "Compound requirement" |
+              "Terminology inconsistency" | "Scope risk",
       "requirement_id": "REQ-001",
       "flagged_phrase": "...",
-      "reason": "..."
+      "severity": "low" | "medium" | "high",
+      "explanation": "...",
+      "suggested_rewrite": "...",
+      "impacted_quality_attribute": "..."
     }},
     {{
       "type": "Inconsistency",
@@ -100,7 +105,10 @@ Return JSON with this shape:
       "phrase_a": "...",
       "requirement_id_b": "REQ-011",
       "phrase_b": "...",
-      "reason": "..."
+      "severity": "low" | "medium" | "high",
+      "explanation": "...",
+      "suggested_rewrite": "...",
+      "impacted_quality_attribute": "..."
     }}
   ]
 }}
@@ -108,10 +116,24 @@ Return JSON with this shape:
 Rules:
 - Use IDs REQ-001, REQ-002, ... in order.
 - Keep requirement text exactly as written.
+- Check every requirement; return zero or more issues per requirement.
+- If multiple problems exist in one requirement, include multiple issue entries.
 - Only flag phrases that appear verbatim in the requirement text.
-- Ambiguity and Incompleteness are per-requirement.
-- Inconsistency always references two requirements.
-- Do not suggest fixes or severity.
+- Ambiguity: vague or subjective terms, unclear references, or multiple interpretations.
+- Incompleteness: missing actor, condition, trigger, or measurable criterion.
+- Non-testability: cannot be verified by objective test or measurement.
+- Implementation leakage: prescribes design or technology instead of intent.
+- Unrealistic constraints: infeasible performance, cost, or schedule claims.
+- Hidden dependencies: relies on external systems, data, or assumptions not stated.
+- Compound requirement: multiple distinct requirements joined with "and", "or", etc.
+- Terminology inconsistency: same concept named differently or conflicting terms.
+- Scope risk: broad or undefined boundaries that can expand unexpectedly.
+- Inconsistency: conflicting statements across two requirements; always reference two requirements.
+- Include a suggested rewrite that removes the issue while preserving intent.
+- Impacted quality attribute: one of "functional", "performance", "security", "reliability",
+  "usability", "maintainability", "portability", "compliance", "operability".
+- Do not suggest fixes beyond the rewrite or include severity rationale outside "explanation".
+- If no issues are found, return an empty "issues" list.
 
 DOCUMENT:
 {extracted_text}
