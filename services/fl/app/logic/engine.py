@@ -9,22 +9,22 @@ Inputs (all in [0, 1], scaled to [0, 100] internally):
   - severity_score      — SCA weighted severity mean
   - security_score      — SCA security-issue fraction
 
-Five states per variable (VeryLow / Low / Medium / High / VeryHigh) yield
-125 expert-weighted Mamdani rules.  Outlier detection is a natural by-product:
-values with full membership in the VeryLow / VeryHigh states are extreme
-outliers; partial membership indicates mild outliers (Hasan & Sobhan, 2020,
-Section 4).
+Rule base: 22 expert-designed, standalone Mamdani rules (see rules.py).
+Outlier detection is a natural by-product: values with full membership in
+the VeryLow / VeryHigh states are extreme outliers; partial membership
+indicates mild outliers (Hasan & Sobhan, 2020, Section 4).
 """
 
 from __future__ import annotations
 
 import logging
-import math
 from typing import Any
 
 import numpy as np
 import skfuzzy as fuzz
 from skfuzzy import control as ctrl
+
+from .rules import get_rules
 
 logger = logging.getLogger("fl.engine")
 
@@ -118,28 +118,8 @@ class FuzzyRiskEngine:
         logger.debug("Built %d Mamdani rules.", len(rules))
 
     def _define_rules(self) -> list[ctrl.Rule]:
-        """Generate all 125 Mamdani rules.
-
-        Output state index = round((d*5 + sc*3 + s*2) / 10), clamped to [0, 4].
-
-        Rationale for weights:
-        - defect_prob (5): primary driver — likelihood of actual bugs.
-        - security    (3): amplifier — security issues elevate risk sharply.
-        - severity    (2): modifier  — secondary contextual factor.
-        """
         d, s, sc, r = self.defect_prob, self.severity, self.security, self.risk
-        rules: list[ctrl.Rule] = []
-
-        for di, d_st in enumerate(_STATES):
-            for si, s_st in enumerate(_STATES):
-                for sci, sc_st in enumerate(_STATES):
-                    raw = (di * 5 + sci * 3 + si * 2) / 10
-                    out_idx = min(4, max(0, _round_half_up(raw)))
-                    rules.append(
-                        ctrl.Rule(d[d_st] & s[s_st] & sc[sc_st], r[_STATES[out_idx]])
-                    )
-
-        return rules
+        return get_rules(d, s, sc, r)
 
     # ------------------------------------------------------------------ #
     #  Public API                                                         #
@@ -261,10 +241,6 @@ class FuzzyRiskEngine:
 # ------------------------------------------------------------------
 # Module-level helpers
 # ------------------------------------------------------------------
-
-def _round_half_up(x: float) -> int:
-    """Round to nearest integer, with ties going up (unlike Python's banker's rounding)."""
-    return math.floor(x + 0.5)
 
 
 def _five_number_stats(values: list[float]) -> dict[str, float] | None:
