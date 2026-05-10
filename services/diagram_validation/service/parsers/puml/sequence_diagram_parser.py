@@ -6,33 +6,55 @@ import re
 SEQUENCE_GRAMMAR = r"""
     start: statement+
 
-    statement:   participant_def
+    statement:   title_def
+             | participant_def
              | message
              | activation
              | note
+             | alt_block
+             | loop_block
 
-    participant_def:  PARTICIPANT_KW NAME (AS NAME)?
-                   | ACTOR_KW NAME (AS NAME)?
+    title_def: TITLE_KW label
 
-    message: NAME arrow NAME ":" label    -> message_with_label
-           | NAME arrow NAME ":"          -> message_empty_label  
-           | NAME arrow NAME              -> message_no_label
+    participant_def:  PARTICIPANT_KW participant_name (AS participant_name)?
+                   | ACTOR_KW participant_name (AS participant_name)?
+                   | DATABASE_KW participant_name (AS participant_name)?
+                   | ENTITY_KW participant_name (AS participant_name)?
+                   | BOUNDARY_KW participant_name (AS participant_name)?
+                   | CONTROL_KW participant_name (AS participant_name)?
+                   | COLLECTIONS_KW participant_name (AS participant_name)?
+
+    participant_name: NAME | QUOTED_STRING
+
+    message: participant_name arrow participant_name ":" label    -> message_with_label
+           | participant_name arrow participant_name ":"          -> message_empty_label  
+           | participant_name arrow participant_name              -> message_no_label
 
     arrow:  SYNC_ARROW | ASYNC_ARROW | RETURN_ARROW | CREATE_ARROW
 
-    activation: ACTIVATE_KW NAME
-              | DEACTIVATE_KW NAME
+    activation: ACTIVATE_KW participant_name
+              | DEACTIVATE_KW participant_name
 
-    note: NOTE_KW position OF_KW NAME ":" label
-        | NOTE_KW position NAME ":" label
-        | NOTE_KW OVER_KW NAME ":" label
+    note: NOTE_KW position OF_KW participant_name ":" label
+        | NOTE_KW position participant_name ":" label
+        | NOTE_KW OVER_KW participant_name ":" label
+
+    alt_block: ALT_KW label statement* (ELSE_KW label statement*)? END_KW
+
+    loop_block: LOOP_KW label statement* END_KW
 
     position: LEFT_KW | RIGHT_KW
 
     label:  LABEL_TEXT
 
+    TITLE_KW: "title"i
     PARTICIPANT_KW: "participant"i
     ACTOR_KW:  "actor"i
+    DATABASE_KW: "database"i
+    ENTITY_KW: "entity"i
+    BOUNDARY_KW: "boundary"i
+    CONTROL_KW: "control"i
+    COLLECTIONS_KW: "collections"i
     AS:  "as"i
     ACTIVATE_KW: "activate"i
     DEACTIVATE_KW: "deactivate"i
@@ -41,13 +63,18 @@ SEQUENCE_GRAMMAR = r"""
     RIGHT_KW: "right"i
     OVER_KW: "over"i
     OF_KW: "of"i
+    ALT_KW: "alt"i
+    ELSE_KW: "else"i
+    LOOP_KW: "loop"i
+    END_KW: "end"i
 
     SYNC_ARROW: "->"
     ASYNC_ARROW: "->>"
     RETURN_ARROW: "-->"
     CREATE_ARROW:  "->*"
 
-    NAME:   /[A-Za-z_][A-Za-z0-9_]*/
+    QUOTED_STRING: /"[^"]+"/
+    NAME: /[A-Za-z_][A-Za-z0-9_]*/
     LABEL_TEXT. 2: /[^\n]+/
 
     %import common.WS
@@ -67,6 +94,7 @@ class SequenceDiagramTransformer(Transformer):
         self.activations = []
         self.notes = []
         self.line_number = 0
+        self.title = None
 
     def reset(self):
         self.participants = []
@@ -74,22 +102,33 @@ class SequenceDiagramTransformer(Transformer):
         self.activations = []
         self.notes = []
         self.line_number = 0
+        self.title = None
 
     def start(self, items):
         """Create final SequenceDiagram object"""
+        diagram_name = self.title if self.title else "sequence_diagram"
         return SequenceDiagram(
-            name="sequence_diagram",
+            name=diagram_name,
             participants=self.participants,
             messages=self.messages,
             activations=self.activations,
             notes=self.notes
         )
 
+    def title_def(self, items):
+        """Parse title definition"""
+        for item in items:
+            if isinstance(item, Token) and item.type == 'LABEL_TEXT':
+                self.title = str(item).strip()
+            elif isinstance(item, Tree) and item.data == 'label':
+                self.title = self._extract_label(item)
+        return None
+
     def participant_def(self, items):
         """Parse participant or actor definition"""
         name = None
         alias = None
-        stereotype = None
+        stereotype = 'participant'  # default
 
         for item in items:
             if isinstance(item, Token):
@@ -97,20 +136,63 @@ class SequenceDiagramTransformer(Transformer):
                     stereotype = 'actor'
                 elif item.type == 'PARTICIPANT_KW':
                     stereotype = 'participant'
+                elif item.type == 'DATABASE_KW':
+                    stereotype = 'database'
+                elif item.type == 'ENTITY_KW':
+                    stereotype = 'entity'
+                elif item.type == 'BOUNDARY_KW':
+                    stereotype = 'boundary'
+                elif item.type == 'CONTROL_KW':
+                    stereotype = 'control'
+                elif item.type == 'COLLECTIONS_KW':
+                    stereotype = 'collections'
                 elif item.type == 'NAME':
                     if name is None:
                         name = str(item)
                     else:
                         alias = str(item)
+                elif item.type == 'QUOTED_STRING':
+                    quoted_name = str(item).strip('"')
+                    if name is None:
+                        name = quoted_name
+                    else:
+                        alias = quoted_name
+            elif isinstance(item, Tree) and item.data == 'participant_name':
+                # Extract name from participant_name tree
+                extracted_name = self._extract_participant_name(item)
+                if name is None:
+                    name = extracted_name
+                else:
+                    alias = extracted_name
+
+        # If alias is provided, use alias as the primary name
+        if alias:
+            participant_name = alias
+        else:
+            participant_name = name
 
         participant = Participant(
-            name=name,
-            alias=alias,
+            name=participant_name,
+            alias=name if alias else None,
             stereotype=stereotype
         )
 
         self.participants.append(participant)
         return participant
+
+    def participant_name(self, items):
+        """Return participant_name tree for later extraction"""
+        return Tree('participant_name', items)
+
+    def _extract_participant_name(self, tree: Tree) -> str:
+        """Extract participant name from tree (handles NAME or QUOTED_STRING)"""
+        for child in tree.children:
+            if isinstance(child, Token):
+                if child.type == 'QUOTED_STRING':
+                    return str(child).strip('"')
+                elif child.type == 'NAME':
+                    return str(child)
+        return "Unknown"
 
     def message_with_label(self, items):
         """Handle message with label"""
@@ -138,6 +220,12 @@ class SequenceDiagramTransformer(Transformer):
                         from_participant = str(item)
                     else:
                         to_participant = str(item)
+                elif item.type == 'QUOTED_STRING':
+                    quoted_name = str(item).strip('"')
+                    if from_participant is None:
+                        from_participant = quoted_name
+                    else:
+                        to_participant = quoted_name
                 elif item.type in ['SYNC_ARROW', 'ASYNC_ARROW', 'RETURN_ARROW', 'CREATE_ARROW']:
                     arrow_type = str(item)
                 elif item.type == 'LABEL_TEXT':
@@ -149,9 +237,19 @@ class SequenceDiagramTransformer(Transformer):
                             arrow_type = str(child)
                 elif item.data == 'label':
                     label = self._extract_label(item)
+                elif item.data == 'participant_name':
+                    extracted_name = self._extract_participant_name(item)
+                    if from_participant is None:
+                        from_participant = extracted_name
+                    else:
+                        to_participant = extracted_name
 
         if force_empty_label:
             label = ""
+
+        # Resolve participant names to their aliases if they exist
+        from_participant = self._resolve_participant(from_participant)
+        to_participant = self._resolve_participant(to_participant)
 
         message_type = self._arrow_to_message_type(arrow_type)
         self.line_number += 1
@@ -167,6 +265,21 @@ class SequenceDiagramTransformer(Transformer):
         self.messages.append(message)
         return message
 
+    def _resolve_participant(self, name: str) -> str:
+        """Resolve participant name to the canonical name used in participants list"""
+        if not name:
+            return name
+        
+        # Check if this name matches any participant's name or alias
+        for p in self.participants:
+            if p.name == name:
+                return p.name
+            if p.alias == name:
+                return p.name
+        
+        # If not found, return as-is
+        return name
+
     def activation(self, items):
         """Parse activation/deactivation"""
         participant = None
@@ -180,8 +293,13 @@ class SequenceDiagramTransformer(Transformer):
                     is_activate = False
                 elif item.type == 'NAME':
                     participant = str(item)
+                elif item.type == 'QUOTED_STRING':
+                    participant = str(item).strip('"')
+            elif isinstance(item, Tree) and item.data == 'participant_name':
+                participant = self._extract_participant_name(item)
 
         if participant:
+            participant = self._resolve_participant(participant)
             if is_activate:
                 activation = ActivationBox(
                     participant=participant,
@@ -204,6 +322,8 @@ class SequenceDiagramTransformer(Transformer):
                     position = str(item).lower()
                 elif item.type == 'NAME':
                     participant = str(item)
+                elif item.type == 'QUOTED_STRING':
+                    participant = str(item).strip('"')
                 elif item.type == 'LABEL_TEXT':
                     content = str(item).strip()
             elif isinstance(item, Tree):
@@ -213,6 +333,11 @@ class SequenceDiagramTransformer(Transformer):
                             position = str(child).lower()
                 elif item.data == 'label':
                     content = self._extract_label(item)
+                elif item.data == 'participant_name':
+                    participant = self._extract_participant_name(item)
+
+        if participant:
+            participant = self._resolve_participant(participant)
 
         note = Note(
             content=content or "",
@@ -251,7 +376,8 @@ class SequenceDiagramParser(AbstractDiagramParser):
     """Parser for PlantUML sequence diagrams"""
 
     def __init__(self):
-        self.parser = Lark(SEQUENCE_GRAMMAR, parser='lalr', start='start')
+        # Use Earley parser to handle keyword ambiguity better
+        self.parser = Lark(SEQUENCE_GRAMMAR, parser='earley', start='start')
         self.transformer = SequenceDiagramTransformer()
 
     def parse(self, content: str) -> SequenceDiagram:
