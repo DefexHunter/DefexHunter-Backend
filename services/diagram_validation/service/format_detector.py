@@ -53,17 +53,48 @@ class FormatDetector:
     @staticmethod
     def _is_plantuml(content: str) -> bool:
         """Check if content is PlantUML format"""
-        # PlantUML starts with @startuml or @startXXX and ends with @enduml or @endXXX
-        plantuml_patterns = [
+        content_lower = content.lower()
+        
+        # Strong indicators: @startuml or @startXXX tags
+        plantuml_start_tags = [
             r'@startuml',
             r'@startclass',
             r'@startsequence',
             r'@startactivity',
             r'@startusecase'
         ]
-
-        content_lower = content.lower()
-        return any(pattern in content_lower for pattern in plantuml_patterns)
+        
+        if any(pattern in content_lower for pattern in plantuml_start_tags):
+            return True
+        
+        # Weak indicators: PlantUML-specific syntax patterns (without @start tags)
+        # These patterns are unique to PlantUML and not found in Mermaid
+        plantuml_weak_patterns = [
+            r'\btitle\s+[^\n]+',  # title at start of line
+            r'\bparticipant\s+\w+',  # participant keyword
+            r'\bactor\s+\w+',  # actor keyword
+            r'-->>',  # PlantUML async arrow (different from Mermaid's ->>)
+            r'<--',  # left-pointing arrow
+            r'\balt\s+[^\n]+',  # alt block
+            r'\belse\s*$',  # else on its own line
+            r'\bend\s*$',  # end on its own line
+            r'\bactivate\s+\w+',  # activate keyword
+            r'\bdeactivate\s+\w+',  # deactivate keyword
+        ]
+        
+        # Check if content has PlantUML-like structure but no Mermaid header
+        has_mermaid_header = re.search(r'^\s*(sequenceDiagram|classDiagram|stateDiagram|flowchart|graph\s+)', 
+                                       content, re.MULTILINE | re.IGNORECASE)
+        
+        if has_mermaid_header:
+            return False  # Definitely Mermaid, not PlantUML
+        
+        # Count PlantUML-specific patterns
+        plantuml_score = sum(1 for pattern in plantuml_weak_patterns 
+                            if re.search(pattern, content, re.MULTILINE | re.IGNORECASE))
+        
+        # If we have multiple PlantUML indicators and no Mermaid header, it's likely PlantUML
+        return plantuml_score >= 2
 
     @staticmethod
     def _is_mermaid(content: str) -> bool:
@@ -113,18 +144,22 @@ class FormatDetector:
         """Validate basic PlantUML syntax"""
         content_lower = content.lower()
 
-        # Check for start tag
+        # Check for start tag (optional - PlantUML can work without it)
         has_start = any(tag in content_lower for tag in
                         ['@startuml', '@startclass', '@startsequence', '@startactivity', '@startusecase'])
-        if not has_start:
-            return False, "Missing PlantUML start tag (@startuml, @startclass, etc.)"
-
-        # Check for end tag
+        
+        # Check for end tag (optional - PlantUML can work without it)
         has_end = any(
             tag in content_lower for tag in ['@enduml', '@endclass', '@endsequence', '@endactivity', '@endusecase'])
-        if not has_end:
-            return False, "Missing PlantUML end tag (@enduml, @endclass, etc.)"
 
+        # If one tag is present, both should be present
+        if has_start and not has_end:
+            return False, "Missing PlantUML end tag (@enduml, @endclass, etc.)"
+        
+        if has_end and not has_start:
+            return False, "Missing PlantUML start tag (@startuml, @startclass, etc.)"
+
+        # If neither tag is present, that's okay - PlantUML can work without them
         return True, None
 
     @staticmethod
