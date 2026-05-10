@@ -15,10 +15,23 @@ class SegmentationResponse(BaseModel):
 
 
 class RequirementIssue(BaseModel):
-    type: Literal["Ambiguity", "Incompleteness"]
+    type: Literal[
+        "Ambiguity",
+        "Incompleteness",
+        "Non-testability",
+        "Implementation leakage",
+        "Unrealistic constraints",
+        "Hidden dependencies",
+        "Compound requirement",
+        "Terminology inconsistency",
+        "Scope risk",
+    ]
     requirement_id: str
     flagged_phrase: str
-    reason: str
+    severity: Literal["low", "medium", "high"]
+    explanation: str
+    suggested_rewrite: str
+    impacted_quality_attribute: str
 
 
 class InconsistencyIssue(BaseModel):
@@ -27,7 +40,10 @@ class InconsistencyIssue(BaseModel):
     phrase_a: str
     requirement_id_b: str
     phrase_b: str
-    reason: str
+    severity: Literal["low", "medium", "high"]
+    explanation: str
+    suggested_rewrite: str
+    impacted_quality_attribute: str
 
 
 Issue = Annotated[
