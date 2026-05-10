@@ -6,6 +6,7 @@ from services.diagram_validation.schemas.sequence_diagram_schema import (
     SequenceDiagram, Participant, Message, MessageType,
     ActivationBox, Note
 )
+import re
 
 MERMAID_SEQUENCE_GRAMMAR = r"""
     start: statement*
@@ -422,6 +423,13 @@ class MermaidSequenceDiagramParser(AbstractDiagramParser):
     def parse(self, content: str) -> SequenceDiagram:
         """Parse Mermaid sequence diagram content"""
         content = self._preprocess(content)
+
+        # ✅ STRICT CHECK: Mermaid MUST have "sequenceDiagram" header
+        if not re.search(r'^\s*sequenceDiagram\s*$', content, re.MULTILINE | re.IGNORECASE):
+            raise ValueError(
+                "Invalid Mermaid sequence diagram: Missing 'sequenceDiagram' header. "
+                "If this is a PlantUML diagram, please specify format='plantuml' or add @startuml/@enduml tags."
+            )
 
         try:
             tree = self.parser.parse(content)
