@@ -1,7 +1,7 @@
 import skfuzzy.control as ctrl
 
 
-def get_handmade_rules(
+def get_rules(
         d: ctrl.Antecedent,
         s: ctrl.Antecedent,
         sc: ctrl.Antecedent,
