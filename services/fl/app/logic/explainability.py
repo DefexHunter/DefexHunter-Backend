@@ -156,17 +156,19 @@ class ExplanationGenerator:
             # Assuming outlier_info is an OutlierInfo model object
             is_outlier = getattr(outlier_info, "is_outlier", False)
             details = getattr(outlier_info, "details", {})
-            
+
         if is_outlier:
             explanation = explanation.rstrip(".")
             for var, info in details.items():
-                if info.get("is_outlier"):
+                if isinstance(info, dict) and (
+                    "outlier_direction" in info or "outlier_type" in info
+                ):
                     direction = info.get("outlier_direction", "high")
                     explanation += f". This file is a statistical outlier ({direction}) in {var} relative to the project."
                     break # Just report the first one to avoid overly long strings
             if not explanation.endswith("."):
                 explanation += "."
-        
+
         # Prepare key factors
         key_factors = []
         for i in influences:
