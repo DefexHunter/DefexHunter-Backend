@@ -46,10 +46,12 @@ class VariableInfluence:
     dominant_degree: float  # e.g. 0.82
     secondary_state: str | None
     secondary_degree: float | None
-    influence_weight: float # from rule weights: dp=0.5, sc=0.3, sv=0.2
-    effective_influence: float  # dominant_degree * influence_weight
+    influence_weight: float # heuristic explanation-ranking weight: dp=0.5, sc=0.3, sv=0.2
+    effective_influence: float  # dominant_degree * influence_weight, used for explanation ranking
 
 class MembershipAnalyzer:
+    # Heuristic weights used to rank variable influence in generated explanations.
+    # These are local explanation weights, not weights read from the fuzzy rule base.
     WEIGHTS = {
         "defect_prob": 0.5,
         "security": 0.3,
@@ -122,10 +124,11 @@ class ExplanationGenerator:
             for i in influences:
                 desc = INPUT_SEMANTICS.get(i.variable, {}).get(i.dominant_state, "")
                 if i.secondary_state and i.secondary_degree and i.secondary_degree >= 0.3:
-                    # Blending logic for secondary state could be more complex, but standard is fine based on prompt
-                    # The prompt didn't fully define the blended descriptions, but hinted at them. Let's just use the primary desc for simplicity or append.
-                    # "moderate-to-high complexity patterns"
-                    pass # We will stick to primary description if blending is not fully specified, but we'll try to add a hint if needed.
+                    secondary_desc = INPUT_SEMANTICS.get(i.variable, {}).get(i.secondary_state, "")
+                    if desc and secondary_desc and secondary_desc != desc:
+                        desc = f"{desc}, with some indication that {secondary_desc}"
+                    elif not desc and secondary_desc:
+                        desc = secondary_desc
                 if desc:
                     causes.append(desc)
 
@@ -156,17 +159,19 @@ class ExplanationGenerator:
             # Assuming outlier_info is an OutlierInfo model object
             is_outlier = getattr(outlier_info, "is_outlier", False)
             details = getattr(outlier_info, "details", {})
-            
+
         if is_outlier:
             explanation = explanation.rstrip(".")
             for var, info in details.items():
-                if info.get("is_outlier"):
+                if isinstance(info, dict) and (
+                    "outlier_direction" in info or "outlier_type" in info
+                ):
                     direction = info.get("outlier_direction", "high")
                     explanation += f". This file is a statistical outlier ({direction}) in {var} relative to the project."
                     break # Just report the first one to avoid overly long strings
             if not explanation.endswith("."):
                 explanation += "."
-        
+
         # Prepare key factors
         key_factors = []
         for i in influences:
