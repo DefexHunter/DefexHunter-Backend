@@ -445,6 +445,14 @@ async def assess_project_risk(
                 api_prefix=settings.API_V1_STR,
                 scan_id=scan_id,
             )
+            
+            sca_status = sca_result.get("status")
+            if sca_status and sca_status not in ("completed", "failed"):
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail=f"SCA scan is still in progress (status: {sca_status}). Please try again shortly."
+                )
+
             fuzzy_inputs = sca_result.get("fuzzy_inputs") or {}
             sca_per_file = fuzzy_inputs.get("per_file", {})
             import logging as _log
@@ -452,7 +460,9 @@ async def assess_project_risk(
                 "SCA per-file data loaded: %d file(s) with findings (scan_id=%s)",
                 len(sca_per_file), scan_id,
             )
-        except HTTPException:
+        except HTTPException as e:
+            if e.status_code == status.HTTP_409_CONFLICT:
+                raise e
             pass
     else:
         import logging as _log
