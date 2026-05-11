@@ -46,10 +46,12 @@ class VariableInfluence:
     dominant_degree: float  # e.g. 0.82
     secondary_state: str | None
     secondary_degree: float | None
-    influence_weight: float # from rule weights: dp=0.5, sc=0.3, sv=0.2
-    effective_influence: float  # dominant_degree * influence_weight
+    influence_weight: float # heuristic explanation-ranking weight: dp=0.5, sc=0.3, sv=0.2
+    effective_influence: float  # dominant_degree * influence_weight, used for explanation ranking
 
 class MembershipAnalyzer:
+    # Heuristic weights used to rank variable influence in generated explanations.
+    # These are local explanation weights, not weights read from the fuzzy rule base.
     WEIGHTS = {
         "defect_prob": 0.5,
         "security": 0.3,
