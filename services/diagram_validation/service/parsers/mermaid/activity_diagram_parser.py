@@ -9,6 +9,7 @@ from services.diagram_validation.schemas.activity_diagram_schema import (
 )
 from typing import List, Dict, Optional
 import re
+import re
 
 # Mermaid Activity Diagram Grammar (supports flowchart syntax)
 MERMAID_ACTIVITY_GRAMMAR = r"""
@@ -394,6 +395,13 @@ class MermaidActivityDiagramParser(AbstractDiagramParser):
         try:
             # Clean the content
             cleaned = self._preprocess(content)
+
+            # ✅ STRICT CHECK: Mermaid MUST have "flowchart" or "graph" header
+            if not re.search(r'^\s*(flowchart|graph)\s+(TD|TB|BT|RL|LR)', cleaned, re.MULTILINE | re.IGNORECASE):
+                raise ValueError(
+                    "Invalid Mermaid activity diagram: Missing 'flowchart' or 'graph' header with direction (TD/TB/BT/RL/LR). "
+                    "If this is a PlantUML diagram, please specify format='plantuml' or add @startuml/@enduml tags."
+                )
 
             # Reset transformer state
             self.transformer.reset()

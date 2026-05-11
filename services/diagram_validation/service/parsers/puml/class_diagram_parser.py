@@ -13,8 +13,13 @@ import re
 PLANTUML_GRAMMAR = r"""
     start: statement+
 
-    statement: class_def
+    statement: title_def
+             | class_def
              | relationship
+
+    title_def: TITLE_KW title_text
+
+    title_text: /[^\n]+/
 
     class_def: CLASS_KW NAME class_body?
              | INTERFACE_KW NAME class_body?
@@ -50,6 +55,7 @@ PLANTUML_GRAMMAR = r"""
     visibility: VISIBILITY_TOKEN
     VISIBILITY_TOKEN: "+" | "-" | "#" | "~"
 
+    TITLE_KW: "title"i
     CLASS_KW: "class"i
     INTERFACE_KW: "interface"i
     ABSTRACT_KW: "abstract"i
@@ -71,18 +77,30 @@ class PlantUMLTransformer(Transformer):
         super().__init__()
         self.classes: List[Class] = []
         self.relationships: List[Relationship] = []
+        self.title = None
 
     def reset(self):
         """Clear accumulated parsed data"""
         self.classes = []
         self.relationships = []
+        self.title = None
 
     def start(self, items):
+        diagram_name = self.title if self.title else "parsed_diagram"
         return Diagram(
-            name="parsed_diagram",
+            name=diagram_name,
             classes=self.classes,
             relationships=self.relationships
         )
+
+    def title_def(self, items):
+        """Parse title definition"""
+        if items:
+            for item in items:
+                if isinstance(item, Token):
+                    self.title = str(item).strip()
+                    break
+        return None
 
     def class_def(self, items):
         """Parse class definition"""
