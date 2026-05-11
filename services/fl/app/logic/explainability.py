@@ -122,10 +122,11 @@ class ExplanationGenerator:
             for i in influences:
                 desc = INPUT_SEMANTICS.get(i.variable, {}).get(i.dominant_state, "")
                 if i.secondary_state and i.secondary_degree and i.secondary_degree >= 0.3:
-                    # Blending logic for secondary state could be more complex, but standard is fine based on prompt
-                    # The prompt didn't fully define the blended descriptions, but hinted at them. Let's just use the primary desc for simplicity or append.
-                    # "moderate-to-high complexity patterns"
-                    pass # We will stick to primary description if blending is not fully specified, but we'll try to add a hint if needed.
+                    secondary_desc = INPUT_SEMANTICS.get(i.variable, {}).get(i.secondary_state, "")
+                    if desc and secondary_desc and secondary_desc != desc:
+                        desc = f"{desc}, with some indication that {secondary_desc}"
+                    elif not desc and secondary_desc:
+                        desc = secondary_desc
                 if desc:
                     causes.append(desc)
 
