@@ -5,11 +5,11 @@ import re
 import stat
 import shutil
 import zipfile
-import tempfile
 from pathlib import Path
 from typing import Optional, Tuple
+from urllib.parse import quote
 
-import requests
+import git
 
 
 def _remove_readonly(func, path, excinfo):
@@ -87,45 +87,85 @@ def extract_zip(zip_path: str, workspace: Path) -> Path:
     return workspace
 
 
+def _clone_url_candidates(owner: str, repo: str, github_token: str) -> list[str]:
+    base = f"https://github.com/{owner}/{repo}.git"
+    if not github_token:
+        return [base]
+
+    encoded = quote(github_token, safe="")
+    urls = [
+        f"https://{encoded}@github.com/{owner}/{repo}.git",
+        f"https://x-access-token:{encoded}@github.com/{owner}/{repo}.git",
+        f"https://{github_token}@github.com/{owner}/{repo}.git",
+    ]
+
+    deduped: list[str] = []
+    for url in urls:
+        if url not in deduped:
+            deduped.append(url)
+    return deduped
+
+
+def _sanitize_git_error(exc: Exception, github_token: str) -> str:
+    if isinstance(exc, git.exc.GitCommandError):
+        raw = exc.stderr or exc.stdout or str(exc)
+    else:
+        raw = str(exc)
+
+    message = " ".join(raw.split())
+    if github_token:
+        message = message.replace(github_token, "<redacted>")
+        message = message.replace(quote(github_token, safe=""), "<redacted>")
+
+    message = re.sub(
+        r"https://[^\s@]+@github\.com",
+        "https://<redacted>@github.com",
+        message,
+    )
+    return message[:400] if message else "git clone failed"
+
+
 def download_github_repo(
     url: str, workspace: Path, github_token: str = ""
 ) -> Path:
-    """Download a GitHub repository as ZIP via API."""
+    """Clone a GitHub repository into the workspace directory."""
     owner, repo, branch = _parse_github_url(url)
-
-    if not branch:
-        branch = "main"
-
-    api_url = f"https://api.github.com/repos/{owner}/{repo}/zipball/{branch}"
-    headers = {"Accept": "application/vnd.github+json"}
-
-    if github_token:
-        headers["Authorization"] = f"Bearer {github_token}"
-
-    response = requests.get(api_url, headers=headers, stream=True, timeout=60)
-
-    if response.status_code == 404 and branch == "main":
-        api_url = f"https://api.github.com/repos/{owner}/{repo}/zipball/master"
-        response = requests.get(api_url, headers=headers, stream=True, timeout=60)
-
-    response.raise_for_status()
 
     _clean_workspace(workspace)
     workspace.mkdir(parents=True, exist_ok=True)
 
-    with tempfile.NamedTemporaryFile(suffix=".zip", delete=False) as tmp:
-        for chunk in response.iter_content(chunk_size=131072):
-            tmp.write(chunk)
-        tmp_path = tmp.name
+    env = os.environ.copy()
+    env["GIT_TERMINAL_PROMPT"] = "0"
 
-    try:
-        with zipfile.ZipFile(tmp_path, "r") as zf:
-            zf.extractall(workspace)
-        _flatten_single_root(workspace)
-    finally:
-        os.unlink(tmp_path)
+    clone_errors: list[str] = []
+    for clone_url in _clone_url_candidates(owner, repo, github_token):
+        clone_kwargs = {
+            "single_branch": True,
+            "depth": 1,
+            "env": env,
+        }
+        if branch:
+            clone_kwargs["branch"] = branch
 
-    return workspace
+        try:
+            git.Repo.clone_from(clone_url, str(workspace), **clone_kwargs)
+            return workspace
+        except Exception as exc:
+            clone_errors.append(_sanitize_git_error(exc, github_token))
+            _clean_workspace(workspace)
+            workspace.mkdir(parents=True, exist_ok=True)
+
+            # Retry without explicit branch for repos whose default branch changed.
+            try:
+                git.Repo.clone_from(clone_url, str(workspace), depth=1, env=env)
+                return workspace
+            except Exception as fallback_exc:
+                clone_errors.append(_sanitize_git_error(fallback_exc, github_token))
+                _clean_workspace(workspace)
+                workspace.mkdir(parents=True, exist_ok=True)
+
+    detail = clone_errors[-1] if clone_errors else "git clone failed"
+    raise RuntimeError(f"Clone failed for {owner}/{repo}: {detail}") from None
 
 
 def get_source(

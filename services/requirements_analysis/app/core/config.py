@@ -5,7 +5,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
-        env_file="../../../.env", case_sensitive=True, extra="ignore"
+        env_file=("../../.env", "../../../.env"), case_sensitive=True, extra="ignore"
     )
 
     API_V1_STR: str = "/api/v1"
@@ -42,8 +42,10 @@ class Settings(BaseSettings):
             f"@{self.POSTGRES_SERVER}:{self.POSTGRES_PORT}/{self.POSTGRES_DB}"
         )
 
-    # Gemini API
-    GEMINI_API_KEY: str
+    # LLM API (GitHub Models / OpenAI-compatible)
+    LLM_API_KEY: str
+    LLM_BASE_URL: str = "https://models.inference.ai.azure.com"
+    LLM_MODEL: str = "gpt-4o"
 
     # File Processing Limits
     MAX_FILE_SIZE_MB: int = 25

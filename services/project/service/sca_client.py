@@ -17,6 +17,7 @@ async def start_scan(
     sca_base_url: str,
     api_prefix: str,
     repo_full_name: str,
+    github_token: str | None = None,
     language: str | None = None,
     enable_llm: bool = False,
     llm_workers: int = 6,
@@ -35,8 +36,18 @@ async def start_scan(
     if language:
         payload["language"] = language
 
+    headers: dict[str, str] | None = None
+    if github_token:
+        # Internal service-to-service header (not persisted in SCA DB).
+        headers = {"X-GitHub-Token": github_token}
+
     try:
-        response = await client.post(url, json=payload, timeout=60.0)
+        response = await client.post(
+            url,
+            json=payload,
+            headers=headers,
+            timeout=60.0,
+        )
     except httpx.ConnectError:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,

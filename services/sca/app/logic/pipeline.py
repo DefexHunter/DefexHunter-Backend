@@ -156,6 +156,7 @@ async def _run_pipeline(
     language: Optional[str],
     enable_llm: bool,
     llm_workers: int,
+    github_token: Optional[str],
 ) -> None:
     """Full scan pipeline executed as a background task."""
     workspace = _scan_workspace(scan_id)
@@ -167,8 +168,9 @@ async def _run_pipeline(
             scan_id, "fetching", "Downloading source code...",
             started_at=datetime.now(timezone.utc),
         )
+        source_token = github_token or settings.GITHUB_TOKEN
         await asyncio.to_thread(
-            get_source, source, source_type, workspace, settings.GITHUB_TOKEN
+            get_source, source, source_type, workspace, source_token
         )
 
         if not language:
@@ -267,10 +269,19 @@ def launch_scan(
     language: Optional[str],
     enable_llm: bool,
     llm_workers: int,
+    github_token: Optional[str] = None,
 ) -> None:
     """Create and register a background asyncio.Task for the scan."""
     task = asyncio.create_task(
-        _run_pipeline(scan_id, source, source_type, language, enable_llm, llm_workers),
+        _run_pipeline(
+            scan_id,
+            source,
+            source_type,
+            language,
+            enable_llm,
+            llm_workers,
+            github_token,
+        ),
         name=f"sca-scan-{scan_id}",
     )
     _active_tasks[scan_id] = (task, None)
