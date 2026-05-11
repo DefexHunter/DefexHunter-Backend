@@ -116,7 +116,7 @@ class ExplanationGenerator:
             explanation = "Low risk — code metrics, issue severity, and security posture all indicate minimal concern."
         else:
             opener_template = RISK_OPENERS.get(risk_level, RISK_OPENERS["MEDIUM"])[0]
-            explanation = opener_template.format(level=risk_level.lower().capitalize())
+            explanation = opener_template.format(level=risk_level.replace("_", " ").title())
 
             has_conflict = self._detect_conflict(influences)
             
