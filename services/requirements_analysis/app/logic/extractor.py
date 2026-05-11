@@ -4,6 +4,7 @@ import io
 import pandas as pd
 from docx import Document
 from fastapi import HTTPException
+from pypdf import PdfReader
 
 
 def extract_text_from_docx(file_bytes: bytes) -> str:
@@ -59,4 +60,21 @@ def extract_text_from_csv(file_bytes: bytes) -> str:
         raise HTTPException(
             status_code=400,
             detail=f"Error reading .csv: {str(e)}"
+        )
+
+
+def extract_text_from_pdf(file_bytes: bytes) -> str:
+    """Extract text from PDF file."""
+    try:
+        reader = PdfReader(io.BytesIO(file_bytes))
+        pages_text = []
+        for page in reader.pages:
+            text = page.extract_text() or ""
+            if text.strip():
+                pages_text.append(text)
+        return "\n".join(pages_text)
+    except Exception as e:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Error reading .pdf: {str(e)}",
         )

@@ -1,5 +1,5 @@
 from typing import List, Union
-from pydantic import field_validator
+from pydantic import AliasChoices, Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -33,8 +33,12 @@ class Settings(BaseSettings):
     GITHUB_REDIRECT_URI: str = ""
     GITHUB_CONNECT_REDIRECT_URI: str = ""  # used when a logged-in user connects GitHub
 
-    # Encryption (Fernet key for GitHub token storage)
-    FERNET_KEY: str = ""
+    # Encryption key for GitHub token storage.
+    # Supports both FERNET_KEY and ENCRYPTION_KEY env vars.
+    FERNET_KEY: str = Field(
+        default="",
+        validation_alias=AliasChoices("FERNET_KEY", "ENCRYPTION_KEY"),
+    )
 
     # Email / SMTP  (used for OTP delivery)
     MAIL_USERNAME: str = ""
@@ -82,7 +86,7 @@ class Settings(BaseSettings):
     REPO_WORKSPACE_DIR: str = "/data/repos"
 
     # Local storage for user-uploaded profile pictures
-    PROFILE_PICTURE_DIR: str = "data/profile_pictures"
+    PROFILE_PICTURE_DIR: str = "/data/profile_pictures"
 
     # Microservice URLs
     SCA_SERVICE_URL: str = "http://localhost:8001"

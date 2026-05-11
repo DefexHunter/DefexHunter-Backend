@@ -24,7 +24,12 @@ async def list_repos(token: str) -> list[dict]:
         resp = await client.get(
             f"{_GITHUB_API}/user/repos",
             headers=_headers(token),
-            params={"per_page": 100, "sort": "pushed", "direction": "desc"},
+            params={
+                "type": "all",
+                "per_page": 100,
+                "sort": "pushed",
+                "direction": "desc",
+            },
         )
         if resp.status_code != 200:
             raise HTTPException(
