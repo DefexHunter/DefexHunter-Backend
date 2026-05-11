@@ -46,7 +46,6 @@ def get_rules(
         ctrl.Rule(d['very_low'] & (s['very_low'] | s['low']) & (sc['very_low'] | sc['low']), r['very_low']),
 
         # GROUP 7 — Safety fallback (guarantee no dead zones)
-        ctrl.Rule(d['medium'], r['medium']),
         ctrl.Rule(sc['medium'], r['medium']),
 
         # Defect is negligible but severity is noticeable — not totally safe
