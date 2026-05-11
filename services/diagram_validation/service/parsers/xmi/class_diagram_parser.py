@@ -40,6 +40,10 @@ class XMIClassDiagramParser(AbstractDiagramParser):
             ValueError: If XMI parsing fails
         """
         try:
+            # Validate content is not empty
+            if not content or not content.strip():
+                raise ValueError("XMI content is empty")
+            
             # Parse XML
             root = ET.fromstring(content)
 
@@ -62,11 +66,11 @@ class XMIClassDiagramParser(AbstractDiagramParser):
             )
 
         except ET.ParseError as e:
-            raise ValueError(f"Failed to parse XMI: Invalid XML format - {str(e)}")
+            raise ValueError(f"Failed to parse XMI class diagram: Invalid XML format - {str(e)}")
         except Exception as e:
             import traceback
             traceback.print_exc()
-            raise ValueError(f"Failed to parse XMI: {str(e)}")
+            raise ValueError(f"Failed to parse XMI class diagram: {str(e)}")
 
     def supports_diagram_type(self, diagram_type: str) -> bool:
         """Check if parser supports given diagram type"""
