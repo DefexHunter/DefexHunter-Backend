@@ -162,7 +162,8 @@ async def github_connect(
             status_code=status.HTTP_409_CONFLICT,
             detail="A GitHub account is already linked to your profile.",
         )
-    state = generate_state(extra=f"connect:{access_token}")
+    # Keep state minimal: store only user id, not the bearer token itself.
+    state = generate_state(extra=f"connect:{current_user.id}")
     url = github_service.get_github_connect_url(state=state)
     return RedirectResponse(url=url, status_code=status.HTTP_302_FOUND)
 
@@ -180,7 +181,7 @@ async def github_connect_callback(
 ):
     """Called by GitHub after the user authorises the connect flow.
 
-    The access token is extracted from the signed state (embedded by
+    The user id is extracted from the signed state (embedded by
     ``/github/connect``) — no Authorization header required here since
     GitHub drives this request as a browser redirect.
 
@@ -198,22 +199,11 @@ async def github_connect_callback(
         return _error_redirect("Missing code or state parameter from GitHub.")
 
     try:
-        # Validate state and extract "connect:<access_token>"
+        # Validate state and extract "connect:<user_id>"
         extra = validate_state(state, expected_extra_prefix="connect:")
-        access_token = extra[len("connect:"):]
-
-        # Decode the access token to get the user id
-        try:
-            payload = decode_token(access_token)
-        except JWTError:
-            return _error_redirect("Your session has expired. Please log in again and retry.")
-
-        if payload.get("type") != "access":
-            return _error_redirect("Invalid token type in state.")
-
-        user_id_str = payload.get("sub", "")
+        user_id_str = extra[len("connect:"):]
         if not user_id_str:
-            return _error_redirect("Invalid token payload.")
+            return _error_redirect("Invalid connect state payload.")
 
         current_user = await user_repository.get_by_id(db, uuid.UUID(user_id_str))
         if not current_user:

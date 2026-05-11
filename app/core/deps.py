@@ -1,11 +1,11 @@
 import uuid
-from typing import AsyncGenerator
+from typing import AsyncGenerator, cast
 
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.security import decode_token, JWTError
+from app.core.security import decode_token, decrypt_github_token, JWTError
 from app.db.session import SessionLocal
 from services.auth.models.user import User, UserRole
 from services.auth.repository import user_repository
@@ -58,6 +58,51 @@ async def get_current_user(
             headers={"WWW-Authenticate": "Bearer"},
         )
     return user
+
+
+def extract_bearer_token(headers: dict[str, str]) -> str | None:
+    """Extract bearer token from request headers without raising."""
+    auth = headers.get("authorization", "")
+    if not auth:
+        return None
+
+    prefix = "bearer "
+    if not auth.lower().startswith(prefix):
+        return None
+
+    token = auth[len(prefix):].strip()
+    return token or None
+
+
+async def inject_user_github_token(headers: dict[str, str]) -> None:
+    """Best-effort injection of X-GitHub-Token for SCA private-repo scans."""
+    if headers.get("x-github-token"):
+        return
+
+    bearer = extract_bearer_token(headers)
+    if not bearer:
+        return
+
+    try:
+        payload = decode_token(bearer)
+        if payload.get("type") != "access":
+            return
+
+        user_id = payload.get("sub")
+        if not user_id:
+            return
+
+        async with SessionLocal() as db:
+            user = await user_repository.get_by_id(db, uuid.UUID(user_id))
+            encrypted_token = cast(str | None, user.github_token_encrypted) if user else None
+            if not encrypted_token:
+                return
+
+            headers["x-github-token"] = decrypt_github_token(encrypted_token)
+    except (ValueError, JWTError):
+        return
+    except Exception:
+        return
 
 
 def require_role(*roles: UserRole):

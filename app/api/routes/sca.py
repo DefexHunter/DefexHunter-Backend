@@ -5,6 +5,7 @@ from fastapi import APIRouter, Request, Response
 from fastapi.responses import JSONResponse
 
 from app.core.config import settings
+from app.core.deps import inject_user_github_token
 
 router = APIRouter()
 
@@ -18,6 +19,11 @@ async def proxy_sca(path: str, request: Request):
 
     headers = dict(request.headers)
     headers.pop("host", None)
+
+    # For direct POST /sca/scan calls, forward the logged-in user's encrypted
+    # GitHub token as an internal header so private repositories can be cloned.
+    if request.method.upper() == "POST" and path.strip("/").lower() == "scan":
+        await inject_user_github_token(headers)
 
     client: httpx.AsyncClient = request.app.state.http_client
 
