@@ -19,6 +19,13 @@ class FileOutlierInfo(BaseModel):
     details: dict[str, Any] = Field(default_factory=dict)
 
 
+class RiskKeyFactor(BaseModel):
+    variable: str
+    dominant_state: str
+    dominant_degree: float
+    description: str
+
+
 class FileRiskRead(BaseModel):
     file_path: str
     defect_probability: float = Field(
@@ -39,6 +46,13 @@ class FileRiskRead(BaseModel):
     outlier_info: FileOutlierInfo = Field(
         default_factory=FileOutlierInfo,
         description="Outlier detection result from Five Number Summary MFs",
+    )
+    explanation: str = Field(
+        "", description="Human-readable explanation of risk level"
+    )
+    key_factors: list[RiskKeyFactor] = Field(
+        default_factory=list,
+        description="Ranked list of factors driving the risk assessment",
     )
 
 
