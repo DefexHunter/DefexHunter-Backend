@@ -462,7 +462,7 @@ async def assess_project_risk(
             )
         except HTTPException as e:
             if e.status_code == status.HTTP_409_CONFLICT:
-                raise e
+                raise
             pass
     else:
         import logging as _log
