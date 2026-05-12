@@ -33,6 +33,10 @@ class XMIUseCaseDiagramParser(AbstractDiagramParser):
     def parse(self, content: str) -> UseCaseDiagram:
         """Parse XMI content and return UseCaseDiagram object"""
         try:
+            # Validate content is not empty
+            if not content or not content.strip():
+                raise ValueError("XMI content is empty")
+            
             # Reset state
             self._reset()
 
@@ -69,8 +73,10 @@ class XMIUseCaseDiagramParser(AbstractDiagramParser):
             )
 
         except ET.ParseError as e:
-            raise ValueError(f"Failed to parse XMI: Invalid XML syntax - {str(e)}")
+            raise ValueError(f"Failed to parse XMI use case diagram: Invalid XML format - {str(e)}")
         except Exception as e:
+            import traceback
+            traceback.print_exc()
             raise ValueError(f"Failed to parse XMI use case diagram: {str(e)}")
 
     def _reset(self):
