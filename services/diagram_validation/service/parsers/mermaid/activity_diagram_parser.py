@@ -395,10 +395,12 @@ class MermaidActivityDiagramParser(AbstractDiagramParser):
             # Clean the content
             cleaned = self._preprocess(content)
 
-            # ✅ STRICT CHECK: Mermaid MUST have "flowchart" or "graph" header
-            if not re.search(r'^\s*(flowchart|graph)\s+(TD|TB|BT|RL|LR)', cleaned, re.MULTILINE | re.IGNORECASE):
+            # Mermaid activity diagrams must start with a valid Mermaid header.
+            # Direction is optional here to match the grammar.
+            if not re.search(r'^\s*(flowchart|graph)(?:\s+(TD|TB|BT|RL|LR))?\b', cleaned, re.MULTILINE | re.IGNORECASE):
                 raise ValueError(
-                    "Invalid Mermaid activity diagram: Missing 'flowchart' or 'graph' header with direction (TD/TB/BT/RL/LR). "
+                    "Invalid Mermaid activity diagram: Missing 'flowchart' or 'graph' header. "
+                    "An optional direction may follow (TD/TB/BT/RL/LR). "
                     "If this is a PlantUML diagram, please specify format='plantuml' or add @startuml/@enduml tags."
                 )
 
