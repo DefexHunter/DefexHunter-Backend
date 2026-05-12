@@ -72,6 +72,7 @@ class XMIActivityDiagramParser(AbstractDiagramParser):
         self.nodes = []
         self.flows = []
         self.partitions = []
+        self.namespaces = {}
 
     def _extract_namespaces(self, root: ET.Element):
         """Extract namespaces from root element for flexible parsing"""
