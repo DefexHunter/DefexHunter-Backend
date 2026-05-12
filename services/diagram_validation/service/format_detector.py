@@ -67,13 +67,12 @@ class FormatDetector:
         if any(pattern in content_lower for pattern in plantuml_start_tags):
             return True
         
-        # Weak indicators: PlantUML-specific syntax patterns (without @start tags)
-        # These patterns are unique to PlantUML and not found in Mermaid
+        # Weak indicators: PlantUML-leaning syntax patterns (without @start tags)
+        # Only keep patterns here that do not overlap with Mermaid-specific arrow syntax
         plantuml_weak_patterns = [
             r'\btitle\s+[^\n]+',  # title at start of line
             r'\bparticipant\s+\w+',  # participant keyword
             r'\bactor\s+\w+',  # actor keyword
-            r'-->>',  # PlantUML async arrow (different from Mermaid's ->>)
             r'<--',  # left-pointing arrow
             r'\balt\s+[^\n]+',  # alt block
             r'\belse\s*$',  # else on its own line
