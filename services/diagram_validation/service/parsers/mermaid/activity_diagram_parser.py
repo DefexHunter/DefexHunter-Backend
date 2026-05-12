@@ -9,7 +9,6 @@ from services.diagram_validation.schemas.activity_diagram_schema import (
 )
 from typing import List, Dict, Optional
 import re
-import re
 
 # Mermaid Activity Diagram Grammar (supports flowchart syntax)
 MERMAID_ACTIVITY_GRAMMAR = r"""
