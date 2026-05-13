@@ -8,49 +8,153 @@ def get_rules(
         r: ctrl.Consequent,
 ) -> list[ctrl.Rule]:
     return [
+        ctrl.Rule(sc['very_high'] & d['very_high'] & s['very_high'], r['very_high']),
+        ctrl.Rule(sc['very_high'] & d['very_high'] & s['high'], r['very_high']),
+        ctrl.Rule(sc['very_high'] & d['very_high'] & s['medium'], r['very_high']),
+        ctrl.Rule(sc['very_high'] & d['very_high'] & s['low'], r['very_high']),
+        ctrl.Rule(sc['very_high'] & d['very_high'] & s['very_low'], r['very_high']),
 
-        # GROUP 1 — Security dominance (absolute priority)
-        ctrl.Rule(sc['very_high'], r['very_high']),
-        ctrl.Rule(sc['high'], r['high']),
+        ctrl.Rule(sc['very_high'] & d['high'] & s['very_high'], r['very_high']),
+        ctrl.Rule(sc['very_high'] & d['high'] & s['high'], r['very_high']),
+        ctrl.Rule(sc['very_high'] & d['high'] & s['medium'], r['very_high']),
+        ctrl.Rule(sc['very_high'] & d['high'] & s['low'], r['very_high']),
+        ctrl.Rule(sc['very_high'] & d['high'] & s['very_low'], r['very_high']),
 
-        # GROUP 2 — Defect dominance (primary driver after security)
-        ctrl.Rule(d['very_high'], r['very_high']),
-        ctrl.Rule(d['high'], r['high']),
+        ctrl.Rule(sc['very_high'] & d['medium'] & s['very_high'], r['very_high']),
+        ctrl.Rule(sc['very_high'] & d['medium'] & s['high'], r['very_high']),
+        ctrl.Rule(sc['very_high'] & d['medium'] & s['medium'], r['high']),
+        ctrl.Rule(sc['very_high'] & d['medium'] & s['low'], r['high']),
+        ctrl.Rule(sc['very_high'] & d['medium'] & s['very_low'], r['high']),
 
-        # Defect + moderate context
-        ctrl.Rule(d['high'] & s['medium'], r['high']),
-        ctrl.Rule(d['very_high'] & sc['medium'], r['very_high']),
-        ctrl.Rule(d['very_high'] & s['medium'], r['high']),
+        ctrl.Rule(sc['very_high'] & d['low'] & s['very_high'], r['???']),
+        ctrl.Rule(sc['very_high'] & d['low'] & s['high'], r['???']),
+        ctrl.Rule(sc['very_high'] & d['low'] & s['medium'], r['???']),
+        ctrl.Rule(sc['very_high'] & d['low'] & s['low'], r['???']),
+        ctrl.Rule(sc['very_high'] & d['low'] & s['very_low'], r['???']),
 
-        # GROUP 3 — Severity influence
-        ctrl.Rule(s['very_high'], r['very_high']),
-        ctrl.Rule(s['high'] & d['high'], r['high']),
-        ctrl.Rule(s['high'] & d['medium'], r['medium']),
+        ctrl.Rule(sc['very_high'] & d['very_low'] & s['very_high'], r['???']),
+        ctrl.Rule(sc['very_high'] & d['very_low'] & s['high'], r['???']),
+        ctrl.Rule(sc['very_high'] & d['very_low'] & s['medium'], r['???']),
+        ctrl.Rule(sc['very_high'] & d['very_low'] & s['low'], r['???']),
+        ctrl.Rule(sc['very_high'] & d['very_low'] & s['very_low'], r['???']),
 
-        # GROUP 4 — Medium zone (balanced behavior)
-        ctrl.Rule(d['medium'], r['medium']),
-        ctrl.Rule(d['medium'] & s['medium'], r['medium']),
-        ctrl.Rule(d['medium'] & sc['medium'], r['medium']),
-        ctrl.Rule(d['low'] & sc['medium'], r['medium']),
-        ctrl.Rule(d['high'] & s['low'] & sc['low'], r['medium']),
+        ctrl.Rule(sc['high'] & d['very_high'] & s['very_high'], r['very_high']),
+        ctrl.Rule(sc['high'] & d['very_high'] & s['high'], r['very_high']),
+        ctrl.Rule(sc['high'] & d['very_high'] & s['medium'], r['very_high']),
+        ctrl.Rule(sc['high'] & d['very_high'] & s['low'], r['very_high']),
+        ctrl.Rule(sc['high'] & d['very_high'] & s['very_low'], r['high']),
 
-        # GROUP 5 — Low-risk anchoring
-        ctrl.Rule(d['low'], r['low']),
-        ctrl.Rule(d['low'] & s['low'] & (sc['low'] | sc['very_low']), r['low']),
-        ctrl.Rule(
-            d['medium'] & (s['low'] | s['very_low']) & (sc['low'] | sc['very_low']),
-            r['low']
-        ),
+        ctrl.Rule(sc['high'] & d['high'] & s['very_high'], r['very_high']),
+        ctrl.Rule(sc['high'] & d['high'] & s['high'], r['very_high']),
+        ctrl.Rule(sc['high'] & d['high'] & s['medium'], r['very_high']),
+        ctrl.Rule(sc['high'] & d['high'] & s['low'], r['high']),
+        ctrl.Rule(sc['high'] & d['high'] & s['very_low'], r['high']),
 
-        # GROUP 6 — Very-low safe baseline
-        ctrl.Rule(d['very_low'] & (s['very_low'] | s['low']) & (sc['very_low'] | sc['low']), r['very_low']),
+        ctrl.Rule(sc['high'] & d['medium'] & s['very_high'], r['very_high']),
+        ctrl.Rule(sc['high'] & d['medium'] & s['high'], r['high']),
+        ctrl.Rule(sc['high'] & d['medium'] & s['medium'], r['high']),
+        ctrl.Rule(sc['high'] & d['medium'] & s['low'], r['medium']),
+        ctrl.Rule(sc['high'] & d['medium'] & s['very_low'], r['medium']),
 
-        # GROUP 7 — Safety fallback (guarantee no dead zones)
-        ctrl.Rule(sc['medium'], r['medium']),
+        ctrl.Rule(sc['high'] & d['low'] & s['very_high'], r['???']),
+        ctrl.Rule(sc['high'] & d['low'] & s['high'], r['???']),
+        ctrl.Rule(sc['high'] & d['low'] & s['medium'], r['???']),
+        ctrl.Rule(sc['high'] & d['low'] & s['low'], r['???']),
+        ctrl.Rule(sc['high'] & d['low'] & s['very_low'], r['???']),
 
-        # Defect is negligible but severity is noticeable — not totally safe
-        ctrl.Rule(d['very_low'] & s['medium'], r['low']),
+        ctrl.Rule(sc['high'] & d['very_low'] & s['very_high'], r['???']),
+        ctrl.Rule(sc['high'] & d['very_low'] & s['high'], r['???']),
+        ctrl.Rule(sc['high'] & d['very_low'] & s['medium'], r['???']),
+        ctrl.Rule(sc['high'] & d['very_low'] & s['low'], r['???']),
+        ctrl.Rule(sc['high'] & d['very_low'] & s['very_low'], r['???']),
 
-        # High severity is a real signal even when defects are rare
-        ctrl.Rule(d['very_low'] & s['high'], r['medium']),
+        ctrl.Rule(sc['medium'] & d['very_high'] & s['very_high'], r['very_high']),
+        ctrl.Rule(sc['medium'] & d['very_high'] & s['high'], r['very_high']),
+        ctrl.Rule(sc['medium'] & d['very_high'] & s['medium'], r['high']),
+        ctrl.Rule(sc['medium'] & d['very_high'] & s['low'], r['high']),
+        ctrl.Rule(sc['medium'] & d['very_high'] & s['very_low'], r['high']),
+
+        ctrl.Rule(sc['medium'] & d['high'] & s['very_high'], r['high']),
+        ctrl.Rule(sc['medium'] & d['high'] & s['high'], r['high']),
+        ctrl.Rule(sc['medium'] & d['high'] & s['medium'], r['high']),
+        ctrl.Rule(sc['medium'] & d['high'] & s['low'], r['high']),
+        ctrl.Rule(sc['medium'] & d['high'] & s['very_low'], r['medium']),
+
+        ctrl.Rule(sc['medium'] & d['medium'] & s['very_high'], r['high']),
+        ctrl.Rule(sc['medium'] & d['medium'] & s['high'], r['medium']),
+        ctrl.Rule(sc['medium'] & d['medium'] & s['medium'], r['medium']),
+        ctrl.Rule(sc['medium'] & d['medium'] & s['low'], r['medium']),
+        ctrl.Rule(sc['medium'] & d['medium'] & s['very_low'], r['medium']),
+
+        ctrl.Rule(sc['medium'] & d['low'] & s['very_high'], r['medium']),
+        ctrl.Rule(sc['medium'] & d['low'] & s['high'], r['medium']),
+        ctrl.Rule(sc['medium'] & d['low'] & s['medium'], r['medium']),
+        ctrl.Rule(sc['medium'] & d['low'] & s['low'], r['low']),
+        ctrl.Rule(sc['medium'] & d['low'] & s['very_low'], r['low']),
+
+        ctrl.Rule(sc['medium'] & d['very_low'] & s['very_high'], r['medium']),
+        ctrl.Rule(sc['medium'] & d['very_low'] & s['high'], r['medium']),
+        ctrl.Rule(sc['medium'] & d['very_low'] & s['medium'], r['medium']),
+        ctrl.Rule(sc['medium'] & d['very_low'] & s['low'], r['low']),
+        ctrl.Rule(sc['medium'] & d['very_low'] & s['very_low'], r['low']),
+
+        ctrl.Rule(sc['low'] & d['very_high'] & s['very_high'], r['???']),
+        ctrl.Rule(sc['low'] & d['very_high'] & s['high'], r['???']),
+        ctrl.Rule(sc['low'] & d['very_high'] & s['medium'], r['???']),
+        ctrl.Rule(sc['low'] & d['very_high'] & s['low'], r['???']),
+        ctrl.Rule(sc['low'] & d['very_high'] & s['very_low'], r['???']),
+
+        ctrl.Rule(sc['low'] & d['high'] & s['very_high'], r['???']),
+        ctrl.Rule(sc['low'] & d['high'] & s['high'], r['???']),
+        ctrl.Rule(sc['low'] & d['high'] & s['medium'], r['???']),
+        ctrl.Rule(sc['low'] & d['high'] & s['low'], r['???']),
+        ctrl.Rule(sc['low'] & d['high'] & s['very_low'], r['???']),
+
+        ctrl.Rule(sc['low'] & d['medium'] & s['very_high'], r['high']),
+        ctrl.Rule(sc['low'] & d['medium'] & s['high'], r['medium']),
+        ctrl.Rule(sc['low'] & d['medium'] & s['medium'], r['medium']),
+        ctrl.Rule(sc['low'] & d['medium'] & s['low'], r['medium']),
+        ctrl.Rule(sc['low'] & d['medium'] & s['very_low'], r['low']),
+
+        ctrl.Rule(sc['low'] & d['low'] & s['very_high'], r['medium']),
+        ctrl.Rule(sc['low'] & d['low'] & s['high'], r['medium']),
+        ctrl.Rule(sc['low'] & d['low'] & s['medium'], r['low']),
+        ctrl.Rule(sc['low'] & d['low'] & s['low'], r['low']),
+        ctrl.Rule(sc['low'] & d['low'] & s['very_low'], r['low']),
+
+        ctrl.Rule(sc['low'] & d['very_low'] & s['very_high'], r['medium']),
+        ctrl.Rule(sc['low'] & d['very_low'] & s['high'], r['medium']),
+        ctrl.Rule(sc['low'] & d['very_low'] & s['medium'], r['low']),
+        ctrl.Rule(sc['low'] & d['very_low'] & s['low'], r['very_low']),
+        ctrl.Rule(sc['low'] & d['very_low'] & s['very_low'], r['very_low']),
+
+        ctrl.Rule(sc['very_low'] & d['very_high'] & s['very_high'], r['???']),
+        ctrl.Rule(sc['very_low'] & d['very_high'] & s['high'], r['???']),
+        ctrl.Rule(sc['very_low'] & d['very_high'] & s['medium'], r['???']),
+        ctrl.Rule(sc['very_low'] & d['very_high'] & s['low'], r['???']),
+        ctrl.Rule(sc['very_low'] & d['very_high'] & s['very_low'], r['???']),
+
+        ctrl.Rule(sc['very_low'] & d['high'] & s['very_high'], r['???']),
+        ctrl.Rule(sc['very_low'] & d['high'] & s['high'], r['???']),
+        ctrl.Rule(sc['very_low'] & d['high'] & s['medium'], r['???']),
+        ctrl.Rule(sc['very_low'] & d['high'] & s['low'], r['???']),
+        ctrl.Rule(sc['very_low'] & d['high'] & s['very_low'], r['???']),
+
+        ctrl.Rule(sc['very_low'] & d['medium'] & s['very_high'], r['medium']),
+        ctrl.Rule(sc['very_low'] & d['medium'] & s['high'], r['medium']),
+        ctrl.Rule(sc['very_low'] & d['medium'] & s['medium'], r['medium']),
+        ctrl.Rule(sc['very_low'] & d['medium'] & s['low'], r['low']),
+        ctrl.Rule(sc['very_low'] & d['medium'] & s['very_low'], r['low']),
+
+        ctrl.Rule(sc['very_low'] & d['low'] & s['very_high'], r['medium']),
+        ctrl.Rule(sc['very_low'] & d['low'] & s['high'], r['low']),
+        ctrl.Rule(sc['very_low'] & d['low'] & s['medium'], r['low']),
+        ctrl.Rule(sc['very_low'] & d['low'] & s['low'], r['very_low']),
+        ctrl.Rule(sc['very_low'] & d['low'] & s['very_low'], r['very_low']),
+
+        ctrl.Rule(sc['very_low'] & d['very_low'] & s['very_high'], r['low']),
+        ctrl.Rule(sc['very_low'] & d['very_low'] & s['high'], r['low']),
+        ctrl.Rule(sc['very_low'] & d['very_low'] & s['medium'], r['very_low']),
+        ctrl.Rule(sc['very_low'] & d['very_low'] & s['low'], r['very_low']),
+        ctrl.Rule(sc['very_low'] & d['very_low'] & s['very_low'], r['very_low']),
     ]
