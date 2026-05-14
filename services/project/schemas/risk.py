@@ -38,7 +38,8 @@ class FileRiskRead(BaseModel):
         ..., description="VERY_HIGH | HIGH | MEDIUM | LOW | VERY_LOW"
     )
     confidence: float = Field(
-        ..., ge=0.0, le=1.0, description="Classification confidence"
+        ..., ge=0.0, le=1.0,
+        description="Rule-based classification confidence hint, not statistical confidence"
     )
     memberships: dict[str, dict[str, float]] = Field(
         ..., description="Fuzzy membership degrees (5 states per input variable)"
