@@ -32,7 +32,6 @@ class IssueDetail(BaseModel):
     tags: List[str] = []
     security_severity: Optional[str] = None
     occurrences: int
-    risk: float
     code: str = ""
     llm_analysis: Optional[dict] = None
 
