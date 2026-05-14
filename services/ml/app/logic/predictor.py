@@ -123,7 +123,6 @@ def ensemble_predict(
     file_paths: list[str],
     metrics_list: list[dict],
     weights: tuple[float, float, float] = (1.0, 1.0, 1.0),
-    threshold: float = 0.5,
 ) -> list[dict]:
     """Run batch defect prediction using the weighted ensemble.
 
@@ -141,8 +140,6 @@ def ensemble_predict(
         file_paths:   Parallel list of file path strings.
         metrics_list: List of JM1 metrics dicts (one per file).
         weights:      (w_rf, w_xgb, w_svm) relative weights for the ensemble.
-        threshold:    Probability of class-1 above which a file is defective.
-
     Returns:
         List of dicts: {file_path, defect_probability, is_defective}
     """
@@ -177,9 +174,6 @@ def ensemble_predict(
     # Step 6 — weighted average
     w_rf, w_xgb, w_svm = weights
     total_weight = w_rf + w_xgb + w_svm
-    if total_weight == 0:
-        logger.error("Ensemble weights must not sum to zero; received weights: %s", weights)
-        raise ValueError("Ensemble weights must not all be zero or sum to zero.")
     if total_weight == 0:
         logger.error("Ensemble weights must not sum to zero; received weights: %s", weights)
         raise ValueError("Ensemble weights must not all be zero or sum to zero.")
