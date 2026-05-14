@@ -222,18 +222,35 @@ async def _run_pipeline(
             "by_category": fuzzy["category_counts"],
             "by_tag": fuzzy["tag_counts"],
         }
+        per_file_inputs = {
+            fp: {
+                "alert_severity": v["alert_severity"],
+                "security_severity": v["security_severity"],
+            }
+            for fp, v in per_file_fuzzy.items()
+        }
         fuzzy_inputs = {
-            "severity_score": fuzzy["severity_score"],
-            "security_score": fuzzy["security_score"],
-            "error_ratio": fuzzy["error_ratio"],
-            "warning_ratio": fuzzy["warning_ratio"],
-            "per_file": {
-                fp: {
-                    "severity_score": v["severity_score"],
-                    "security_score": v["security_score"],
-                }
-                for fp, v in per_file_fuzzy.items()
+            "alert_severity": fuzzy["alert_severity"],
+            "security_severity": fuzzy["security_severity"],
+            "project_summary": {
+                "max_security_severity": max(
+                    (v["security_severity"] for v in per_file_inputs.values()),
+                    default=0.0,
+                ),
+                "security_affected_file_count": sum(
+                    1 for v in per_file_inputs.values()
+                    if v["security_severity"] > 0.0
+                ),
+                "max_alert_severity": max(
+                    (v["alert_severity"] for v in per_file_inputs.values()),
+                    default=0.0,
+                ),
+                "alert_affected_file_count": sum(
+                    1 for v in per_file_inputs.values()
+                    if v["alert_severity"] > 0.0
+                ),
             },
+            "per_file": per_file_inputs,
         }
 
         await _persist_results(
