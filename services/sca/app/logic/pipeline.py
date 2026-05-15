@@ -1,36 +1,51 @@
-"""Async SCA pipeline orchestrator.
+"""Async SCA pipeline orchestrator."""
 
-Runs the full scan lifecycle in a background asyncio.Task with an
-isolated workspace per scan so multiple scans can execute concurrently.
-Scan state is persisted to PostgreSQL via the repository layer.
-"""
+from __future__ import annotations
 
 import asyncio
 import logging
+import re
 import shutil
+import subprocess
+import tempfile
+import time
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Dict, Optional, Tuple
 
+import httpx
+
 from ..core.config import settings
 from ..db.session import SessionLocal
 from ..repositories import sca as sca_repo
 
-from .repository import get_source
 from .analyzer import detect_language, process_issues
-from .parser import parse_sarif, get_issue_statistics, get_fuzzy_inputs, get_fuzzy_inputs_by_file
-from .llm import enrich_issues_with_llm
+from .codeql_runtime import (
+    build_analyze_command,
+    build_create_command,
+    db_cache_key,
+    ensure_cache_dirs,
+    is_valid_codeql_db,
+    result_cache_key,
+)
 from .languages import LANGUAGE_CONFIG
+from .llm import enrich_issues_with_llm
+from .parser import (
+    get_fuzzy_inputs,
+    get_fuzzy_inputs_by_file,
+    get_issue_statistics,
+    parse_sarif,
+)
+from .repository import get_source
 
 logger = logging.getLogger("sca.pipeline")
 
-BASE_WORKSPACE = Path("workspace/scans")
+BASE_WORKSPACE = Path(settings.SCA_WORKSPACE_DIR)
 
 _active_tasks: Dict[uuid.UUID, Tuple[asyncio.Task, Optional[asyncio.subprocess.Process]]] = {}
+_codeql_semaphore = asyncio.Semaphore(max(1, settings.SCA_MAX_PARALLEL_CODEQL))
 
-
-# ── DB helpers ───────────────────────────────────────────────────────────────
 
 async def _update_status(
     scan_id: uuid.UUID,
@@ -49,12 +64,33 @@ async def _mark_failed(scan_id: uuid.UUID, error: str) -> None:
         await sca_repo.update_scan_failed(session, scan_id, error_message=error)
 
 
+async def _persist_risk_ready(
+    scan_id: uuid.UUID,
+    total_issues: int,
+    statistics: dict,
+    fuzzy_inputs: dict,
+    issues: list,
+    cache_metadata: dict,
+) -> None:
+    async with SessionLocal() as session:
+        await sca_repo.update_scan_risk_ready(
+            session,
+            scan_id,
+            total_issues=total_issues,
+            statistics=statistics,
+            fuzzy_inputs=fuzzy_inputs,
+            issues=issues,
+            cache_metadata=cache_metadata,
+        )
+
+
 async def _persist_results(
     scan_id: uuid.UUID,
     total_issues: int,
     statistics: dict,
     fuzzy_inputs: dict,
     issues: list,
+    cache_metadata: dict,
     error_message: Optional[str] = None,
 ) -> None:
     async with SessionLocal() as session:
@@ -65,89 +101,306 @@ async def _persist_results(
             statistics=statistics,
             fuzzy_inputs=fuzzy_inputs,
             issues=issues,
+            cache_metadata=cache_metadata,
             error_message=error_message,
         )
 
 
-# ── Workspace helpers ────────────────────────────────────────────────────────
-
 def _scan_workspace(scan_id: uuid.UUID) -> Path:
     return BASE_WORKSPACE / str(scan_id)
-
-
-def _scan_db_path(scan_id: uuid.UUID) -> Path:
-    return _scan_workspace(scan_id) / "codeql-db"
 
 
 def _scan_sarif_path(scan_id: uuid.UUID) -> Path:
     return _scan_workspace(scan_id) / "results.sarif"
 
 
-# ── Async CodeQL execution ───────────────────────────────────────────────────
+def _scan_db_path(scan_id: uuid.UUID) -> Path:
+    return _scan_workspace(scan_id) / "codeql-db"
 
-async def _run_codeql_async(
+
+def _cached_db_path(cache_key: str) -> Path:
+    return Path(settings.SCA_DB_CACHE_DIR) / cache_key
+
+
+def _cached_sarif_path(cache_key: str) -> Path:
+    return Path(settings.SCA_RESULT_CACHE_DIR) / f"{cache_key}.sarif"
+
+
+async def _run_codeql_command(
+    scan_id: uuid.UUID,
+    cmd: list[str],
+    failure_label: str,
+) -> None:
+    async with _codeql_semaphore:
+        proc = await asyncio.create_subprocess_exec(
+            *cmd,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
+        _active_tasks[scan_id] = (_active_tasks[scan_id][0], proc)
+        _, stderr = await proc.communicate()
+
+    if proc.returncode != 0:
+        raise RuntimeError(
+            f"{failure_label} failed (exit {proc.returncode}): "
+            f"{stderr.decode(errors='replace')[:2000]}"
+        )
+
+
+async def _resolve_codeql_db(
+    scan_id: uuid.UUID,
+    *,
+    source: str,
+    source_type: str,
+    language: str,
+    workspace: Path,
+    github_token: Optional[str],
+    branch: Optional[str],
+    commit_sha: Optional[str],
+    metadata: dict,
+) -> tuple[Path, Optional[str]]:
+    """Return a CodeQL DB path and optional DB cache key."""
+    if not commit_sha:
+        db_path = _scan_db_path(scan_id)
+        await _create_codeql_db(scan_id, language, workspace, db_path)
+        metadata["db_source"] = "uncached_local_create"
+        return db_path, None
+
+    cache_key = db_cache_key(
+        source=source,
+        source_type=source_type,
+        language=language,
+        branch=branch,
+        commit_sha=commit_sha,
+    )
+    db_path = _cached_db_path(cache_key)
+
+    if is_valid_codeql_db(db_path):
+        metadata["cache_hit"] = True
+        metadata["db_source"] = "local_cache"
+        return db_path, cache_key
+
+    await _update_status(scan_id, "db_resolving", "Resolving CodeQL database cache...")
+    downloaded = await _try_download_github_db(
+        source=source,
+        source_type=source_type,
+        language=language,
+        github_token=github_token,
+        commit_sha=commit_sha,
+        target_db_path=db_path,
+    )
+    if downloaded and is_valid_codeql_db(db_path):
+        metadata["cache_hit"] = True
+        metadata["db_source"] = "github_download"
+        return db_path, cache_key
+
+    await _create_codeql_db(scan_id, language, workspace, db_path)
+    metadata["db_source"] = "local_create"
+    return db_path, cache_key
+
+
+async def _create_codeql_db(
     scan_id: uuid.UUID,
     language: str,
     workspace: Path,
     db_path: Path,
-    sarif_path: Path,
 ) -> None:
-    """Run CodeQL database create + analyze as async subprocesses."""
-    config = LANGUAGE_CONFIG[language]
-
-    create_cmd = [
-        "codeql", "database", "create",
-        str(db_path),
-        f"--language={config['codeql_lang']}",
-        "--source-root", str(workspace),
-        "--overwrite",
-        f"--threads={settings.CODEQL_THREADS}",
-        f"--ram={settings.CODEQL_RAM}",
-    ]
-    if config.get("buildless", False):
-        create_cmd.append("--build-mode=none")
-
-    proc = await asyncio.create_subprocess_exec(
-        *create_cmd,
-        stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.PIPE,
+    await _update_status(scan_id, "db_creating", "Creating CodeQL database...")
+    if db_path.exists():
+        await asyncio.to_thread(shutil.rmtree, str(db_path), True)
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    await _run_codeql_command(
+        scan_id,
+        build_create_command(language, workspace, db_path),
+        "CodeQL database creation",
     )
-    _active_tasks[scan_id] = (_active_tasks[scan_id][0], proc)
-    _, stderr = await proc.communicate()
 
-    if proc.returncode != 0:
-        raise RuntimeError(
-            f"CodeQL database creation failed (exit {proc.returncode}): "
-            f"{stderr.decode(errors='replace')[:2000]}"
-        )
 
-    analyze_cmd = [
-        "codeql", "database", "analyze",
-        str(db_path),
-        config["queries"],
-        "--format=sarifv2.1.0",
-        "--output", str(sarif_path),
-        f"--threads={settings.CODEQL_THREADS}",
-        f"--ram={settings.CODEQL_RAM}",
-        "--download",
-    ]
+async def _run_or_reuse_analysis(
+    scan_id: uuid.UUID,
+    language: str,
+    db_path: Path,
+    sarif_path: Path,
+    db_key: Optional[str],
+    metadata: dict,
+) -> None:
+    sarif_path.parent.mkdir(parents=True, exist_ok=True)
 
-    proc = await asyncio.create_subprocess_exec(
-        *analyze_cmd,
-        stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.PIPE,
+    cached_sarif = _cached_sarif_path(result_cache_key(db_key, language)) if db_key else None
+    if cached_sarif and cached_sarif.exists():
+        await asyncio.to_thread(shutil.copy2, cached_sarif, sarif_path)
+        metadata["cache_hit"] = True
+        metadata["result_source"] = "local_cache"
+        return
+
+    await _update_status(scan_id, "analyzing", "Running CodeQL security-and-quality...")
+    await _run_codeql_command(
+        scan_id,
+        build_analyze_command(language, db_path, sarif_path),
+        "CodeQL analysis",
     )
-    _active_tasks[scan_id] = (_active_tasks[scan_id][0], proc)
-    _, stderr = await proc.communicate()
 
-    if proc.returncode != 0:
-        raise RuntimeError(
-            f"CodeQL analysis failed (exit {proc.returncode}): "
-            f"{stderr.decode(errors='replace')[:2000]}"
+    if cached_sarif:
+        cached_sarif.parent.mkdir(parents=True, exist_ok=True)
+        await asyncio.to_thread(shutil.copy2, sarif_path, cached_sarif)
+    metadata["result_source"] = "local_analyze"
+
+
+async def _try_download_github_db(
+    *,
+    source: str,
+    source_type: str,
+    language: str,
+    github_token: Optional[str],
+    commit_sha: str,
+    target_db_path: Path,
+) -> bool:
+    if not settings.SCA_ENABLE_GITHUB_DB_DOWNLOAD:
+        return False
+
+    repo_parts = _github_repo_parts(source, source_type)
+    if repo_parts is None:
+        return False
+
+    owner, repo = repo_parts
+    codeql_language = LANGUAGE_CONFIG[language]["codeql_lang"]
+    url = f"https://api.github.com/repos/{owner}/{repo}/code-scanning/codeql/databases/{codeql_language}"
+    headers = {"Accept": "application/vnd.github+json"}
+    if github_token:
+        headers["Authorization"] = f"Bearer {github_token}"
+
+    try:
+        async with httpx.AsyncClient(follow_redirects=True, timeout=60.0) as client:
+            metadata_response = await client.get(url, headers=headers)
+            if metadata_response.status_code != 200:
+                return False
+            payload = metadata_response.json()
+            if str(payload.get("commit_oid", "")).lower() != commit_sha.lower():
+                return False
+
+            zip_headers = dict(headers)
+            zip_headers["Accept"] = "application/zip"
+            zip_response = await client.get(url, headers=zip_headers)
+            if zip_response.status_code != 200:
+                return False
+    except Exception as exc:
+        logger.info("GitHub CodeQL DB download skipped: %s", exc)
+        return False
+
+    target_db_path.parent.mkdir(parents=True, exist_ok=True)
+    temp_dir = Path(tempfile.mkdtemp(prefix="codeql_db_download_", dir=str(target_db_path.parent)))
+    zip_path = temp_dir / "database.zip"
+    try:
+        zip_path.write_bytes(zip_response.content)
+        result = await asyncio.to_thread(
+            _unbundle_database,
+            zip_path,
+            temp_dir,
+            target_db_path.name,
         )
+        if not result:
+            return False
+        unbundled_path = temp_dir / target_db_path.name
+        if target_db_path.exists():
+            shutil.rmtree(target_db_path, ignore_errors=True)
+        shutil.move(str(unbundled_path), str(target_db_path))
+        return True
+    finally:
+        shutil.rmtree(temp_dir, ignore_errors=True)
 
 
-# ── Pipeline ─────────────────────────────────────────────────────────────────
+def _unbundle_database(zip_path: Path, target_dir: Path, name: str) -> bool:
+    result = shutil.which("codeql")
+    if result is None:
+        return False
+    proc = subprocess.run(
+        [
+            "codeql", "database", "unbundle",
+            f"--target={target_dir}",
+            f"--name={name}",
+            "--",
+            str(zip_path),
+        ],
+        capture_output=True,
+        text=True,
+        timeout=300,
+    )
+    if proc.returncode != 0:
+        logger.info("CodeQL database unbundle failed: %s", proc.stderr[:500])
+        return False
+    return True
+
+
+def _github_repo_parts(source: str, source_type: str) -> Optional[tuple[str, str]]:
+    if source_type not in {"auto", "github"} and "github.com" not in source.lower():
+        return None
+    cleaned = source.strip().rstrip("/")
+    cleaned = re.sub(r"^https?://", "", cleaned)
+    cleaned = re.sub(r"^github\.com/", "", cleaned)
+    parts = cleaned.split("/")
+    if len(parts) < 2:
+        return None
+    return parts[0], parts[1].replace(".git", "")
+
+
+def _resolve_workspace_commit(workspace: Path) -> Optional[str]:
+    git_dir = workspace / ".git"
+    if not git_dir.exists():
+        return None
+    try:
+        import git
+
+        return git.Repo(workspace).head.commit.hexsha
+    except Exception:
+        return None
+
+
+def _record_timing(timings: dict[str, float], name: str, started_at: float) -> None:
+    timings[name] = round(time.perf_counter() - started_at, 3)
+
+
+def _build_fuzzy_payload(issues: list[dict]) -> tuple[dict, dict]:
+    stats = get_issue_statistics(issues)
+    fuzzy = get_fuzzy_inputs(issues, stats)
+    per_file_fuzzy = get_fuzzy_inputs_by_file(issues)
+
+    statistics = {
+        "by_severity": fuzzy["severity_counts"],
+        "by_category": fuzzy["category_counts"],
+        "by_tag": fuzzy["tag_counts"],
+    }
+    per_file_inputs = {
+        fp: {
+            "alert_severity": v["alert_severity"],
+            "security_severity": v["security_severity"],
+        }
+        for fp, v in per_file_fuzzy.items()
+    }
+    fuzzy_inputs = {
+        "alert_severity": fuzzy["alert_severity"],
+        "security_severity": fuzzy["security_severity"],
+        "project_summary": {
+            "max_security_severity": max(
+                (v["security_severity"] for v in per_file_inputs.values()),
+                default=0.0,
+            ),
+            "security_affected_file_count": sum(
+                1 for v in per_file_inputs.values()
+                if v["security_severity"] > 0.0
+            ),
+            "max_alert_severity": max(
+                (v["alert_severity"] for v in per_file_inputs.values()),
+                default=0.0,
+            ),
+            "alert_affected_file_count": sum(
+                1 for v in per_file_inputs.values()
+                if v["alert_severity"] > 0.0
+            ),
+        },
+        "per_file": per_file_inputs,
+    }
+    return statistics, fuzzy_inputs
+
 
 async def _run_pipeline(
     scan_id: uuid.UUID,
@@ -157,25 +410,53 @@ async def _run_pipeline(
     enable_llm: bool,
     llm_workers: int,
     github_token: Optional[str],
+    branch: Optional[str],
+    commit_sha: Optional[str],
 ) -> None:
-    """Full scan pipeline executed as a background task."""
     workspace = _scan_workspace(scan_id)
-    db_path = _scan_db_path(scan_id)
     sarif_path = _scan_sarif_path(scan_id)
+    timings: dict[str, float] = {}
+    cache_metadata: dict = {
+        "cache_hit": False,
+        "db_source": None,
+        "result_source": None,
+        "llm_status": None,
+        "timings": timings,
+    }
 
     try:
+        ensure_cache_dirs()
+        started = time.perf_counter()
         await _update_status(
             scan_id, "fetching", "Downloading source code...",
             started_at=datetime.now(timezone.utc),
         )
         source_token = github_token or settings.GITHUB_TOKEN
         await asyncio.to_thread(
-            get_source, source, source_type, workspace, source_token
+            get_source,
+            source,
+            source_type,
+            workspace,
+            source_token,
+            branch,
+            commit_sha,
         )
+        _record_timing(timings, "fetching", started)
+
+        actual_commit_sha = await asyncio.to_thread(_resolve_workspace_commit, workspace)
+        if commit_sha and actual_commit_sha and actual_commit_sha.lower() != commit_sha.lower():
+            raise ValueError(
+                "Checked-out repository commit does not match requested commit "
+                f"({actual_commit_sha[:12]} != {commit_sha[:12]})."
+            )
+        if not commit_sha:
+            commit_sha = actual_commit_sha
 
         if not language:
+            started = time.perf_counter()
             await _update_status(scan_id, "detecting", "Detecting language...")
             language = await asyncio.to_thread(detect_language, workspace)
+            _record_timing(timings, "detecting", started)
             if not language:
                 raise ValueError("Could not auto-detect language from source")
 
@@ -183,31 +464,59 @@ async def _run_pipeline(
             raise ValueError(f"Unsupported language: {language}")
 
         await _update_status(
-            scan_id, "analyzing",
-            f"Running CodeQL for {LANGUAGE_CONFIG[language]['name']}...",
+            scan_id, "db_resolving",
+            f"Preparing CodeQL database for {LANGUAGE_CONFIG[language]['name']}...",
             language=language,
+            cache_metadata=cache_metadata,
         )
 
-        await _run_codeql_async(scan_id, language, workspace, db_path, sarif_path)
+        started = time.perf_counter()
+        db_path, db_key = await _resolve_codeql_db(
+            scan_id,
+            source=source,
+            source_type=source_type,
+            language=language,
+            workspace=workspace,
+            github_token=source_token,
+            branch=branch,
+            commit_sha=commit_sha,
+            metadata=cache_metadata,
+        )
+        _record_timing(timings, "db_resolving_or_creating", started)
 
-        await _update_status(scan_id, "parsing", "Parsing results...")
+        started = time.perf_counter()
+        await _run_or_reuse_analysis(
+            scan_id, language, db_path, sarif_path, db_key, cache_metadata
+        )
+        _record_timing(timings, "analyzing", started)
+
+        started = time.perf_counter()
+        await _update_status(scan_id, "parsing", "Parsing CodeQL results...")
         issues = await asyncio.to_thread(parse_sarif, sarif_path)
-
-        def _compute_stats():
-            stats = get_issue_statistics(issues)
-            fuzzy = get_fuzzy_inputs(issues, stats)
-            per_file_fuzzy = get_fuzzy_inputs_by_file(issues)
-            return stats, fuzzy, per_file_fuzzy
-
-        stats, fuzzy, per_file_fuzzy = await asyncio.to_thread(_compute_stats)
-
+        statistics, fuzzy_inputs = await asyncio.to_thread(_build_fuzzy_payload, issues)
         report = await asyncio.to_thread(process_issues, issues, workspace)
+        _record_timing(timings, "parsing", started)
+
+        await _persist_risk_ready(
+            scan_id,
+            total_issues=len(report),
+            statistics=statistics,
+            fuzzy_inputs=fuzzy_inputs,
+            issues=report,
+            cache_metadata=cache_metadata,
+        )
 
         if enable_llm:
-            await _update_status(scan_id, "enriching", "Running LLM analysis...")
-        report, llm_status = await enrich_issues_with_llm(
-            report, enable_llm, llm_workers,
-        )
+            await _update_status(
+                scan_id, "llm_enriching",
+                "Risk inputs ready; running LLM analysis...",
+                cache_metadata=cache_metadata,
+            )
+
+        started = time.perf_counter()
+        report, llm_status = await enrich_issues_with_llm(report, enable_llm, llm_workers)
+        cache_metadata["llm_status"] = llm_status
+        _record_timing(timings, "llm_enriching", started)
 
         llm_warning = None
         if llm_status == "not_configured":
@@ -217,48 +526,13 @@ async def _run_pipeline(
             )
             logger.warning("Scan %s: %s", scan_id, llm_warning)
 
-        statistics = {
-            "by_severity": fuzzy["severity_counts"],
-            "by_category": fuzzy["category_counts"],
-            "by_tag": fuzzy["tag_counts"],
-        }
-        per_file_inputs = {
-            fp: {
-                "alert_severity": v["alert_severity"],
-                "security_severity": v["security_severity"],
-            }
-            for fp, v in per_file_fuzzy.items()
-        }
-        fuzzy_inputs = {
-            "alert_severity": fuzzy["alert_severity"],
-            "security_severity": fuzzy["security_severity"],
-            "project_summary": {
-                "max_security_severity": max(
-                    (v["security_severity"] for v in per_file_inputs.values()),
-                    default=0.0,
-                ),
-                "security_affected_file_count": sum(
-                    1 for v in per_file_inputs.values()
-                    if v["security_severity"] > 0.0
-                ),
-                "max_alert_severity": max(
-                    (v["alert_severity"] for v in per_file_inputs.values()),
-                    default=0.0,
-                ),
-                "alert_affected_file_count": sum(
-                    1 for v in per_file_inputs.values()
-                    if v["alert_severity"] > 0.0
-                ),
-            },
-            "per_file": per_file_inputs,
-        }
-
         await _persist_results(
             scan_id,
             total_issues=len(report),
             statistics=statistics,
             fuzzy_inputs=fuzzy_inputs,
             issues=report,
+            cache_metadata=cache_metadata,
             error_message=llm_warning,
         )
         logger.info("Scan %s completed with %d issues", scan_id, len(report))
@@ -277,8 +551,6 @@ async def _run_pipeline(
             pass
 
 
-# ── Public API ───────────────────────────────────────────────────────────────
-
 def launch_scan(
     scan_id: uuid.UUID,
     source: str,
@@ -287,8 +559,9 @@ def launch_scan(
     enable_llm: bool,
     llm_workers: int,
     github_token: Optional[str] = None,
+    branch: Optional[str] = None,
+    commit_sha: Optional[str] = None,
 ) -> None:
-    """Create and register a background asyncio.Task for the scan."""
     task = asyncio.create_task(
         _run_pipeline(
             scan_id,
@@ -298,14 +571,19 @@ def launch_scan(
             enable_llm,
             llm_workers,
             github_token,
+            branch,
+            commit_sha,
         ),
         name=f"sca-scan-{scan_id}",
     )
     _active_tasks[scan_id] = (task, None)
 
 
+def is_scan_active(scan_id: uuid.UUID) -> bool:
+    return scan_id in _active_tasks
+
+
 async def cancel_scan(scan_id: uuid.UUID) -> bool:
-    """Cancel a running scan. Returns True if it was active."""
     entry = _active_tasks.get(scan_id)
     if entry is None:
         return False
