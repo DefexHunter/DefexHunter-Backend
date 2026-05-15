@@ -40,8 +40,9 @@ class Settings(BaseSettings):
             f"@{self.POSTGRES_SERVER}:{self.POSTGRES_PORT}/{self.POSTGRES_DB}"
         )
 
-    HUGGINGFACE_TOKEN: str = ""
     GITHUB_TOKEN: str = ""
+    OLLAMA_BASE_URL: str = "http://localhost:11434"
+    OLLAMA_MODEL: str = "qwen3-coder:480b-cloud"
 
     CODEQL_THREADS: int = 0    # 0 = use all available cores
     CODEQL_RAM: int = 6144     # MB
