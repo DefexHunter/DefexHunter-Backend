@@ -349,7 +349,8 @@ async def analyze_project(
                 repo_full_name=project.repo_full_name,
                 github_token=github_token,
                 enable_llm=True,
-
+                branch=project.branch,
+                commit_sha=project.last_commit_sha,
             )
             scan_id = sca_result.get("scan_id")
         except HTTPException:
@@ -448,7 +449,8 @@ async def assess_project_risk(
             )
             
             sca_status = sca_result.get("status")
-            if sca_status and sca_status not in ("completed", "failed"):
+            risk_ready_statuses = {"risk_ready", "llm_enriching", "completed", "failed"}
+            if sca_status and sca_status not in risk_ready_statuses:
                 raise HTTPException(
                     status_code=status.HTTP_409_CONFLICT,
                     detail=f"SCA scan is still in progress (status: {sca_status}). Please try again shortly."
@@ -456,6 +458,11 @@ async def assess_project_risk(
 
             fuzzy_inputs = sca_result.get("fuzzy_inputs") or {}
             sca_per_file = fuzzy_inputs.get("per_file", {})
+            if sca_status in {"risk_ready", "llm_enriching"} and not sca_per_file:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="SCA risk inputs are not ready yet. Please try again shortly.",
+                )
             import logging as _log
             _log.getLogger("project.routes").info(
                 "SCA per-file data loaded: %d file(s) with findings (scan_id=%s)",
