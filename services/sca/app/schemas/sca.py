@@ -15,6 +15,8 @@ class ScanRequest(BaseModel):
     language: Optional[str] = Field(None, description="Programming language (null = auto-detect)")
     enable_llm: bool = True
     llm_workers: int = Field(default=settings.LLM_MAX_WORKERS, ge=1, le=50)
+    branch: Optional[str] = Field(None, description="Repository branch for cache fingerprinting")
+    commit_sha: Optional[str] = Field(None, description="Repository commit SHA for cache fingerprinting")
 
 
 
@@ -25,6 +27,7 @@ class ScanCreatedResponse(BaseModel):
 
 
 class IssueDetail(BaseModel):
+    rule_id: Optional[str] = None
     file: str
     category: str
     severity: str
@@ -46,6 +49,14 @@ class ScanStatusResponse(BaseModel):
     fuzzy_inputs: Optional[dict[str, Any]] = None
     issues: Optional[List[IssueDetail]] = None
     error_message: Optional[str] = None
+    branch: Optional[str] = None
+    commit_sha: Optional[str] = None
+    risk_ready_at: Optional[datetime] = None
+    llm_completed_at: Optional[datetime] = None
+    cache_hit: Optional[bool] = None
+    db_source: Optional[str] = None
+    timings: Optional[dict[str, Any]] = None
+    llm_status: Optional[str] = None
     created_at: datetime
     started_at: Optional[datetime] = None
     completed_at: Optional[datetime] = None
