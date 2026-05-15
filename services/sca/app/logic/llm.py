@@ -17,7 +17,7 @@ _client = None
 _client_base_url = None
 
 
-def _get_client(base_url: str):
+async def _get_client(base_url: str):
     """Get or create the singleton Ollama HTTP client."""
     global _client, _client_base_url
 
@@ -27,6 +27,8 @@ def _get_client(base_url: str):
         return None
 
     if _client is None or _client_base_url != normalized_base_url:
+        if _client is not None:
+            await _client.aclose()
         _client = httpx.AsyncClient(
             base_url=normalized_base_url,
             timeout=httpx.Timeout(30.0, connect=5.0),
@@ -64,7 +66,7 @@ Fix:
 
 async def get_llm_explanation(issue: dict, code: str) -> str:
     """Get LLM-powered explanation for a security issue."""
-    client = _get_client(settings.OLLAMA_BASE_URL)
+    client = await _get_client(settings.OLLAMA_BASE_URL)
     if client is None:
         return "[!] OLLAMA_BASE_URL not set. Skipping LLM explanation."
     if not settings.OLLAMA_MODEL:
@@ -93,6 +95,14 @@ async def get_llm_explanation(issue: dict, code: str) -> str:
     except Exception as e:
         logger.error("LLM service error for %s: %s", issue.get("file", "?"), e)
         return f"[!] LLM service error: {e}"
+
+
+async def close_llm_client() -> None:
+    global _client, _client_base_url
+    if _client is not None:
+        await _client.aclose()
+        _client = None
+        _client_base_url = None
 
 
 def _parse_llm_response(response: str) -> dict:
