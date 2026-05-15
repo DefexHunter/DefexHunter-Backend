@@ -41,12 +41,13 @@ async def _ensure_scan_schema(conn) -> None:
         try:
             await conn.execute(text(statement))
         except Exception as exc:
+            # Expected in restricted DB environments (insufficient DDL privileges)
+            # or if table doesn't exist yet. Log and continue with remaining migrations.
             logger.warning(
                 "Failed to execute schema migration statement: %s. Error: %s",
                 statement,
                 exc,
             )
-            # Continue with remaining statements even if one fails
 
 
 def create_application() -> FastAPI:
