@@ -206,14 +206,14 @@ async def _run_pipeline(
         if enable_llm:
             await _update_status(scan_id, "enriching", "Running LLM analysis...")
         report, llm_status = await enrich_issues_with_llm(
-            report, enable_llm, settings.HUGGINGFACE_TOKEN, llm_workers,
+            report, enable_llm, llm_workers,
         )
 
         llm_warning = None
-        if llm_status == "no_token":
+        if llm_status == "not_configured":
             llm_warning = (
-                "LLM analysis was requested but HUGGINGFACE_TOKEN is not configured. "
-                "Set it in your .env file to enable AI-powered explanations."
+                "LLM analysis was requested but Ollama is not configured. "
+                "Set OLLAMA_BASE_URL and OLLAMA_MODEL in the SCA .env file."
             )
             logger.warning("Scan %s: %s", scan_id, llm_warning)
 
