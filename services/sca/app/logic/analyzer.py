@@ -88,6 +88,7 @@ def process_issues(
         code = _extract_code(base["file"], base["line"], workspace, _cache=file_cache)
 
         processed.append({
+            "rule_id": base["rule_id"],
             "file": f"{base['file']}:{base['line']}",
             "category": base["category"],
             "severity": base["severity"],
