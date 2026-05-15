@@ -272,7 +272,7 @@ async def _try_download_github_db(
     target_db_path.parent.mkdir(parents=True, exist_ok=True)
     temp_dir = Path(tempfile.mkdtemp(prefix="codeql_db_download_", dir=str(target_db_path.parent)))
     zip_path = temp_dir / "database.zip"
-    
+
     try:
         async with httpx.AsyncClient(follow_redirects=True, timeout=60.0) as client:
             metadata_response = await client.get(url, headers=headers)
@@ -284,7 +284,7 @@ async def _try_download_github_db(
 
             zip_headers = dict(headers)
             zip_headers["Accept"] = "application/zip"
-            
+
             # Stream the ZIP to disk to avoid loading large files into memory
             async with client.stream("GET", url, headers=zip_headers) as stream:
                 if stream.status_code != 200:
@@ -292,7 +292,7 @@ async def _try_download_github_db(
                 with open(zip_path, "wb") as f:
                     async for chunk in stream.aiter_bytes(chunk_size=8192):
                         f.write(chunk)
-        
+
         result = await asyncio.to_thread(
             _unbundle_database,
             zip_path,
