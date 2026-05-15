@@ -1,5 +1,6 @@
 # app/parsers/mermaid/mermaid_use_case_diagram_parser.py
 
+import re
 from lark import Lark, Transformer, Token
 from services.diagram_validation.service.parsers.base_parser import AbstractDiagramParser
 from services.diagram_validation.schemas.use_case_diagram_schema import (
@@ -313,6 +314,14 @@ class MermaidUseCaseDiagramParser(AbstractDiagramParser):
         try:
             # Clean the content
             cleaned = self._preprocess(content)
+
+            # ✅ STRICT CHECK: Mermaid use case diagrams should have "useCaseDiagram" header
+            # Note: This is a custom Mermaid extension, not standard Mermaid
+            if not re.search(r'^\s*useCaseDiagram\s*$', cleaned, re.MULTILINE | re.IGNORECASE):
+                raise ValueError(
+                    "Invalid Mermaid use case diagram: Missing 'useCaseDiagram' header. "
+                    "If this is a PlantUML diagram, please specify format='plantuml' or add @startuml/@enduml tags."
+                )
 
             # Reset transformer state
             self.transformer.reset()

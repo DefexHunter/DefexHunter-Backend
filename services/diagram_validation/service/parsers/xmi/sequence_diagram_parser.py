@@ -33,6 +33,10 @@ class XMISequenceDiagramParser(AbstractDiagramParser):
             SequenceDiagram object with participants and messages
         """
         try:
+            # Validate content is not empty
+            if not content or not content.strip():
+                raise ValueError("XMI content is empty")
+            
             root = ET.fromstring(content)
 
             # Build maps
@@ -60,7 +64,7 @@ class XMISequenceDiagramParser(AbstractDiagramParser):
             )
 
         except ET.ParseError as e:
-            raise ValueError(f"Failed to parse XMI sequence diagram: Invalid XML - {str(e)}")
+            raise ValueError(f"Failed to parse XMI sequence diagram: Invalid XML format - {str(e)}")
         except Exception as e:
             import traceback
             traceback.print_exc()
