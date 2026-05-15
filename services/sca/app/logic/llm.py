@@ -15,6 +15,7 @@ logger = logging.getLogger("sca.llm")
 
 _client = None
 _client_base_url = None
+_client_lock = asyncio.Lock()
 
 
 async def _get_client(base_url: str):
@@ -26,15 +27,16 @@ async def _get_client(base_url: str):
         logger.warning("OLLAMA_BASE_URL is empty - LLM enrichment will be skipped")
         return None
 
-    if _client is None or _client_base_url != normalized_base_url:
-        if _client is not None:
-            await _client.aclose()
-        _client = httpx.AsyncClient(
-            base_url=normalized_base_url,
-            timeout=httpx.Timeout(30.0, connect=5.0),
-        )
-        _client_base_url = normalized_base_url
-    return _client
+    async with _client_lock:
+        if _client is None or _client_base_url != normalized_base_url:
+            if _client is not None:
+                await _client.aclose()
+            _client = httpx.AsyncClient(
+                base_url=normalized_base_url,
+                timeout=httpx.Timeout(30.0, connect=5.0),
+            )
+            _client_base_url = normalized_base_url
+        return _client
 
 
 def _build_prompt(issue: dict, code: str) -> str:
@@ -99,10 +101,11 @@ async def get_llm_explanation(issue: dict, code: str) -> str:
 
 async def close_llm_client() -> None:
     global _client, _client_base_url
-    if _client is not None:
-        await _client.aclose()
-        _client = None
-        _client_base_url = None
+    async with _client_lock:
+        if _client is not None:
+            await _client.aclose()
+            _client = None
+            _client_base_url = None
 
 
 def _parse_llm_response(response: str) -> dict:
