@@ -313,18 +313,25 @@ def _unbundle_database(zip_path: Path, target_dir: Path, name: str) -> bool:
     result = shutil.which("codeql")
     if result is None:
         return False
-    proc = subprocess.run(
-        [
-            "codeql", "database", "unbundle",
-            f"--target={target_dir}",
-            f"--name={name}",
-            "--",
-            str(zip_path),
-        ],
-        capture_output=True,
-        text=True,
-        timeout=300,
-    )
+    try:
+        proc = subprocess.run(
+            [
+                "codeql", "database", "unbundle",
+                f"--target={target_dir}",
+                f"--name={name}",
+                "--",
+                str(zip_path),
+            ],
+            capture_output=True,
+            text=True,
+            timeout=300,
+        )
+    except subprocess.TimeoutExpired:
+        logger.info("CodeQL database unbundle timed out after 300 seconds")
+        return False
+    except OSError as exc:
+        logger.info("CodeQL database unbundle could not be executed: %s", exc)
+        return False
     if proc.returncode != 0:
         logger.info("CodeQL database unbundle failed: %s", proc.stderr[:500])
         return False
