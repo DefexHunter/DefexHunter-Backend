@@ -8,6 +8,7 @@ from .core.config import settings
 from .api.routes.api_router import api_router
 from .db.session import engine, Base
 from .logic.codeql_runtime import ensure_cache_dirs, validate_codeql_pack_installation
+from .logic.llm import close_llm_client
 
 
 @asynccontextmanager
@@ -19,6 +20,7 @@ async def lifespan(app: FastAPI):
     ensure_cache_dirs()
     validate_codeql_pack_installation()
     yield
+    await close_llm_client()
     await engine.dispose()
 
 
