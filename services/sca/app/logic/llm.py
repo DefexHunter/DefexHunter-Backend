@@ -1,12 +1,15 @@
 """LLM service for generating issue explanations via Ollama."""
 
 import asyncio
+import hashlib
+import json
 import logging
 import re
+from pathlib import Path
 
 import httpx
 
-from app.core.config import settings
+from ..core.config import settings
 
 logger = logging.getLogger("sca.llm")
 
@@ -136,6 +139,10 @@ def _parse_llm_response(response: str) -> dict:
 
 async def _process_single_issue(index: int, issue: dict, sem: asyncio.Semaphore) -> tuple:
     """Process a single issue with LLM under a semaphore, with retry on transient errors."""
+    cached = _read_cached_analysis(issue)
+    if cached is not None:
+        return index, cached
+
     max_retries = 3
     base_delay = 1.0
     response = "[!] LLM service error: all retries exhausted"
@@ -165,11 +172,59 @@ async def _process_single_issue(index: int, issue: dict, sem: asyncio.Semaphore)
             await asyncio.sleep(wait)
 
     parsed = _parse_llm_response(response)
-    return index, {
+    analysis = {
         "summary": parsed["summary"],
         "classification": parsed["classification"],
         "fix": parsed["fix"],
     }
+    if not response.startswith("[!]"):
+        _write_cached_analysis(issue, analysis)
+    return index, analysis
+
+
+def _analysis_cache_path(issue: dict) -> Path:
+    payload = {
+        "model": settings.OLLAMA_MODEL,
+        "rule_id": issue.get("rule_id", ""),
+        "file": issue.get("file", ""),
+        "category": issue.get("category", ""),
+        "severity": issue.get("severity", ""),
+        "message": issue.get("message", ""),
+        "code": issue.get("code", ""),
+    }
+    encoded = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()
+    digest = hashlib.sha256(encoded).hexdigest()
+    return Path(settings.SCA_LLM_CACHE_DIR) / f"{digest}.json"
+
+
+def _read_cached_analysis(issue: dict) -> dict | None:
+    if not settings.SCA_LLM_CACHE_ENABLED:
+        return None
+    path = _analysis_cache_path(issue)
+    try:
+        if not path.exists():
+            return None
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except Exception:
+        return None
+    if not isinstance(payload, dict):
+        return None
+    return {
+        "summary": str(payload.get("summary", "")),
+        "classification": str(payload.get("classification", "")),
+        "fix": str(payload.get("fix", "")),
+    }
+
+
+def _write_cached_analysis(issue: dict, analysis: dict) -> None:
+    if not settings.SCA_LLM_CACHE_ENABLED:
+        return
+    path = _analysis_cache_path(issue)
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(analysis, ensure_ascii=False), encoding="utf-8")
+    except Exception as exc:
+        logger.debug("Could not write LLM cache entry: %s", exc)
 
 
 async def enrich_issues_with_llm(
