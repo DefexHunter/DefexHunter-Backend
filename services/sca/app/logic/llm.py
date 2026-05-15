@@ -243,7 +243,7 @@ def _write_cached_analysis(issue: dict, analysis: dict) -> None:
 async def enrich_issues_with_llm(
     issues: list,
     enable_llm: bool,
-    max_workers: int = 10,
+    max_workers: int = 4,
 ) -> tuple[list, str]:
     """Add LLM analysis fields to each issue using concurrent async requests.
 
