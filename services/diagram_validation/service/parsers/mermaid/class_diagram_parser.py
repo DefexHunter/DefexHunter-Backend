@@ -6,6 +6,7 @@ from services.diagram_validation.schemas.class_diagram_schema import (
     Visibility, RelationshipType
 )
 from services.diagram_validation.service.parsers.base_parser import AbstractDiagramParser
+import re
 
 # Mermaid Class Diagram Grammar
 MERMAID_CLASS_GRAMMAR = r"""
@@ -394,6 +395,13 @@ class MermaidClassDiagramParser(AbstractDiagramParser):
     def parse(self, content: str) -> Diagram:
         """Parse Mermaid class diagram content"""
         content = self._preprocess(content)
+
+        # ✅ STRICT CHECK: Mermaid MUST have "classDiagram" header
+        if not re.search(r'^\s*classDiagram\s*$', content, re.MULTILINE | re.IGNORECASE):
+            raise ValueError(
+                "Invalid Mermaid class diagram: Missing 'classDiagram' header. "
+                "If this is a PlantUML diagram, please specify format='plantuml' or add @startuml/@enduml tags."
+            )
 
         try:
             tree = self.parser.parse(content)

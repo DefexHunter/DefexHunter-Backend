@@ -42,6 +42,7 @@ services:
       SCA_SERVICE_URL: http://sca:8001
       ML_SERVICE_URL: http://ml:8003
       FL_SERVICE_URL: http://fl:8004
+      REQUIREMENTS_ANALYSIS_SERVICE_URL: http://requirements_analysis:8002
     ports:
       - "8000:8000"
     volumes:
@@ -124,10 +125,23 @@ services:
       POSTGRES_SERVER: sca-db
     ports:
       - "8001:8001"
+    platform: linux/amd64
     deploy:
       resources:
         limits:
           memory: 8g
+
+  # —— Requirements Analysis Service ——————————————————————————————————————————————————————
+  requirements_analysis:
+    build:
+      context: ./services/requirements_analysis
+      dockerfile: Dockerfile
+    container_name: defexhunter_requirements_analysis
+    restart: always
+    env_file:
+      - ./services/requirements_analysis/.env
+    ports:
+      - "8002:8002"
 
 volumes:
   postgres_data:
