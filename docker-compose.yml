@@ -123,6 +123,8 @@ services:
       - ./services/sca/.env
     environment:
       POSTGRES_SERVER: sca-db
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     ports:
       - "8001:8001"
     platform: linux/amd64
