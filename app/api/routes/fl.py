@@ -2,11 +2,11 @@
 
 from fastapi import APIRouter
 
-from services.fl.app.api.routes.api_router import api_router as fl_api_router
+from app.modules.fuzzy_logic.api import router as fuzzy_risk_router
 from services.fl.app.core.config import settings as fl_settings
 
 router = APIRouter()
-router.include_router(fl_api_router)
+router.include_router(fuzzy_risk_router)
 
 
 @router.get("/health", summary="FL health")
