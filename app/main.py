@@ -1,7 +1,6 @@
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-import httpx
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
@@ -12,10 +11,10 @@ from app.api.router import api_router
 from app.core.config import settings
 from app.core.logging import configure_logging
 from app.modules.defect_prediction.service import load_runtime_bundle
+from app.modules.scans.service import InProcessStaticAnalysisAdapter
 from services.project.service.adapters import (
     InProcessPredictionAdapter,
     InProcessRiskAdapter,
-    StaticAnalysisAdapter,
 )
 from app.modules.textual_analysis.api import limiter as requirements_limiter
 
@@ -24,7 +23,6 @@ configure_logging()
 
 @asynccontextmanager
 async def lifespan(application: FastAPI):
-    application.state.http_client = httpx.AsyncClient()
     try:
         application.state.ensemble = load_runtime_bundle()
     except FileNotFoundError:
@@ -36,19 +34,13 @@ async def lifespan(application: FastAPI):
         lambda: application.state.ensemble
     )
     application.state.risk_service = InProcessRiskAdapter()
-    application.state.static_analysis_service = StaticAnalysisAdapter(
-        client_getter=lambda: application.state.http_client,
-        sca_base_url=settings.SCA_SERVICE_URL,
-        api_prefix=settings.API_V1_STR,
-    )
+    application.state.static_analysis_service = InProcessStaticAnalysisAdapter()
 
     application.state.prediction_port = application.state.prediction_service
     application.state.risk_port = application.state.risk_service
     application.state.static_analysis_port = application.state.static_analysis_service
 
     yield
-
-    await application.state.http_client.aclose()
 
 
 def create_application() -> FastAPI:
