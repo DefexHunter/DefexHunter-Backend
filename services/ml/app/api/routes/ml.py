@@ -4,19 +4,13 @@ import logging
 
 from fastapi import APIRouter, Depends, HTTPException, status
 
-from ...core.config import settings
 from ...core.deps import get_ensemble
-from ...logic.predictor import JM1_FEATURES, ensemble_predict
 from ...schemas.ml import EnsembleModelInfo, PredictionRequest, PredictionResponse
+from ...service import describe_model, predict_batch
 
 logger = logging.getLogger("ml.routes")
 
 router = APIRouter()
-
-
-def _weights_dict(weights: tuple[float, float, float]) -> dict[str, float]:
-    w_rf, w_xgb, w_svm = weights
-    return {"RandomForest": w_rf, "XGBoost": w_xgb, "SVM": w_svm}
 
 
 @router.post(
@@ -39,28 +33,13 @@ async def predict_defects(
                 "Ensure model/v1.pkl exists and the service started correctly."
             ),
         )
-
-    weights = settings.ensemble_weights_tuple
-    file_paths = [f.file_path for f in body.files]
-    metrics_list = [f.metrics for f in body.files]
-
-    predictions = ensemble_predict(
+    return predict_batch(
         bundle=bundle,
-        file_paths=file_paths,
-        metrics_list=metrics_list,
-        weights=weights,
-    )
-
-    defective = [p for p in predictions if p["is_defective"]]
-    total = len(predictions)
-
-    return PredictionResponse(
         project_id=body.project_id,
-        total_files=total,
-        defective_files=len(defective),
-        defect_ratio=round(len(defective) / total, 4) if total > 0 else 0.0,
-        predictions=predictions,
-        ensemble_weights=_weights_dict(weights),
+        files=[
+            {"file_path": file.file_path, "metrics": file.metrics}
+            for file in body.files
+        ],
     )
 
 
@@ -71,27 +50,4 @@ async def predict_defects(
 )
 async def model_info(bundle=Depends(get_ensemble)):
     """Return the ensemble component types, expected feature names, and weights."""
-    weights = settings.ensemble_weights_tuple
-
-    if bundle is None:
-        return EnsembleModelInfo(
-            rf_model_type="none",
-            xgb_model_type="none",
-            svm_model_type="none",
-            feature_names=JM1_FEATURES,
-            n_features=len(JM1_FEATURES),
-            ensemble_weights=_weights_dict(weights),
-            ensemble_path=settings.ENSEMBLE_PATH,
-            status="not_loaded",
-        )
-
-    return EnsembleModelInfo(
-        rf_model_type=type(bundle["rf_model"]).__name__,
-        xgb_model_type=type(bundle["xgb_model"]).__name__,
-        svm_model_type=type(bundle["svm_model"]).__name__,
-        feature_names=JM1_FEATURES,
-        n_features=len(JM1_FEATURES),
-        ensemble_weights=_weights_dict(weights),
-        ensemble_path=settings.ENSEMBLE_PATH,
-        status="loaded",
-    )
+    return describe_model(bundle)

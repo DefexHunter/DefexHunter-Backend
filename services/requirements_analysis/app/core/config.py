@@ -43,7 +43,7 @@ class Settings(BaseSettings):
         )
 
     # LLM API (GitHub Models / OpenAI-compatible)
-    LLM_API_KEY: str
+    LLM_API_KEY: str = ""
     LLM_BASE_URL: str = "https://models.inference.ai.azure.com"
     LLM_MODEL: str = "gpt-4o"
 
