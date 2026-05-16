@@ -27,9 +27,9 @@ env/
 ENV/
 
 # Environment
-#.env
-#.env.*
-#!.env.example
+.env
+.env.*
+!.env.example
 
 # IDE
 .vscode/
@@ -41,6 +41,7 @@ ENV/
 .pytest_cache/
 .coverage
 htmlcov/
+.test-artifacts/
 
 # Database
 *.db
