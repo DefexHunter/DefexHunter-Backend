@@ -22,7 +22,7 @@ def get_rules(
 
         ctrl.Rule(sc['very_high'] & d['medium'] & s['very_high'], r['very_high']),
         ctrl.Rule(sc['very_high'] & d['medium'] & s['high'], r['very_high']),
-        ctrl.Rule(sc['very_high'] & d['medium'] & s['medium'], r['high']),
+        ctrl.Rule(sc['very_high'] & d['medium'] & s['medium'], r['very_high']),
         ctrl.Rule(sc['very_high'] & d['medium'] & s['low'], r['high']),
         ctrl.Rule(sc['very_high'] & d['medium'] & s['very_low'], r['high']),
 
@@ -70,7 +70,7 @@ def get_rules(
 
         ctrl.Rule(sc['medium'] & d['very_high'] & s['very_high'], r['very_high']),
         ctrl.Rule(sc['medium'] & d['very_high'] & s['high'], r['very_high']),
-        ctrl.Rule(sc['medium'] & d['very_high'] & s['medium'], r['high']),
+        ctrl.Rule(sc['medium'] & d['very_high'] & s['medium'], r['very_high']),
         ctrl.Rule(sc['medium'] & d['very_high'] & s['low'], r['high']),
         ctrl.Rule(sc['medium'] & d['very_high'] & s['very_low'], r['high']),
 
@@ -86,7 +86,7 @@ def get_rules(
         ctrl.Rule(sc['medium'] & d['medium'] & s['low'], r['medium']),
         ctrl.Rule(sc['medium'] & d['medium'] & s['very_low'], r['medium']),
 
-        ctrl.Rule(sc['medium'] & d['low'] & s['very_high'], r['medium']),
+        ctrl.Rule(sc['medium'] & d['low'] & s['very_high'], r['high']),
         ctrl.Rule(sc['medium'] & d['low'] & s['high'], r['medium']),
         ctrl.Rule(sc['medium'] & d['low'] & s['medium'], r['medium']),
         ctrl.Rule(sc['medium'] & d['low'] & s['low'], r['low']),
@@ -140,7 +140,7 @@ def get_rules(
         ctrl.Rule(sc['very_low'] & d['high'] & s['low'], r['medium']),
         ctrl.Rule(sc['very_low'] & d['high'] & s['very_low'], r['medium']),
 
-        ctrl.Rule(sc['very_low'] & d['medium'] & s['very_high'], r['medium']),
+        ctrl.Rule(sc['very_low'] & d['medium'] & s['very_high'], r['high']),
         ctrl.Rule(sc['very_low'] & d['medium'] & s['high'], r['medium']),
         ctrl.Rule(sc['very_low'] & d['medium'] & s['medium'], r['medium']),
         ctrl.Rule(sc['very_low'] & d['medium'] & s['low'], r['low']),
