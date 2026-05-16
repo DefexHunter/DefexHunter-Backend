@@ -269,10 +269,6 @@ async def _try_download_github_db(
     if github_token:
         headers["Authorization"] = f"Bearer {github_token}"
 
-    target_db_path.parent.mkdir(parents=True, exist_ok=True)
-    temp_dir = Path(tempfile.mkdtemp(prefix="codeql_db_download_", dir=str(target_db_path.parent)))
-    zip_path = temp_dir / "database.zip"
-
     try:
         async with httpx.AsyncClient(follow_redirects=True, timeout=60.0) as client:
             metadata_response = await client.get(url, headers=headers)
@@ -284,15 +280,18 @@ async def _try_download_github_db(
 
             zip_headers = dict(headers)
             zip_headers["Accept"] = "application/zip"
+            zip_response = await client.get(url, headers=zip_headers)
+            if zip_response.status_code != 200:
+                return False
+    except Exception as exc:
+        logger.info("GitHub CodeQL DB download skipped: %s", exc)
+        return False
 
-            # Stream the ZIP to disk to avoid loading large files into memory
-            async with client.stream("GET", url, headers=zip_headers) as stream:
-                if stream.status_code != 200:
-                    return False
-                with open(zip_path, "wb") as f:
-                    async for chunk in stream.aiter_bytes(chunk_size=8192):
-                        f.write(chunk)
-
+    target_db_path.parent.mkdir(parents=True, exist_ok=True)
+    temp_dir = Path(tempfile.mkdtemp(prefix="codeql_db_download_", dir=str(target_db_path.parent)))
+    zip_path = temp_dir / "database.zip"
+    try:
+        zip_path.write_bytes(zip_response.content)
         result = await asyncio.to_thread(
             _unbundle_database,
             zip_path,
@@ -306,9 +305,6 @@ async def _try_download_github_db(
             shutil.rmtree(target_db_path, ignore_errors=True)
         shutil.move(str(unbundled_path), str(target_db_path))
         return True
-    except Exception as exc:
-        logger.info("GitHub CodeQL DB download skipped: %s", exc)
-        return False
     finally:
         shutil.rmtree(temp_dir, ignore_errors=True)
 
