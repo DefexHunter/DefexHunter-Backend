@@ -1,3 +1,4 @@
+import asyncio
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
@@ -18,7 +19,7 @@ async def lifespan(app: FastAPI):
         if conn.sync_connection.dialect.name == "postgresql":
             await _ensure_scan_schema(conn)
     ensure_cache_dirs()
-    validate_codeql_pack_installation()
+    await asyncio.to_thread(validate_codeql_pack_installation)
     yield
     await close_llm_client()
     await engine.dispose()
