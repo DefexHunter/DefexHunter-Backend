@@ -19,8 +19,10 @@ async def start_scan(
     repo_full_name: str,
     github_token: str | None = None,
     language: str | None = None,
-    enable_llm: bool = False,
+    enable_llm: bool = True,
     llm_workers: int = 6,
+    branch: str | None = None,
+    commit_sha: str | None = None,
 ) -> dict[str, Any]:
     """Trigger a new SCA scan for a GitHub repository.
 
@@ -35,6 +37,10 @@ async def start_scan(
     }
     if language:
         payload["language"] = language
+    if branch:
+        payload["branch"] = branch
+    if commit_sha:
+        payload["commit_sha"] = commit_sha
 
     headers: dict[str, str] | None = None
     if github_token:

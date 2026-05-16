@@ -34,7 +34,11 @@ async def assess_risk(body: RiskAssessmentRequest) -> RiskAssessmentResponse:
     """
     # Build the engine from this request's data distribution
     file_values = [
-        (f.defect_probability, f.severity_score, f.security_score)
+        (
+            f.defect_probability,
+            f.alert_severity,
+            f.security_severity,
+        )
         for f in body.files
     ]
     engine = FuzzyRiskEngine(file_values)
@@ -45,8 +49,8 @@ async def assess_risk(body: RiskAssessmentRequest) -> RiskAssessmentResponse:
     for f in body.files:
         result = engine.assess_file(
             defect_probability=f.defect_probability,
-            severity_score=f.severity_score,
-            security_score=f.security_score,
+            alert_severity=f.alert_severity,
+            security_severity=f.security_severity,
         )
         
         explanation_result = generator.generate(
