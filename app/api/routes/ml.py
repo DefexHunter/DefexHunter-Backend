@@ -2,7 +2,7 @@
 
 from fastapi import APIRouter
 
-from services.ml.app.api.routes.api_router import api_router as ml_api_router
+from app.modules.defect_prediction.api import router as defect_prediction_router
 
 router = APIRouter()
-router.include_router(ml_api_router)
+router.include_router(defect_prediction_router)
