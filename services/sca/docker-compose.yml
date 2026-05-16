@@ -21,6 +21,11 @@ services:
     ports:
       - "8001:8001"
     env_file: .env
+    volumes:
+      - ./app:/app/app
+      - sca_cache_data:/data/sca
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     deploy:
       resources:
         limits:
@@ -31,3 +36,4 @@ services:
 
 volumes:
   sca_pg_data:
+  sca_cache_data:

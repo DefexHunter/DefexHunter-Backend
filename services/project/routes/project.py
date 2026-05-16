@@ -349,7 +349,8 @@ async def analyze_project(
                 repo_full_name=project.repo_full_name,
                 github_token=github_token,
                 enable_llm=True,
-
+                branch=project.branch,
+                commit_sha=project.last_commit_sha,
             )
             scan_id = sca_result.get("scan_id")
         except HTTPException:
@@ -380,12 +381,13 @@ async def assess_project_risk(
     """End-to-end risk assessment for a project:
 
     1. Fetch completed JM1 metrics from DB → call ML service for predictions.
-    2. If ``scan_id`` is provided, fetch SCA scan results for fuzzy_inputs.
+    2. If ``scan_id`` is provided, fetch per-file SCA fuzzy_inputs.
     3. Call FL service to fuse ML defect probabilities + SCA scores into risk levels.
 
     Query params:
-        scan_id: Optional SCA scan UUID. When provided, the SCA severity_score
-                 and security_score are included in the fuzzy assessment.
+        scan_id: Optional SCA scan UUID. When provided, the SCA
+                 alert_severity and security_severity are
+                 included in the per-file fuzzy assessment.
     """
     await project_service.get_project(db, current_user, project_id)
 
@@ -447,7 +449,8 @@ async def assess_project_risk(
             )
             
             sca_status = sca_result.get("status")
-            if sca_status and sca_status not in ("completed", "failed"):
+            risk_ready_statuses = {"risk_ready", "llm_enriching", "completed", "failed"}
+            if sca_status and sca_status not in risk_ready_statuses:
                 raise HTTPException(
                     status_code=status.HTTP_409_CONFLICT,
                     detail=f"SCA scan is still in progress (status: {sca_status}). Please try again shortly."
@@ -455,6 +458,11 @@ async def assess_project_risk(
 
             fuzzy_inputs = sca_result.get("fuzzy_inputs") or {}
             sca_per_file = fuzzy_inputs.get("per_file", {})
+            if sca_status in {"risk_ready", "llm_enriching"} and not sca_per_file:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="SCA risk inputs are not ready yet. Please try again shortly.",
+                )
             import logging as _log
             _log.getLogger("project.routes").info(
                 "SCA per-file data loaded: %d file(s) with findings (scan_id=%s)",
@@ -467,8 +475,8 @@ async def assess_project_risk(
     else:
         import logging as _log
         _log.getLogger("project.routes").warning(
-            "No scan_id provided to /risk-assess — severity_score and "
-            "security_score will be 0.0 for all files. "
+            "No scan_id provided to /risk-assess; alert_severity "
+            "and security_severity will be 0.0 for all files. "
             "Run /analyze first, then pass the scan_id query parameter.",
         )
 
@@ -493,8 +501,14 @@ async def assess_project_risk(
         fl_files.append({
             "file_path": p["file_path"],
             "defect_probability": p["defect_probability"],
-            "severity_score": sca_entry.get("severity_score", 0.0),
-            "security_score": sca_entry.get("security_score", 0.0),
+            "alert_severity": sca_entry.get(
+                "alert_severity",
+                sca_entry.get("severity_score", 0.0),
+            ),
+            "security_severity": sca_entry.get(
+                "security_severity",
+                sca_entry.get("security_score", 0.0),
+            ),
         })
 
     if sca_per_file and sca_matched == 0:

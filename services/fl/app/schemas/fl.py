@@ -1,7 +1,6 @@
 """Pydantic schemas for the Fuzzy Logic risk assessment endpoints."""
 
 from typing import Any
-
 from pydantic import BaseModel, Field
 
 
@@ -11,13 +10,18 @@ class FileRiskInput(BaseModel):
         ..., ge=0.0, le=1.0,
         description="Ensemble-averaged probability of defect (0-1) from the ML service",
     )
-    severity_score: float = Field(
+    alert_severity: float = Field(
         0.0, ge=0.0, le=1.0,
-        description="Per-file weighted severity mean from SCA (0-1)",
+        description=(
+            "Per-file weighted mean of CodeQL alert levels (0-1): "
+            "error=1.0, warning=0.5, note=0.2, unknown=0.3"
+        ),
     )
-    security_score: float = Field(
+    security_severity: float = Field(
         0.0, ge=0.0, le=1.0,
-        description="Per-file security-related issue fraction from SCA (0-1)",
+        description=(
+            "Per-file max CodeQL security-severity normalized from 0-10 to 0-1"
+        ),
     )
 
 
@@ -72,7 +76,8 @@ class FileRiskResult(BaseModel):
         ..., description="Risk level: VERY_HIGH | HIGH | MEDIUM | LOW | VERY_LOW"
     )
     confidence: float = Field(
-        ..., ge=0.0, le=1.0, description="Confidence in the risk classification"
+        ..., ge=0.0, le=1.0,
+        description="Rule-based classification confidence hint, not statistical confidence"
     )
     memberships: dict[str, dict[str, float]] = Field(
         ...,

@@ -6,8 +6,8 @@ via the Five Number Summary method (Hasan & Sobhan, 2020).
 
 Inputs (all in [0, 1], scaled to [0, 100] internally):
   - defect_probability  — ensemble-averaged ML defect score
-  - severity_score      — SCA weighted severity mean
-  - security_score      — SCA security-issue fraction
+  - alert_severity               - weighted mean of CodeQL alert levels
+  - security_severity            - max CodeQL security-severity / 10
 
 Rule base: 22 expert-designed, standalone Mamdani rules (see rules.py).
 Outlier detection is a natural by-product: values with full membership in
@@ -35,7 +35,7 @@ logger = logging.getLogger("fl.engine")
 _STATES: tuple[str, ...] = ("very_low", "low", "medium", "high", "very_high")
 
 # Risk level thresholds applied to the crisp defuzzified output (0-100).
-# Format: (upper_bound_exclusive, label, confidence)
+# Format: (upper_bound_exclusive, label, rule-based confidence hint)
 _THRESHOLDS: tuple[tuple[float, str, float], ...] = (
     (20.0, "VERY_LOW", 0.90),
     (40.0, "LOW", 0.85),
@@ -54,7 +54,8 @@ class FuzzyRiskEngine:
     Parameters
     ----------
     file_values:
-        List of ``(defect_probability, severity_score, security_score)``
+        List of ``(defect_probability, alert_severity,
+        security_severity)``
         tuples — all values in ``[0, 1]``.
     min_samples:
         Minimum file count required to activate adaptive mode.
@@ -128,8 +129,8 @@ class FuzzyRiskEngine:
     def assess_file(
         self,
         defect_probability: float,
-        severity_score: float,
-        security_score: float,
+        alert_severity: float,
+        security_severity: float,
     ) -> dict[str, Any]:
         """Run fuzzy inference for a single file.
 
@@ -137,11 +138,11 @@ class FuzzyRiskEngine:
         internally.
 
         Returns a dict with keys: ``risk_score``, ``risk_level``,
-        ``confidence``, ``memberships``, ``outlier_info``.
+        ``confidence`` (a rule-based hint), ``memberships``, ``outlier_info``.
         """
         dp = min(defect_probability * 100.0, 100.0)
-        sv = min(severity_score * 100.0, 100.0)
-        sc = min(security_score * 100.0, 100.0)
+        sv = min(alert_severity * 100.0, 100.0)
+        sc = min(security_severity * 100.0, 100.0)
 
         self._sim.input["defect_prob"] = dp
         self._sim.input["severity"] = sv
@@ -336,7 +337,7 @@ def _assign_output_mfs(risk: ctrl.Consequent) -> None:
 
 
 def _classify(risk_value: float) -> tuple[str, float]:
-    """Map a crisp risk score (0-100) to a level label and confidence."""
+    """Map a crisp risk score (0-100) to a label and confidence hint."""
     for upper, level, confidence in _THRESHOLDS:
         if risk_value < upper:
             return level, confidence

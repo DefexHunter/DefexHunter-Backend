@@ -5,8 +5,10 @@ from pathlib import Path
 from collections import defaultdict
 from typing import List, Dict, Any, Optional
 
-from .settings import SEVERITY_WEIGHT, CATEGORY_WEIGHT, SKIP_DIRS
+from .settings import SKIP_DIRS
 from .languages import LANGUAGE_CONFIG
+
+_SEVERITY_SORT_RANK = {"error": 3, "warning": 2, "note": 1}
 
 _EXT_TO_LANG = {
     ext: lang
@@ -69,17 +71,10 @@ def _extract_code(
     return "\n".join(lines[start:end])
 
 
-def _compute_risk(severity: str, category: str, frequency: int) -> float:
-    """Compute risk score from severity, category, and frequency."""
-    s = SEVERITY_WEIGHT.get(severity, 2)
-    c = CATEGORY_WEIGHT.get(category, 0.5)
-    return round(s * c * (1 + 0.1 * (frequency - 1)), 2)
-
-
 def process_issues(
     issues: List[Dict[str, Any]], workspace: Path
 ) -> List[Dict[str, Any]]:
-    """Group issues by rule+file, compute risk scores, and sort by risk."""
+    """Group issues by rule+file and sort by CodeQL-provided severity signals."""
     grouped: Dict[tuple, list] = defaultdict(list)
     for issue in issues:
         key = (issue["rule_id"], issue["file"])
@@ -91,9 +86,9 @@ def process_issues(
         base = group[0]
         frequency = len(group)
         code = _extract_code(base["file"], base["line"], workspace, _cache=file_cache)
-        risk = _compute_risk(base["severity"], base["category"], frequency)
 
         processed.append({
+            "rule_id": base["rule_id"],
             "file": f"{base['file']}:{base['line']}",
             "category": base["category"],
             "severity": base["severity"],
@@ -101,8 +96,22 @@ def process_issues(
             "tags": base.get("tags", []),
             "security_severity": base.get("security_severity"),
             "occurrences": frequency,
-            "risk": risk,
             "code": code,
         })
 
-    return sorted(processed, key=lambda x: x["risk"], reverse=True)
+    return sorted(processed, key=_issue_sort_key, reverse=True)
+
+
+def _issue_sort_key(issue: Dict[str, Any]) -> tuple[float, int, int]:
+    return (
+        _parse_security_severity(issue.get("security_severity")),
+        _SEVERITY_SORT_RANK.get(str(issue.get("severity", "")).lower(), 0),
+        int(issue.get("occurrences", 0)),
+    )
+
+
+def _parse_security_severity(value: Any) -> float:
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return 0.0
