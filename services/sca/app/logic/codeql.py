@@ -3,8 +3,8 @@
 import subprocess
 from pathlib import Path
 
-from ..core.config import settings
 from .languages import LANGUAGE_CONFIG
+from .codeql_runtime import build_analyze_command, build_create_command
 
 
 def run_codeql_analysis(
@@ -20,18 +20,7 @@ def run_codeql_analysis(
 
     config = LANGUAGE_CONFIG[language]
 
-    cmd = [
-        "codeql", "database", "create",
-        str(db_path),
-        f"--language={config['codeql_lang']}",
-        "--source-root", str(workspace),
-        "--overwrite",
-        f"--threads={settings.CODEQL_THREADS}",
-        f"--ram={settings.CODEQL_RAM}",
-    ]
-
-    if config.get("buildless", False):
-        cmd.append("--build-mode=none")
+    cmd = build_create_command(language, workspace, db_path)
 
     if progress_callback:
         progress_callback(f"Creating CodeQL database for {config['name']}...")
@@ -45,16 +34,7 @@ def run_codeql_analysis(
     if progress_callback:
         progress_callback("Running security analysis...")
 
-    analyze_cmd = [
-        "codeql", "database", "analyze",
-        str(db_path),
-        config["queries"],
-        "--format=sarifv2.1.0",
-        "--output", str(sarif_path),
-        f"--threads={settings.CODEQL_THREADS}",
-        f"--ram={settings.CODEQL_RAM}",
-        "--download",
-    ]
+    analyze_cmd = build_analyze_command(language, db_path, sarif_path)
 
     result = subprocess.run(analyze_cmd, capture_output=True, text=True)
     if result.returncode != 0:
