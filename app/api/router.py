@@ -3,7 +3,7 @@ from fastapi import APIRouter
 from app.modules.auth.api import router as auth_router
 from app.modules.defect_prediction.api import router as defect_prediction_router
 from app.modules.diagram_analysis.api import router as diagram_analysis_router
-from app.modules.fuzzy_risk.api import router as fuzzy_risk_router
+from app.modules.fuzzy_logic.api import router as fuzzy_logic_router
 from app.modules.projects.api import router as projects_router
 from app.modules.scans.api import router as scans_router
 from app.modules.textual_analysis.api import router as textual_analysis_router
@@ -19,9 +19,9 @@ api_router.include_router(
     tags=["Defect Prediction"],
 )
 api_router.include_router(
-    fuzzy_risk_router,
+    fuzzy_logic_router,
     prefix="/fl",
-    tags=["Fuzzy Risk"],
+    tags=["Fuzzy Logic"],
 )
 api_router.include_router(
     textual_analysis_router,
