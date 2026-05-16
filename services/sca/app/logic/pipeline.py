@@ -305,6 +305,9 @@ async def _try_download_github_db(
             shutil.rmtree(target_db_path, ignore_errors=True)
         shutil.move(str(unbundled_path), str(target_db_path))
         return True
+    except Exception as exc:
+        logger.info("GitHub CodeQL DB install skipped: %s", exc)
+        return False
     finally:
         shutil.rmtree(temp_dir, ignore_errors=True)
 
