@@ -11,15 +11,13 @@ from slowapi.errors import RateLimitExceeded
 from app.api.router import api_router
 from app.core.config import settings
 from app.core.logging import configure_logging
-from services.ml.app.service import load_runtime_bundle
+from app.modules.defect_prediction.service import load_runtime_bundle
 from services.project.service.adapters import (
     InProcessPredictionAdapter,
     InProcessRiskAdapter,
     StaticAnalysisAdapter,
 )
-from services.requirements_analysis.app.api.routes.requirements import (
-    limiter as requirements_limiter,
-)
+from app.modules.textual_analysis.api import limiter as requirements_limiter
 
 configure_logging()
 
