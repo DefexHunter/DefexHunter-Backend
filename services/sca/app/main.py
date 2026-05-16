@@ -17,10 +17,11 @@ logger = logging.getLogger("sca.main")
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
-        if conn.sync_connection.dialect.name == "postgresql":
-            await _ensure_scan_schema(conn)
+    if settings.SCA_MANAGE_SCHEMA_AT_STARTUP:
+        async with engine.begin() as conn:
+            await conn.run_sync(Base.metadata.create_all)
+            if conn.sync_connection.dialect.name == "postgresql":
+                await _ensure_scan_schema(conn)
     ensure_cache_dirs()
     await asyncio.to_thread(validate_codeql_pack_installation)
     yield
