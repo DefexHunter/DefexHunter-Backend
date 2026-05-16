@@ -2,9 +2,7 @@
 
 from fastapi import APIRouter
 
-from services.requirements_analysis.app.api.routes.api_router import (
-    api_router as requirements_api_router,
-)
+from app.modules.textual_analysis.api import router as textual_analysis_router
 
 router = APIRouter()
-router.include_router(requirements_api_router)
+router.include_router(textual_analysis_router)
