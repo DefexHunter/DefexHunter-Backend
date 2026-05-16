@@ -1,0 +1,1 @@
+"""Fuzzy risk module."""
