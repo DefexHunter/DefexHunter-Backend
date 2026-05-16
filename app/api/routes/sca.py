@@ -5,7 +5,7 @@ from fastapi import APIRouter, Request, Response
 from fastapi.responses import JSONResponse
 
 from app.core.config import settings
-from app.core.deps import inject_user_github_token
+from app.core.dependencies import inject_user_github_token
 
 router = APIRouter()
 
