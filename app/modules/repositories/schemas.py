@@ -1,3 +1,3 @@
-from services.project.schemas.project import GitHubBranchRead, GitHubRepoRead
+from app.modules.projects.schemas import GitHubBranchRead, GitHubRepoRead
 
 __all__ = ["GitHubBranchRead", "GitHubRepoRead"]

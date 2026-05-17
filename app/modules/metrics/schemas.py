@@ -1,1 +1,1 @@
-from services.project.schemas.metrics import *  # noqa: F403
+from app.modules.projects.schemas import *  # noqa: F403
