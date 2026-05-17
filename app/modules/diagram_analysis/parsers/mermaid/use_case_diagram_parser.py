@@ -3,7 +3,7 @@
 import re
 from lark import Lark, Transformer, Token
 from app.modules.diagram_analysis.parsers.base_parser import AbstractDiagramParser
-from app.modules.diagram_analysis.schemas.use_case_diagram_schema import (
+from app.modules.diagram_analysis.diagram_defs.use_case_diagram_schema import (
     UseCaseDiagram, Actor, UseCase, UseCaseRelationship,
     ActorType, RelationType, SystemBoundary
 )

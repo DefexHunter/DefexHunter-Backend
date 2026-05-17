@@ -3,7 +3,7 @@
 import xml.etree.ElementTree as ET
 from typing import List, Optional
 from app.modules.diagram_analysis.parsers.base_parser import AbstractDiagramParser
-from app.modules.diagram_analysis.schemas.sequence_diagram_schema import (
+from app.modules.diagram_analysis.diagram_defs.sequence_diagram_schema import (
     SequenceDiagram, Participant, Message, MessageType,
     ActivationBox, Note
 )

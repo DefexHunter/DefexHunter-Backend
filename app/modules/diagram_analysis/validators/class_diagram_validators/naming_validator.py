@@ -1,6 +1,6 @@
 import re
 from app.modules.diagram_analysis.validators.base_validator import AbstractValidator
-from app.modules.diagram_analysis.schemas.class_diagram_schema import Diagram, Class, Attribute, Method
+from app.modules.diagram_analysis.diagram_defs.class_diagram_schema import Diagram, Class, Attribute, Method
 
 
 class NamingValidator(AbstractValidator):

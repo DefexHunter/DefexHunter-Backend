@@ -2,7 +2,7 @@
 
 from lark import Lark, Transformer, Token
 from app.modules.diagram_analysis.parsers.base_parser import AbstractDiagramParser
-from app.modules.diagram_analysis.schemas.activity_diagram_schema import (
+from app.modules.diagram_analysis.diagram_defs.activity_diagram_schema import (
     ActivityDiagram, ActivityNode, InitialNode, FinalNode,
     Action, DecisionNode, ForkNode, JoinNode,
     Flow, Partition

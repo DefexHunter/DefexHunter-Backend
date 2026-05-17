@@ -1,6 +1,6 @@
 from lark import Lark, Transformer, Token, Tree
 from app.modules.diagram_analysis.parsers.base_parser import AbstractDiagramParser
-from app.modules.diagram_analysis.schemas.sequence_diagram_schema import *
+from app.modules.diagram_analysis.diagram_defs.sequence_diagram_schema import *
 import re
 
 SEQUENCE_GRAMMAR = r"""
