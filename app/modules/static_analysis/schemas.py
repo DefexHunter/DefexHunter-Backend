@@ -1,1 +1,1 @@
-from services.sca.app.schemas.sca import *  # noqa: F403
+from app.modules.scans.schemas import *  # noqa: F403
