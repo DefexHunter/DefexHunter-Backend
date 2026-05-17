@@ -71,7 +71,7 @@ def load_ensemble(ensemble_path: str) -> dict[str, Any]:
     if not path.exists():
         raise FileNotFoundError(
             f"Ensemble bundle not found at '{ensemble_path}'. "
-            "Place your v1.pkl inside the services/ml/model/ directory."
+            "Place your v1.pkl at the configured ENSEMBLE_PATH."
         )
 
     with open(path, "rb") as f:

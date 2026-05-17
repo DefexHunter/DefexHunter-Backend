@@ -47,3 +47,4 @@ htmlcov/
 *.db
 alembic/versions/*.pyc
 /services/ml/model/v1.pkl
+/model/*.pkl
