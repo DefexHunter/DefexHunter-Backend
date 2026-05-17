@@ -1,1 +1,1 @@
-from services.auth.service.auth_service import *  # noqa: F403
+from app.modules.auth.service import *  # noqa: F403

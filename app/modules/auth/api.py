@@ -11,6 +11,7 @@ from app.core.config import settings
 from app.core.dependencies import get_current_user, get_db
 from app.core.oauth_state import generate_state, validate_state
 from app.core.security import JWTError, decode_token
+from app.modules.auth import github_service
 from app.modules.auth import repository, service
 from app.modules.auth.models import User
 from app.modules.auth.schemas import (
@@ -25,7 +26,6 @@ from app.modules.auth.schemas import (
     UserRead,
     UserUpdate,
 )
-from services.auth.service import github_service
 
 router = APIRouter()
 
