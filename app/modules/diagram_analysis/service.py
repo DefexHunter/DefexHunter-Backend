@@ -9,8 +9,8 @@ import skfuzzy as fuzz
 from skfuzzy import control as ctrl
 
 from .models import DiagramFormat, DiagramType
-from .parser import ParserFactory
-from .validators import ValidatorFactory
+from .parsers.parser_factory import ParserFactory
+from .validators.validator_factory import ValidatorFactory
 
 
 class FormatDetector:
