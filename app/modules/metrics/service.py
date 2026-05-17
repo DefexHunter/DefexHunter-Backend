@@ -1,1 +1,1 @@
-from services.project.service.metrics_extractor import *  # noqa: F403
+from app.modules.metrics.extractor import *  # noqa: F403

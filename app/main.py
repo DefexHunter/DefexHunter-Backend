@@ -11,11 +11,11 @@ from app.api.router import api_router
 from app.core.config import settings
 from app.core.logging import configure_logging
 from app.modules.defect_prediction.service import load_runtime_bundle
-from app.modules.scans.service import InProcessStaticAnalysisAdapter
-from services.project.service.adapters import (
+from app.modules.projects.service import (
     InProcessPredictionAdapter,
     InProcessRiskAdapter,
 )
+from app.modules.scans.service import InProcessStaticAnalysisAdapter
 from app.modules.textual_analysis.api import limiter as requirements_limiter
 
 configure_logging()
