@@ -1,3 +1,3 @@
-from services.auth.routes.auth import router
+from app.modules.auth.api import router
 
 __all__ = ["router"]
