@@ -88,12 +88,6 @@ class Settings(BaseSettings):
     # Local storage for user-uploaded profile pictures
     PROFILE_PICTURE_DIR: str = "/data/profile_pictures"
 
-    # Microservice URLs
-    SCA_SERVICE_URL: str = "http://localhost:8001"
-    REQUIREMENTS_ANALYSIS_SERVICE_URL: str = "http://localhost:8002"
-    ML_SERVICE_URL: str = "http://localhost:8003"
-    FL_SERVICE_URL: str = "http://localhost:8004"
-
     # Shared SCA / static-analysis runtime settings
     GITHUB_TOKEN: str = ""
     OLLAMA_BASE_URL: str = "http://localhost:11434"
