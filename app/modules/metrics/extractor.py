@@ -10,14 +10,14 @@ import git
 
 from app.core.security import decrypt_github_token
 from app.db.session import SessionLocal
-from app.modules.metrics.models import ExtractionStatus, FileMetrics
-from app.modules.projects import repository
-from app.modules.repositories.service import cloned_repo
-from services.project.service.jm1 import (
+from app.modules.metrics.jm1 import (
     ParallelAnalyzer,
     aggregate_file_metrics,
     normalize_path,
 )
+from app.modules.metrics.models import ExtractionStatus, FileMetrics
+from app.modules.projects import repository
+from app.modules.repositories.service import cloned_repo
 
 logger = logging.getLogger(__name__)
 

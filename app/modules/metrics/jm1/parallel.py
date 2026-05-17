@@ -375,7 +375,6 @@ class ParallelAnalyzer:
     def analyze(
         self,
         source_dir: str,
-        codeql_results: Optional[Dict] = None,
     ) -> List[FileResult]:
         """
         Run parallel analysis on all source files in a directory.
