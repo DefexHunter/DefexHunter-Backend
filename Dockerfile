@@ -32,9 +32,9 @@ COPY --from=builder /install /usr/local
 # Copy application source
 COPY . .
 
-# Directories for repos and profile pictures (mounted as volumes in compose)
-RUN mkdir -p /data/repos /data/profile_pictures && \
-    chmod 755 /data/repos /data/profile_pictures
+# Directories for repos, scans, and profile pictures (mounted as volumes in compose)
+RUN mkdir -p /data/repos /data/profile_pictures /data/sca && \
+    chmod 755 /data/repos /data/profile_pictures /data/sca
 
 EXPOSE 8000
 
