@@ -15,11 +15,10 @@ from pathlib import Path
 
 import httpx
 
+from app.core.config import settings
 from app.db.session import SessionLocal
 from app.modules.scans import repository as scan_repository
-from services.sca.app.core.config import settings
-from services.sca.app.logic.analyzer import detect_language, process_issues
-from services.sca.app.logic.codeql_runtime import (
+from app.modules.static_analysis.codeql_runner import (
     build_analyze_command,
     build_create_command,
     db_cache_key,
@@ -27,15 +26,16 @@ from services.sca.app.logic.codeql_runtime import (
     is_valid_codeql_db,
     result_cache_key,
 )
-from services.sca.app.logic.languages import LANGUAGE_CONFIG
-from services.sca.app.logic.llm import enrich_issues_with_llm
-from services.sca.app.logic.parser import (
+from app.modules.static_analysis.languages import LANGUAGE_CONFIG
+from app.modules.static_analysis.llm import enrich_issues_with_llm
+from app.modules.static_analysis.sarif_parser import (
     get_fuzzy_inputs,
     get_fuzzy_inputs_by_file,
     get_issue_statistics,
     parse_sarif,
 )
-from services.sca.app.logic.repository import get_source
+from app.modules.static_analysis.service import detect_language, process_issues
+from app.modules.static_analysis.source import get_source
 
 logger = logging.getLogger("sca.pipeline")
 
@@ -568,7 +568,7 @@ async def _run_pipeline(
         if llm_status == "not_configured":
             llm_warning = (
                 "LLM analysis was requested but Ollama is not configured. "
-                "Set OLLAMA_BASE_URL and OLLAMA_MODEL in the SCA .env file."
+                "Set OLLAMA_BASE_URL and OLLAMA_MODEL in the backend environment."
             )
             logger.warning("Scan %s: %s", scan_id, llm_warning)
 
