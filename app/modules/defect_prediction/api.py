@@ -8,7 +8,7 @@ from app.modules.defect_prediction.schemas import (
     PredictionResponse,
 )
 from app.modules.defect_prediction.service import describe_model, predict_batch
-from services.ml.app.core.deps import get_ensemble
+from app.core.deps import get_ensemble
 
 router = APIRouter()
 
