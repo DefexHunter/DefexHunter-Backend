@@ -12,8 +12,7 @@ def resolve_ensemble_path(ensemble_path: str | None = None) -> str:
     configured = ensemble_path or settings.ENSEMBLE_PATH
     candidates = [
         Path(configured),
-        Path("services/ml") / configured,
-        Path(__file__).resolve().parents[3] / "services/ml" / configured,
+        Path(__file__).resolve().parents[3] / configured,
     ]
     for candidate in candidates:
         if candidate.exists():
