@@ -3,9 +3,9 @@
 from pathlib import Path
 from typing import Any
 
-from services.ml.app.core.config import settings
-from services.ml.app.logic.predictor import JM1_FEATURES, ensemble_predict, load_ensemble
-from services.ml.app.schemas.ml import EnsembleModelInfo, PredictionResponse
+from app.core.config import settings
+from .predictor import JM1_FEATURES, ensemble_predict, load_ensemble
+from .schemas import EnsembleModelInfo, PredictionResponse
 
 
 def resolve_ensemble_path(ensemble_path: str | None = None) -> str:
