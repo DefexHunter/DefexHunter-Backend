@@ -5,7 +5,7 @@ Parses XMI-formatted UML Use Case Diagrams
 import xml.etree.ElementTree as ET
 from typing import Dict, List, Optional, Set
 from app.modules.diagram_analysis.parsers.base_parser import AbstractDiagramParser
-from app.modules.diagram_analysis.schemas.use_case_diagram_schema import (
+from app.modules.diagram_analysis.diagram_defs.use_case_diagram_schema import (
     UseCaseDiagram, Actor, UseCase, UseCaseRelationship,
     ActorType, RelationType, SystemBoundary
 )

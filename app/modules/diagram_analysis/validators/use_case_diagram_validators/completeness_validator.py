@@ -1,5 +1,5 @@
 """Completeness validator for use case diagrams"""
-from app.modules.diagram_analysis.schemas.use_case_diagram_schema import UseCaseDiagram, RelationType
+from app.modules.diagram_analysis.diagram_defs.use_case_diagram_schema import UseCaseDiagram, RelationType
 from app.modules.diagram_analysis.validators.base_validator import AbstractValidator
 from typing import List, Dict
 

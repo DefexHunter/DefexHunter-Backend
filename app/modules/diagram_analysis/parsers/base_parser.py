@@ -1,5 +1,5 @@
 from abc import ABC, abstractmethod
-from app.modules.diagram_analysis.schemas.base_schema import BaseDiagram
+from app.modules.diagram_analysis.diagram_defs.base_schema import BaseDiagram
 
 
 class AbstractDiagramParser(ABC):

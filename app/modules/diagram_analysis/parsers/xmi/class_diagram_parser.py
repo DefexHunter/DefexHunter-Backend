@@ -3,7 +3,7 @@
 import xml.etree.ElementTree as ET
 from typing import List, Optional, Set
 from app.modules.diagram_analysis.parsers.base_parser import AbstractDiagramParser
-from app.modules.diagram_analysis.schemas.class_diagram_schema import (
+from app.modules.diagram_analysis.diagram_defs.class_diagram_schema import (
     Diagram, Class, Attribute, Method, Relationship,
     Visibility, RelationshipType
 )
