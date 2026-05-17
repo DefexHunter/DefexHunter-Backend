@@ -39,23 +39,21 @@ services:
       POSTGRES_PASSWORD: postgres
       POSTGRES_DB: defexhunter_db
       REPO_WORKSPACE_DIR: /data/repos
-      SCA_SERVICE_URL: http://sca:8001
-      ML_SERVICE_URL: http://ml:8003
-      FL_SERVICE_URL: http://fl:8004
-      REQUIREMENTS_ANALYSIS_SERVICE_URL: http://requirements_analysis:8002
     ports:
       - "8000:8000"
     volumes:
       - repos_data:/data/repos
+      - sca_cache_data:/data/sca
       - profile_pictures_data:/data/profile_pictures
+      - ./services/ml/model:/app/model:ro
     healthcheck:
       test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:8000/health')\""]
       interval: 10s
       timeout: 5s
       retries: 5
 
-  # ── ML Service ──────────────────────────────────────────────────────────────
   ml:
+    profiles: ["legacy-ml"]
     build:
       context: ./services/ml
       dockerfile: Dockerfile
@@ -72,14 +70,13 @@ services:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres
       POSTGRES_DB: defexhunter_db
-      ML_SERVICE_URL: http://ml:8003
     ports:
       - "8003:8003"
     volumes:
       - ./services/ml/model:/app/model:ro
 
-  # ── FL (Fuzzy Logic) Service ─────────────────────────────────────────
   fl:
+    profiles: ["legacy-fl"]
     build:
       context: ./services/fl
       dockerfile: Dockerfile
@@ -90,8 +87,8 @@ services:
     ports:
       - "8004:8004"
 
-  # ── SCA Database ───────────────────────────────────────────────────
   sca-db:
+    profiles: ["legacy-sca"]
     image: postgres:16-alpine
     container_name: defexhunter_sca_db
     restart: always
@@ -108,8 +105,8 @@ services:
       interval: 5s
       retries: 5
 
-  # ── SCA Service ────────────────────────────────────────────────────
   sca:
+    profiles: ["legacy-sca"]
     build:
       context: ./services/sca
       dockerfile: Dockerfile
@@ -137,8 +134,8 @@ services:
         limits:
           memory: 8g
 
-  # —— Requirements Analysis Service ——————————————————————————————————————————————————————
   requirements_analysis:
+    profiles: ["legacy-requirements"]
     build:
       context: ./services/requirements_analysis
       dockerfile: Dockerfile
