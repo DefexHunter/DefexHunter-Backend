@@ -1,6 +1,6 @@
 """Validator for structural issues in class diagrams - FIXED to use consistent violation format"""
 from app.modules.diagram_analysis.validators.base_validator import AbstractValidator
-from app.modules.diagram_analysis.schemas.class_diagram_schema import Diagram, RelationshipType
+from app.modules.diagram_analysis.diagram_defs.class_diagram_schema import Diagram, RelationshipType
 import networkx as nx
 
 

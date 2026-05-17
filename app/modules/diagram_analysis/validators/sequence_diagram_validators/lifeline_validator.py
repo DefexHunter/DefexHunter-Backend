@@ -1,6 +1,6 @@
 from typing import List, Dict
 from app.modules.diagram_analysis.validators.base_validator import AbstractValidator
-from app.modules.diagram_analysis.schemas.sequence_diagram_schema import SequenceDiagram
+from app.modules.diagram_analysis.diagram_defs.sequence_diagram_schema import SequenceDiagram
 
 
 class LifelineValidator(AbstractValidator):

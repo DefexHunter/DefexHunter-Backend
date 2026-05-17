@@ -1,6 +1,6 @@
 from abc import ABC, abstractmethod
 from typing import List, Dict
-from app.modules.diagram_analysis.schemas.base_schema import BaseDiagram
+from app.modules.diagram_analysis.diagram_defs.base_schema import BaseDiagram
 
 
 class AbstractValidator(ABC):

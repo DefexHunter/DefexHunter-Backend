@@ -1,5 +1,5 @@
 from app.modules.diagram_analysis.validators.base_validator import AbstractValidator
-from app.modules.diagram_analysis.schemas.class_diagram_schema import Diagram
+from app.modules.diagram_analysis.diagram_defs.class_diagram_schema import Diagram
 
 
 class CompletenessValidator(AbstractValidator):
