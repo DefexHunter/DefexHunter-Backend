@@ -8,9 +8,10 @@ from fastapi.responses import FileResponse, RedirectResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
-from app.core.dependencies import get_current_user, get_db
+from app.core.dependencies import get_db
 from app.core.oauth_state import generate_state, validate_state
 from app.core.security import JWTError, decode_token
+from app.modules.auth.dependencies import get_current_user
 from app.modules.auth import github_service
 from app.modules.auth import repository, service
 from app.modules.auth.models import User
