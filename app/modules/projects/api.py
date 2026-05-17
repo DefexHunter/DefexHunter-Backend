@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.dependencies import get_current_user, get_db
 from app.core.security import decrypt_github_token
+from app.modules.auth.models import User
 from app.modules.projects import repository, service
 from app.modules.projects.schemas import (
     AnalyzeStartedResponse,
@@ -19,7 +20,6 @@ from app.modules.projects.schemas import (
     ProjectRead,
     ProjectRiskAssessmentResponse,
 )
-from services.auth.models.user import User
 from services.project.service import metrics_extractor, project_service
 
 router = APIRouter()
