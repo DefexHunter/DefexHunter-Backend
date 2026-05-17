@@ -1,3 +1,3 @@
-from app.api.routes.sca import router
+from app.modules.scans.api import router
 
 __all__ = ["router"]
