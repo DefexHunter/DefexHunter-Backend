@@ -81,12 +81,31 @@ class Settings(BaseSettings):
             ]
         raise ValueError(v)
 
-    # Shared repository workspace (cloned repos — reused by SCA service)
+    # Shared repository workspace for cloned repositories.
     # Layout: {REPO_WORKSPACE_DIR}/{owner}/{repo}/{branch}/
     REPO_WORKSPACE_DIR: str = "/data/repos"
 
     # Local storage for user-uploaded profile pictures
     PROFILE_PICTURE_DIR: str = "/data/profile_pictures"
+
+    # Defect prediction
+    ENSEMBLE_PATH: str = "model/v1.pkl"
+    ENSEMBLE_WEIGHTS: str = "1,1,1"
+
+    @property
+    def ensemble_weights_tuple(self) -> tuple[float, float, float]:
+        values = [item.strip() for item in self.ENSEMBLE_WEIGHTS.split(",")]
+        if len(values) != 3:
+            raise ValueError("ENSEMBLE_WEIGHTS must contain exactly 3 comma-separated numbers.")
+        return (float(values[0]), float(values[1]), float(values[2]))
+
+    # Requirements / textual analysis
+    LLM_API_KEY: str = ""
+    LLM_BASE_URL: str = "https://models.inference.ai.azure.com"
+    LLM_MODEL: str = "gpt-4o"
+    MAX_FILE_SIZE_MB: int = 25
+    MAX_CONCURRENT_ANALYSES: int = 10
+    RATE_LIMIT: str = "10/minute"
 
     # Shared SCA / static-analysis runtime settings
     GITHUB_TOKEN: str = ""
