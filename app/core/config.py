@@ -90,8 +90,45 @@ class Settings(BaseSettings):
 
     # Microservice URLs
     SCA_SERVICE_URL: str = "http://localhost:8001"
+    REQUIREMENTS_ANALYSIS_SERVICE_URL: str = "http://localhost:8002"
     ML_SERVICE_URL: str = "http://localhost:8003"
     FL_SERVICE_URL: str = "http://localhost:8004"
+
+    # Shared SCA / static-analysis runtime settings
+    GITHUB_TOKEN: str = ""
+    OLLAMA_BASE_URL: str = "http://localhost:11434"
+    OLLAMA_MODEL: str = "qwen3-coder:480b-cloud"
+    CODEQL_THREADS: int = 0
+    CODEQL_RAM: int = 6144
+    LLM_MAX_WORKERS: int = 10
+    LLM_MAX_TOKENS: int = 600
+    SCA_WORKSPACE_DIR: str = "/data/sca/workspaces"
+    SCA_DB_CACHE_DIR: str = "/data/sca/codeql-db-cache"
+    SCA_RESULT_CACHE_DIR: str = "/data/sca/result-cache"
+    SCA_COMMON_CACHE_DIR: str = "/data/sca/common-cache"
+    SCA_LLM_CACHE_DIR: str = "/data/sca/llm-cache"
+    SCA_CODEQL_CONFIG_PATH: str = "/data/sca/codeql-config.yml"
+    SCA_CODEQL_PATHS_IGNORE: str = (
+        "**/.git/**,"
+        "**/node_modules/**,"
+        "**/.venv/**,"
+        "**/venv/**,"
+        "**/env/**,"
+        "**/__pycache__/**,"
+        "**/.pytest_cache/**,"
+        "**/.mypy_cache/**,"
+        "**/.tox/**,"
+        "**/dist/**,"
+        "**/build/**,"
+        "**/coverage/**,"
+        "**/target/**"
+    )
+    CODEQL_ROOT: str = "/opt/codeql"
+    CODEQL_PACKS_DIR: str = "/opt/codeql-packs"
+    SCA_MAX_PARALLEL_CODEQL: int = 1
+    SCA_ENABLE_GITHUB_DB_DOWNLOAD: bool = False
+    SCA_LLM_CACHE_ENABLED: bool = True
+    SCA_MANAGE_SCHEMA_AT_STARTUP: bool = True
 
     # Postgres
     POSTGRES_SERVER: str
