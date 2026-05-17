@@ -1,8 +1,8 @@
 """Fuzzy risk service logic."""
 
-from services.fl.app.logic.engine import FuzzyRiskEngine
-from services.fl.app.logic.explainability import ExplanationGenerator
-from services.fl.app.schemas.fl import (
+from .engine import FuzzyRiskEngine
+from .explanation import ExplanationGenerator
+from .schemas import (
     FileRiskResult,
     OutlierInfo,
     ProjectRiskSummary,
