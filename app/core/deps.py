@@ -7,8 +7,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.security import decode_token, decrypt_github_token, JWTError
 from app.db.session import SessionLocal
-from services.auth.models.user import User, UserRole
-from services.auth.repository import user_repository
+from app.modules.auth.models import User, UserRole
+from app.modules.auth import repository as auth_repository
 
 # Enforces that every protected endpoint receives "Authorization: Bearer <token>".
 # auto_error=True means FastAPI will return 403 automatically if the header is absent.
@@ -50,7 +50,7 @@ async def get_current_user(
             headers={"WWW-Authenticate": "Bearer"},
         )
 
-    user = await user_repository.get_by_id(db, uuid.UUID(user_id))
+    user = await auth_repository.get_by_id(db, uuid.UUID(user_id))
     if not user:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -93,7 +93,7 @@ async def inject_user_github_token(headers: dict[str, str]) -> None:
             return
 
         async with SessionLocal() as db:
-            user = await user_repository.get_by_id(db, uuid.UUID(user_id))
+            user = await auth_repository.get_by_id(db, uuid.UUID(user_id))
             encrypted_token = cast(str | None, user.github_token_encrypted) if user else None
             if not encrypted_token:
                 return

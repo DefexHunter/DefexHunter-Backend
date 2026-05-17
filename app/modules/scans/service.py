@@ -17,7 +17,7 @@ from app.modules.scans.schemas import (
     ScanRequest,
     ScanStatusResponse,
 )
-from services.sca.app.logic.languages import LANGUAGE_CONFIG
+from app.modules.static_analysis.languages import LANGUAGE_CONFIG
 
 
 async def start_scan(

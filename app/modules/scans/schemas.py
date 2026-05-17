@@ -6,7 +6,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
-from services.sca.app.core.config import settings
+from app.core.config import settings
 
 
 class ScanRequest(BaseModel):

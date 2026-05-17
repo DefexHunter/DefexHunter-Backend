@@ -5,13 +5,13 @@ import uuid
 from fastapi import HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.modules.auth.models import User
 from app.modules.projects import repository
 from app.modules.projects.schemas import (
     AnalyzeStartedResponse,
     ProjectPredictionResponse,
     ProjectRiskAssessmentResponse,
 )
-from services.auth.models.user import User
 from services.project.models.file_metrics import ExtractionStatus
 from services.project.service import project_service
 from services.project.service.adapters import (
