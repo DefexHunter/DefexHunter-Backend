@@ -17,7 +17,7 @@ from .models import (
     ValidationSummary,
     ViolationResponse,
 )
-from .parser import ParserFactory
+from .parsers.parser_factory import ParserFactory
 from .service import (
     DefectScorer,
     DiagramTypeDetector,
