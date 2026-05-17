@@ -5,9 +5,10 @@ import uuid
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.dependencies import get_current_user, get_db
+from app.core.dependencies import get_db
 from app.core.security import decrypt_github_token
 from app.modules.metrics import extractor as metrics_extractor
+from app.modules.auth.dependencies import get_current_user
 from app.modules.auth.models import User
 from app.modules.projects import repository, service
 from app.modules.projects.schemas import (

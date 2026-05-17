@@ -5,7 +5,8 @@ import uuid
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.dependencies import get_db, inject_user_github_token
+from app.core.dependencies import get_db
+from app.modules.auth.dependencies import inject_user_github_token
 from app.modules.scans import service
 from app.modules.scans.schemas import (
     LanguageListResponse,
