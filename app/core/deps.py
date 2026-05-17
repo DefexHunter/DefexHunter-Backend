@@ -1,7 +1,7 @@
 import uuid
 from typing import AsyncGenerator, cast
 
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends, HTTPException, status, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -14,6 +14,14 @@ from app.modules.auth import repository as auth_repository
 # auto_error=True means FastAPI will return 403 automatically if the header is absent.
 _bearer = HTTPBearer(auto_error=True)
 
+
+def get_ensemble(request: Request) -> dict | None:
+    """FastAPI dependency that returns the loaded ensemble bundle from app state.
+
+    Returns None if the bundle failed to load at startup (service runs in
+    degraded mode and /predict will return 503).
+    """
+    return request.app.state.ensemble
 
 async def get_db() -> AsyncGenerator:
     async with SessionLocal() as session:
