@@ -6,15 +6,16 @@ from fastapi import APIRouter, File, HTTPException, Request, UploadFile, status
 from slowapi import Limiter
 from slowapi.util import get_remote_address
 
-from app.modules.textual_analysis.schemas import AnalysisReport
-from services.requirements_analysis.app.core.config import settings
-from services.requirements_analysis.app.logic.analyzer import analyze_requirements
-from services.requirements_analysis.app.logic.extractor import (
+from app.core.config import settings
+
+from .analyzer import analyze_requirements
+from .extractor import (
     extract_text_from_csv,
     extract_text_from_docx,
     extract_text_from_excel,
     extract_text_from_pdf,
 )
+from .schemas import AnalysisReport
 
 logger = logging.getLogger("textual_analysis.api")
 
