@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.dependencies import get_current_user, get_db
 from app.core.security import decrypt_github_token
+from app.modules.metrics import extractor as metrics_extractor
 from app.modules.auth.models import User
 from app.modules.projects import repository, service
 from app.modules.projects.schemas import (
@@ -20,7 +21,6 @@ from app.modules.projects.schemas import (
     ProjectRead,
     ProjectRiskAssessmentResponse,
 )
-from services.project.service import metrics_extractor, project_service
 
 router = APIRouter()
 
@@ -33,7 +33,7 @@ router = APIRouter()
 async def list_repos(
     current_user: User = Depends(get_current_user),
 ):
-    return await project_service.list_github_repos(current_user)
+    return await service.list_github_repos(current_user)
 
 
 @router.get(
@@ -46,7 +46,7 @@ async def list_branches(
     repo: str,
     current_user: User = Depends(get_current_user),
 ):
-    return await project_service.list_github_branches(current_user, owner, repo)
+    return await service.list_github_branches(current_user, owner, repo)
 
 
 @router.post(
@@ -62,7 +62,7 @@ async def create_project(
     db: AsyncSession = Depends(get_db),
 ):
     token_encrypted = current_user.github_token_encrypted
-    project = await project_service.create_project(db, current_user, data)
+    project = await service.create_project(db, current_user, data)
 
     background_tasks.add_task(
         metrics_extractor.run_extraction,
@@ -84,7 +84,7 @@ async def list_projects(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    return await project_service.list_projects(db, current_user)
+    return await service.list_projects(db, current_user)
 
 
 @router.get(
@@ -97,7 +97,7 @@ async def get_project(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    return await project_service.get_project(db, current_user, project_id)
+    return await service.get_project(db, current_user, project_id)
 
 
 @router.delete(
@@ -110,7 +110,7 @@ async def delete_project(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    await project_service.delete_project(db, current_user, project_id)
+    await service.delete_project(db, current_user, project_id)
 
 
 @router.get(
@@ -123,7 +123,7 @@ async def get_project_metrics(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    await project_service.get_project(db, current_user, project_id)
+    await service.get_project(db, current_user, project_id)
     return await repository.get_by_project(db, project_id)
 
 
@@ -137,7 +137,7 @@ async def get_metrics_status(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    await project_service.get_project(db, current_user, project_id)
+    await service.get_project(db, current_user, project_id)
     counts = await repository.get_status_counts(db, project_id)
     return ExtractionStatusRead(
         project_id=project_id,
@@ -159,7 +159,7 @@ async def trigger_extraction(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    project = await project_service.get_project(db, current_user, project_id)
+    project = await service.get_project(db, current_user, project_id)
     token_encrypted = current_user.github_token_encrypted
 
     await repository.delete_by_project(db, project_id)
@@ -209,7 +209,7 @@ async def analyze_project(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    project = await project_service.get_project(db, current_user, project_id)
+    project = await service.get_project(db, current_user, project_id)
     token_encrypted = current_user.github_token_encrypted
 
     await repository.delete_by_project(db, project_id)
