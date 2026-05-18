@@ -27,8 +27,8 @@ async def assess_risk(
         api_prefix:  API version prefix, e.g. ``/api/v1``.
         project_id:  UUID of the project.
         files:       List of dicts, each containing ``file_path``,
-                     ``defect_probability``, ``severity_score``, and
-                     ``security_score``.
+                     ``defect_probability``, ``alert_severity``, and
+                     ``security_severity``.
 
     Returns:
         Parsed JSON dict from the FL service matching ``RiskAssessmentResponse``.
