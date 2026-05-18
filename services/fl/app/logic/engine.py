@@ -9,7 +9,7 @@ Inputs (all in [0, 1], scaled to [0, 100] internally):
   - alert_severity               - weighted mean of CodeQL alert levels
   - security_severity            - max CodeQL security-severity / 10
 
-Rule base: 22 expert-designed, standalone Mamdani rules (see rules.py).
+Rule base: 125 expert-designed, standalone Mamdani rules (see rules.py).
 Outlier detection is a natural by-product: values with full membership in
 the VeryLow / VeryHigh states are extreme outliers; partial membership
 indicates mild outliers (Hasan & Sobhan, 2020, Section 4).
