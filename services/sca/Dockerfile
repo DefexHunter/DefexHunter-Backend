@@ -14,8 +14,11 @@ RUN curl -fsSL "https://github.com/github/codeql-cli-binaries/releases/download/
     rm /tmp/codeql.zip && \
     ln -s /opt/codeql/codeql /usr/local/bin/codeql
 
-# Pre-download CodeQL query packs so first scan doesn't incur network latency
-RUN codeql pack download \
+# Pre-download CodeQL query packs so runtime scans never need registry access.
+ENV CODEQL_PACKS_DIR=/opt/codeql-packs
+RUN mkdir -p "${CODEQL_PACKS_DIR}" && \
+    codeql pack download --dir="${CODEQL_PACKS_DIR}" \
+    -- \
     codeql/java-queries \
     codeql/javascript-queries \
     codeql/python-queries \
@@ -24,6 +27,9 @@ RUN codeql pack download \
     codeql/go-queries \
     codeql/ruby-queries \
     codeql/swift-queries
+
+RUN test -d "${CODEQL_PACKS_DIR}" && \
+    find /opt/codeql "${CODEQL_PACKS_DIR}" -name '*security-and-quality.qls' -print -quit | grep -q .
 
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt

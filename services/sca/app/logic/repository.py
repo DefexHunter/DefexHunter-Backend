@@ -126,10 +126,15 @@ def _sanitize_git_error(exc: Exception, github_token: str) -> str:
 
 
 def download_github_repo(
-    url: str, workspace: Path, github_token: str = ""
+    url: str,
+    workspace: Path,
+    github_token: str = "",
+    branch_override: Optional[str] = None,
+    commit_sha: Optional[str] = None,
 ) -> Path:
     """Clone a GitHub repository into the workspace directory."""
-    owner, repo, branch = _parse_github_url(url)
+    owner, repo, url_branch = _parse_github_url(url)
+    branch = branch_override or url_branch
 
     _clean_workspace(workspace)
     workspace.mkdir(parents=True, exist_ok=True)
@@ -148,16 +153,23 @@ def download_github_repo(
             clone_kwargs["branch"] = branch
 
         try:
-            git.Repo.clone_from(clone_url, str(workspace), **clone_kwargs)
+            repo_obj = git.Repo.clone_from(clone_url, str(workspace), **clone_kwargs)
+            if commit_sha:
+                _checkout_commit(repo_obj, commit_sha)
             return workspace
         except Exception as exc:
             clone_errors.append(_sanitize_git_error(exc, github_token))
             _clean_workspace(workspace)
             workspace.mkdir(parents=True, exist_ok=True)
 
-            # Retry without explicit branch for repos whose default branch changed.
+            # Only fall back to the default branch when the caller did not request one.
+            if branch:
+                continue
+
             try:
-                git.Repo.clone_from(clone_url, str(workspace), depth=1, env=env)
+                repo_obj = git.Repo.clone_from(clone_url, str(workspace), depth=1, env=env)
+                if commit_sha:
+                    _checkout_commit(repo_obj, commit_sha)
                 return workspace
             except Exception as fallback_exc:
                 clone_errors.append(_sanitize_git_error(fallback_exc, github_token))
@@ -168,18 +180,44 @@ def download_github_repo(
     raise RuntimeError(f"Clone failed for {owner}/{repo}: {detail}") from None
 
 
+def _checkout_commit(repo_obj: git.Repo, commit_sha: str) -> None:
+    """Ensure the workspace is checked out at the requested commit."""
+    target = commit_sha.strip()
+    if not target:
+        return
+
+    current = repo_obj.head.commit.hexsha
+    if current.lower() != target.lower():
+        repo_obj.git.fetch("--depth", "1", "origin", target)
+        repo_obj.git.checkout(target)
+
+    current = repo_obj.head.commit.hexsha
+    if current.lower() != target.lower():
+        raise RuntimeError(
+            f"Repository checkout is at {current[:12]}, expected {target[:12]}"
+        )
+
+
 def get_source(
     source: str,
     source_type: str,
     workspace: Path,
     github_token: str = "",
+    branch: Optional[str] = None,
+    commit_sha: Optional[str] = None,
 ) -> Path:
     """Resolve source (URL, path, or ZIP) into the workspace directory."""
     if source_type == "auto":
         source_type = _detect_source_type(source)
 
     if source_type == "github":
-        return download_github_repo(source, workspace, github_token)
+        return download_github_repo(
+            source,
+            workspace,
+            github_token,
+            branch_override=branch,
+            commit_sha=commit_sha,
+        )
     elif source_type == "local":
         return copy_local_folder(source, workspace)
     elif source_type == "zip":

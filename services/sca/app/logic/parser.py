@@ -5,6 +5,9 @@ from collections import defaultdict
 from pathlib import Path
 from typing import List, Dict, Any, Optional
 
+ALERT_SEVERITY_WEIGHTS = {"error": 1.0, "warning": 0.5, "note": 0.2}
+UNKNOWN_ALERT_SEVERITY_WEIGHT = 0.3
+
 
 def parse_sarif(sarif_path: Path) -> List[Dict[str, Any]]:
     """Parse the SARIF results file into a list of issue dicts."""
@@ -76,31 +79,42 @@ def get_fuzzy_inputs(
     """Compute normalised scores for the fuzzy-logic service."""
     if stats is None:
         stats = get_issue_statistics(issues)
-    total = max(stats["total_issues"], 1)
+    issue_count = stats["total_issues"]
+    denominator = max(issue_count, 1)
 
-    severity_weights = {"error": 1.0, "warning": 0.5, "note": 0.2}
-    severity_score = sum(
-        count * severity_weights.get(sev, 0.3)
+    alert_severity = sum(
+        count * ALERT_SEVERITY_WEIGHTS.get(
+            str(sev).lower(),
+            UNKNOWN_ALERT_SEVERITY_WEIGHT,
+        )
         for sev, count in stats["by_severity"].items()
-    ) / total
+    ) / denominator
 
-    security_tags = ["security", "correctness", "reliability"]
-    security_count = sum(
-        count for tag, count in stats["by_tag"].items()
-        if any(st in tag.lower() for st in security_tags)
-    )
-    security_score = min(security_count / total, 1.0)
-
-    error_ratio = stats["by_severity"].get("error", 0) / total
-    warning_ratio = stats["by_severity"].get("warning", 0) / total
+    security_severity = _max_security_severity(issues)
 
     return {
-        "severity_score": round(severity_score, 3),
-        "security_score": round(security_score, 3),
-        "error_ratio": round(error_ratio, 3),
-        "warning_ratio": round(warning_ratio, 3),
-        "total_issues": total,
+        "alert_severity": round(alert_severity, 3),
+        "security_severity": round(security_severity, 3),
+        "total_issues": issue_count,
         "tag_counts": stats["by_tag"],
         "severity_counts": stats["by_severity"],
         "category_counts": stats["by_category"],
     }
+
+
+def _max_security_severity(issues: List[Dict[str, Any]]) -> float:
+    """Return max CodeQL security-severity normalized from 0..10 to 0..1."""
+    severities: list[float] = []
+    for issue in issues:
+        raw_value = issue.get("security_severity")
+        if raw_value is None:
+            continue
+        try:
+            value = float(raw_value)
+        except (TypeError, ValueError):
+            continue
+        severities.append(max(0.0, min(value, 10.0)))
+
+    if not severities:
+        return 0.0
+    return max(severities) / 10.0

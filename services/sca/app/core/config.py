@@ -40,14 +40,42 @@ class Settings(BaseSettings):
             f"@{self.POSTGRES_SERVER}:{self.POSTGRES_PORT}/{self.POSTGRES_DB}"
         )
 
-    HUGGINGFACE_TOKEN: str = ""
     GITHUB_TOKEN: str = ""
+    OLLAMA_BASE_URL: str = "http://localhost:11434"
+    OLLAMA_MODEL: str = "qwen3-coder:480b-cloud"
 
     CODEQL_THREADS: int = 0    # 0 = use all available cores
     CODEQL_RAM: int = 6144     # MB
 
     LLM_MAX_WORKERS: int = 10  # max concurrent LLM requests (semaphore size)
     LLM_MAX_TOKENS: int = 600  # max output tokens per LLM response
+
+    SCA_WORKSPACE_DIR: str = "/data/sca/workspaces"
+    SCA_DB_CACHE_DIR: str = "/data/sca/codeql-db-cache"
+    SCA_RESULT_CACHE_DIR: str = "/data/sca/result-cache"
+    SCA_COMMON_CACHE_DIR: str = "/data/sca/common-cache"
+    SCA_LLM_CACHE_DIR: str = "/data/sca/llm-cache"
+    SCA_CODEQL_CONFIG_PATH: str = "/data/sca/codeql-config.yml"
+    SCA_CODEQL_PATHS_IGNORE: str = (
+        "**/.git/**,"
+        "**/node_modules/**,"
+        "**/.venv/**,"
+        "**/venv/**,"
+        "**/env/**,"
+        "**/__pycache__/**,"
+        "**/.pytest_cache/**,"
+        "**/.mypy_cache/**,"
+        "**/.tox/**,"
+        "**/dist/**,"
+        "**/build/**,"
+        "**/coverage/**,"
+        "**/target/**"
+    )
+    CODEQL_ROOT: str = "/opt/codeql"
+    CODEQL_PACKS_DIR: str = "/opt/codeql-packs"
+    SCA_MAX_PARALLEL_CODEQL: int = 1
+    SCA_ENABLE_GITHUB_DB_DOWNLOAD: bool = False
+    SCA_LLM_CACHE_ENABLED: bool = True
 
 
 settings = Settings()
