@@ -123,8 +123,14 @@ services:
       - ./services/sca/.env
     environment:
       POSTGRES_SERVER: sca-db
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     ports:
       - "8001:8001"
+    volumes:
+      - ./services/sca/app:/app/app
+      - repos_data:/data/repos
+      - sca_cache_data:/data/sca
     platform: linux/amd64
     deploy:
       resources:
@@ -146,5 +152,6 @@ services:
 volumes:
   postgres_data:
   repos_data:
+  sca_cache_data:
   sca_pg_data:
   profile_pictures_data:

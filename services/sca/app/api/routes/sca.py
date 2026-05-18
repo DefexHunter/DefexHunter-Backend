@@ -14,7 +14,7 @@ from ...schemas.sca import (
     LanguageInfo,
     LanguageListResponse,
 )
-from ...logic.pipeline import launch_scan, cancel_scan
+from ...logic.pipeline import launch_scan, cancel_scan, is_scan_active
 from ...logic.languages import LANGUAGE_CONFIG
 
 router = APIRouter()
@@ -38,12 +38,33 @@ async def start_scan(
                    f"Supported: {list(LANGUAGE_CONFIG.keys())}",
         )
 
+    reusable_scan = await sca_repo.get_reusable_scan(
+        db,
+        source=body.source,
+        source_type=body.source_type,
+        language=body.language,
+        enable_llm=body.enable_llm,
+        branch=body.branch,
+        commit_sha=body.commit_sha,
+    )
+    if reusable_scan and (
+        reusable_scan.status in {"risk_ready", "llm_enriching", "completed"}
+        or is_scan_active(reusable_scan.id)
+    ):
+        return ScanCreatedResponse(
+            scan_id=reusable_scan.id,
+            status=reusable_scan.status,
+            message="Matching scan already exists for this commit.",
+        )
+
     scan = await sca_repo.create_scan(
         db,
         source=body.source,
         source_type=body.source_type,
         language=body.language,
         enable_llm=body.enable_llm,
+        branch=body.branch,
+        commit_sha=body.commit_sha,
     )
 
     launch_scan(
@@ -54,6 +75,8 @@ async def start_scan(
         enable_llm=body.enable_llm,
         llm_workers=body.llm_workers,
         github_token=x_github_token,
+        branch=body.branch,
+        commit_sha=body.commit_sha,
     )
 
     return ScanCreatedResponse(
