@@ -35,13 +35,17 @@ logger = logging.getLogger("fl.engine")
 _STATES: tuple[str, ...] = ("very_low", "low", "medium", "high", "very_high")
 
 # Risk level thresholds applied to the crisp defuzzified output (0-100).
-# Format: (upper_bound_exclusive, label, rule-based confidence hint)
+# Format: (upper_bound_exclusive, label, base_confidence)
 _THRESHOLDS: tuple[tuple[float, str, float], ...] = (
     (20.0, "VERY_LOW", 0.90),
     (40.0, "LOW", 0.85),
     (60.0, "MEDIUM", 0.80),
     (80.0, "HIGH", 0.85),
 )
+
+# Confidence adjustment parameters for distance-based adaptive confidence
+# Formula: adjusted_confidence = base_confidence × (MIN_CONF_FACTOR + (1 - MIN_CONF_FACTOR) × normalized_distance)
+_MIN_CONF_FACTOR = 0.80  # Minimum confidence multiplier at boundaries (0.8 = 80% of base)
 
 
 class FuzzyRiskEngine:
@@ -138,7 +142,7 @@ class FuzzyRiskEngine:
         internally.
 
         Returns a dict with keys: ``risk_score``, ``risk_level``,
-        ``confidence`` (a rule-based hint), ``memberships``, ``outlier_info``.
+        ``confidence``, ``memberships``, ``outlier_info``.
         """
         dp = min(defect_probability * 100.0, 100.0)
         sv = min(alert_severity * 100.0, 100.0)
@@ -337,11 +341,56 @@ def _assign_output_mfs(risk: ctrl.Consequent) -> None:
 
 
 def _classify(risk_value: float) -> tuple[str, float]:
-    """Map a crisp risk score (0-100) to a label and confidence hint."""
-    for upper, level, confidence in _THRESHOLDS:
+    """Map a crisp risk score (0-100) to a level label and adaptive confidence.
+
+    Confidence is adjusted based on distance from risk level boundaries:
+    - At boundary (e.g., 20.0, 40.0): confidence reduced to 80% of base
+    - At center of range: confidence at 100% of base
+    - Linear interpolation in between
+
+    This reflects classification uncertainty near boundaries.
+    """
+    for i, (upper, level, base_confidence) in enumerate(_THRESHOLDS):
         if risk_value < upper:
-            return level, confidence
-    return "VERY_HIGH", 0.90
+            # Determine lower boundary
+            lower = _THRESHOLDS[i - 1][0] if i > 0 else 0.0
+
+            # Calculate range and position within range
+            range_size = upper - lower
+            position_in_range = risk_value - lower
+
+            # Distance from nearest boundary (normalized to [0, 1])
+            # 0 = at boundary, 1 = at center of range
+            distance_from_lower = position_in_range
+            distance_from_upper = range_size - position_in_range
+            min_distance = min(distance_from_lower, distance_from_upper)
+
+            # Normalize: 0 at boundary, 1 at center
+            normalized_distance = min_distance / (range_size / 2.0)
+            normalized_distance = min(1.0, max(0.0, normalized_distance))  # Clamp [0,1]
+
+            # Adjust confidence: base × (0.8 + 0.2 × distance)
+            # At boundary: base × 0.8
+            # At center: base × 1.0
+            confidence_multiplier = _MIN_CONF_FACTOR + (1.0 - _MIN_CONF_FACTOR) * normalized_distance
+            adjusted_confidence = base_confidence * confidence_multiplier
+
+            return level, round(adjusted_confidence, 2)
+
+    # VERY_HIGH (≥80)
+    # For very_high, calculate distance from lower boundary (80)
+    lower = 80.0
+    upper = 100.0
+    range_size = upper - lower
+    position_in_range = min(risk_value, upper) - lower
+
+    # Distance from lower boundary only (no upper boundary concern)
+    normalized_distance = min(1.0, position_in_range / (range_size / 2.0))
+
+    confidence_multiplier = _MIN_CONF_FACTOR + (1.0 - _MIN_CONF_FACTOR) * normalized_distance
+    adjusted_confidence = 0.90 * confidence_multiplier
+
+    return "VERY_HIGH", round(adjusted_confidence, 2)
 
 
 def _check_outliers(memberships: dict[str, dict[str, float]]) -> dict[str, Any]:
