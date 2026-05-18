@@ -15,10 +15,12 @@ build/
 *.sqlite3
 .env.local
 .env.*.local
+.env
 # test artefacts
 .pytest_cache/
 htmlcov/
 .coverage
 # local repo workspace (mounted as volume at runtime)
 repos/
+model/*.pkl
 

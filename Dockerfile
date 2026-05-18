@@ -1,13 +1,15 @@
 # ── Stage 1: builder (installs deps into a clean layer) ──────────────────────
-FROM python:3.13-slim AS builder
+FROM python:3.12-slim AS builder
 
 WORKDIR /app
 
 # System deps needed to compile some wheels (e.g. asyncpg, cryptography)
 RUN apt-get update && apt-get install -y --no-install-recommends \
     build-essential \
-    libpq-dev \
+    ca-certificates \
     git \
+    libgomp1 \
+    libpq-dev \
     && rm -rf /var/lib/apt/lists/*
 
 COPY requirements.txt .
@@ -16,14 +18,16 @@ RUN pip install --upgrade pip \
 
 
 # ── Stage 2: runtime ──────────────────────────────────────────────────────────
-FROM python:3.13-slim AS runtime
+FROM python:3.12-slim AS runtime
 
 WORKDIR /app
 
 # Runtime system deps only
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    libpq5 \
+    ca-certificates \
     git \
+    libgomp1 \
+    libpq5 \
     && rm -rf /var/lib/apt/lists/*
 
 # Copy installed packages from builder

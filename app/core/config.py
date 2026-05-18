@@ -149,6 +149,7 @@ class Settings(BaseSettings):
     POSTGRES_PASSWORD: str
     POSTGRES_DB: str
     POSTGRES_PORT: int = 5432
+    POSTGRES_SSL: bool = False
     DATABASE_URL: str | None = None
 
     @property
