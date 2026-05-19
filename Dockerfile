@@ -14,10 +14,49 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 COPY requirements.txt .
 RUN pip install --upgrade pip \
- && pip install --prefix=/install --no-cache-dir -r requirements.txt
+ && pip install \
+    --prefix=/install \
+    --no-cache-dir \
+    --prefer-binary \
+    --retries 10 \
+    --timeout 120 \
+    -r requirements.txt
 
 
-# ── Stage 2: runtime ──────────────────────────────────────────────────────────
+# ── Stage 2: CodeQL runtime ──────────────────────────────────────────────────
+FROM python:3.12-slim AS codeql-runtime
+
+WORKDIR /app
+
+ARG CODEQL_VERSION=2.24.2
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    curl unzip git && \
+    rm -rf /var/lib/apt/lists/*
+
+RUN curl -fsSL "https://github.com/github/codeql-cli-binaries/releases/download/v${CODEQL_VERSION}/codeql-linux64.zip" \
+    -o /tmp/codeql.zip && \
+    unzip -q /tmp/codeql.zip -d /opt && \
+    rm /tmp/codeql.zip && \
+    ln -s /opt/codeql/codeql /usr/local/bin/codeql
+
+ENV CODEQL_PACKS_DIR=/opt/codeql-packs
+RUN mkdir -p "${CODEQL_PACKS_DIR}" && \
+    codeql pack download --dir="${CODEQL_PACKS_DIR}" \
+    -- \
+    codeql/java-queries \
+    codeql/javascript-queries \
+    codeql/python-queries \
+    codeql/cpp-queries \
+    codeql/csharp-queries \
+    codeql/go-queries \
+    codeql/ruby-queries \
+    codeql/swift-queries
+
+RUN test -d "${CODEQL_PACKS_DIR}" && \
+    find /opt/codeql "${CODEQL_PACKS_DIR}" -name '*security-and-quality.qls' -print -quit | grep -q .
+
+# ── Stage 3: runtime ──────────────────────────────────────────────────────────
 FROM python:3.12-slim AS runtime
 
 WORKDIR /app
@@ -25,13 +64,23 @@ WORKDIR /app
 # Runtime system deps only
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates \
+    curl \
     git \
     libgomp1 \
     libpq5 \
+    unzip \
     && rm -rf /var/lib/apt/lists/*
 
 # Copy installed packages from builder
 COPY --from=builder /install /usr/local
+
+# CodeQL runtime for the in-process SCA module.
+ENV CODEQL_PACKS_DIR=/opt/codeql-packs
+COPY --from=codeql-runtime /opt/codeql /opt/codeql
+COPY --from=codeql-runtime /opt/codeql-packs /opt/codeql-packs
+RUN ln -sf /opt/codeql/codeql /usr/local/bin/codeql && \
+    codeql version && \
+    find /opt/codeql "${CODEQL_PACKS_DIR}" -name '*security-and-quality.qls' -print -quit | grep -q .
 
 # Copy application source
 COPY . .
