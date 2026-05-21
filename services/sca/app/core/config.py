@@ -76,6 +76,7 @@ class Settings(BaseSettings):
     SCA_MAX_PARALLEL_CODEQL: int = 1
     SCA_ENABLE_GITHUB_DB_DOWNLOAD: bool = False
     SCA_LLM_CACHE_ENABLED: bool = True
+    SCA_MANAGE_SCHEMA_AT_STARTUP: bool = True
 
 
 settings = Settings()
