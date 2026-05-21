@@ -81,17 +81,67 @@ class Settings(BaseSettings):
             ]
         raise ValueError(v)
 
-    # Shared repository workspace (cloned repos — reused by SCA service)
+    # Shared repository workspace for cloned repositories.
     # Layout: {REPO_WORKSPACE_DIR}/{owner}/{repo}/{branch}/
     REPO_WORKSPACE_DIR: str = "/data/repos"
 
     # Local storage for user-uploaded profile pictures
     PROFILE_PICTURE_DIR: str = "/data/profile_pictures"
 
-    # Microservice URLs
-    SCA_SERVICE_URL: str = "http://localhost:8001"
-    ML_SERVICE_URL: str = "http://localhost:8003"
-    FL_SERVICE_URL: str = "http://localhost:8004"
+    # Defect prediction
+    ENSEMBLE_PATH: str = "model/v1.pkl"
+    ENSEMBLE_WEIGHTS: str = "1,1,1"
+
+    @property
+    def ensemble_weights_tuple(self) -> tuple[float, float, float]:
+        values = [item.strip() for item in self.ENSEMBLE_WEIGHTS.split(",")]
+        if len(values) != 3:
+            raise ValueError("ENSEMBLE_WEIGHTS must contain exactly 3 comma-separated numbers.")
+        return (float(values[0]), float(values[1]), float(values[2]))
+
+    # Requirements / textual analysis
+    LLM_API_KEY: str = ""
+    LLM_BASE_URL: str = "https://models.inference.ai.azure.com"
+    LLM_MODEL: str = "gpt-4o"
+    MAX_FILE_SIZE_MB: int = 25
+    MAX_CONCURRENT_ANALYSES: int = 10
+    RATE_LIMIT: str = "10/minute"
+
+    # Shared SCA / static-analysis runtime settings
+    GITHUB_TOKEN: str = ""
+    OLLAMA_BASE_URL: str = "http://localhost:11434"
+    OLLAMA_MODEL: str = "qwen3-coder:480b-cloud"
+    CODEQL_THREADS: int = 0
+    CODEQL_RAM: int = 6144
+    LLM_MAX_WORKERS: int = 10
+    LLM_MAX_TOKENS: int = 600
+    SCA_WORKSPACE_DIR: str = "/data/sca/workspaces"
+    SCA_DB_CACHE_DIR: str = "/data/sca/codeql-db-cache"
+    SCA_RESULT_CACHE_DIR: str = "/data/sca/result-cache"
+    SCA_COMMON_CACHE_DIR: str = "/data/sca/common-cache"
+    SCA_LLM_CACHE_DIR: str = "/data/sca/llm-cache"
+    SCA_CODEQL_CONFIG_PATH: str = "/data/sca/codeql-config.yml"
+    SCA_CODEQL_PATHS_IGNORE: str = (
+        "**/.git/**,"
+        "**/node_modules/**,"
+        "**/.venv/**,"
+        "**/venv/**,"
+        "**/env/**,"
+        "**/__pycache__/**,"
+        "**/.pytest_cache/**,"
+        "**/.mypy_cache/**,"
+        "**/.tox/**,"
+        "**/dist/**,"
+        "**/build/**,"
+        "**/coverage/**,"
+        "**/target/**"
+    )
+    CODEQL_ROOT: str = "/opt/codeql"
+    CODEQL_PACKS_DIR: str = "/opt/codeql-packs"
+    SCA_MAX_PARALLEL_CODEQL: int = 1
+    SCA_ENABLE_GITHUB_DB_DOWNLOAD: bool = False
+    SCA_LLM_CACHE_ENABLED: bool = True
+    SCA_MANAGE_SCHEMA_AT_STARTUP: bool = True
 
     # Postgres
     POSTGRES_SERVER: str
@@ -99,9 +149,13 @@ class Settings(BaseSettings):
     POSTGRES_PASSWORD: str
     POSTGRES_DB: str
     POSTGRES_PORT: int = 5432
+    POSTGRES_SSL: bool = False
+    DATABASE_URL: str | None = None
 
     @property
     def async_database_url(self) -> str:
+        if self.DATABASE_URL:
+            return self.DATABASE_URL
         return f"postgresql+asyncpg://{self.POSTGRES_USER}:{self.POSTGRES_PASSWORD}@{self.POSTGRES_SERVER}:{self.POSTGRES_PORT}/{self.POSTGRES_DB}"
 
 settings = Settings()

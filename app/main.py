@@ -1,27 +1,46 @@
 from contextlib import asynccontextmanager
-import logging
 from pathlib import Path
 
-import httpx
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
+from slowapi import _rate_limit_exceeded_handler
+from slowapi.errors import RateLimitExceeded
 
+from app.api.router import api_router
 from app.core.config import settings
-from app.api.routes.api_router import api_router
-
-# Configure root logger so that all INFO+ messages are visible in container logs.
-logging.basicConfig(
-    level=logging.INFO,
-    format="%(levelname)s  [%(name)s] %(message)s",
+from app.core.logging import configure_logging
+from app.modules.defect_prediction.service import load_runtime_bundle
+from app.modules.projects.service import (
+    InProcessPredictionAdapter,
+    InProcessRiskAdapter,
 )
+from app.modules.scans.service import InProcessStaticAnalysisAdapter
+from app.modules.textual_analysis.api import limiter as requirements_limiter
+
+configure_logging()
 
 
 @asynccontextmanager
 async def lifespan(application: FastAPI):
-    application.state.http_client = httpx.AsyncClient()
+    try:
+        application.state.ensemble = load_runtime_bundle()
+    except FileNotFoundError:
+        application.state.ensemble = None
+    except Exception:
+        application.state.ensemble = None
+
+    application.state.prediction_service = InProcessPredictionAdapter(
+        lambda: application.state.ensemble
+    )
+    application.state.risk_service = InProcessRiskAdapter()
+    application.state.static_analysis_service = InProcessStaticAnalysisAdapter()
+
+    application.state.prediction_port = application.state.prediction_service
+    application.state.risk_port = application.state.risk_service
+    application.state.static_analysis_port = application.state.static_analysis_service
+
     yield
-    await application.state.http_client.aclose()
 
 
 def create_application() -> FastAPI:
@@ -34,9 +53,8 @@ def create_application() -> FastAPI:
 
     cors_origins = list({
         settings.FRONTEND_URL.rstrip("/"),
-        *[o.rstrip("/") for o in settings.BACKEND_CORS_ORIGINS],
+        *[origin.rstrip("/") for origin in settings.BACKEND_CORS_ORIGINS],
     })
-
     application.add_middleware(
         CORSMiddleware,
         allow_origins=cors_origins,
@@ -46,7 +64,12 @@ def create_application() -> FastAPI:
         max_age=600,
     )
 
-    # Serve stored profile pictures as static files so relative URLs work in browsers.
+    application.state.limiter = requirements_limiter
+    application.add_exception_handler(
+        RateLimitExceeded,
+        _rate_limit_exceeded_handler,
+    )
+
     profile_dir = Path(settings.PROFILE_PICTURE_DIR)
     profile_dir.mkdir(parents=True, exist_ok=True)
     application.mount(
@@ -56,7 +79,6 @@ def create_application() -> FastAPI:
     )
 
     application.include_router(api_router, prefix=settings.API_V1_STR)
-
     return application
 
 

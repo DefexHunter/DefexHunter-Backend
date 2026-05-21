@@ -1,0 +1,157 @@
+"""Application service for root-app static analysis scans."""
+
+import uuid
+from collections.abc import Callable
+
+from fastapi import HTTPException, status
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.db.session import SessionLocal
+from app.modules.scans import repository
+from app.modules.scans.models import ScanAnalysis
+from app.modules.scans.pipeline import cancel_scan, is_scan_active, launch_scan
+from app.modules.scans.schemas import (
+    LanguageInfo,
+    LanguageListResponse,
+    ScanCreatedResponse,
+    ScanRequest,
+    ScanStatusResponse,
+)
+from app.modules.static_analysis.languages import LANGUAGE_CONFIG
+
+
+async def start_scan(
+    *,
+    db: AsyncSession,
+    body: ScanRequest,
+    github_token: str | None = None,
+) -> ScanCreatedResponse:
+    if body.language and body.language not in LANGUAGE_CONFIG:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=(
+                f"Unsupported language '{body.language}'. "
+                f"Supported: {list(LANGUAGE_CONFIG.keys())}"
+            ),
+        )
+
+    reusable_scan = await repository.get_reusable_scan(
+        db,
+        source=body.source,
+        source_type=body.source_type,
+        language=body.language,
+        enable_llm=body.enable_llm,
+        branch=body.branch,
+        commit_sha=body.commit_sha,
+    )
+    if reusable_scan and (
+        reusable_scan.status in {"risk_ready", "llm_enriching", "completed"}
+        or is_scan_active(reusable_scan.id)
+    ):
+        return ScanCreatedResponse(
+            scan_id=reusable_scan.id,
+            status=reusable_scan.status,
+            message="Matching scan already exists for this commit.",
+        )
+
+    scan = await repository.create_scan(
+        db,
+        source=body.source,
+        source_type=body.source_type,
+        language=body.language,
+        enable_llm=body.enable_llm,
+        branch=body.branch,
+        commit_sha=body.commit_sha,
+    )
+
+    launch_scan(
+        scan_id=scan.id,
+        source=body.source,
+        source_type=body.source_type,
+        language=body.language,
+        enable_llm=body.enable_llm,
+        llm_workers=body.llm_workers,
+        github_token=github_token,
+        branch=body.branch,
+        commit_sha=body.commit_sha,
+    )
+
+    return ScanCreatedResponse(
+        scan_id=scan.id,
+        status="queued",
+        message="Scan started. Poll GET /scan/{scan_id} for progress.",
+    )
+
+
+async def get_scan(*, db: AsyncSession, scan_id: uuid.UUID) -> ScanAnalysis | None:
+    return await repository.get_scan(db, scan_id)
+
+
+async def delete_scan(
+    *,
+    db: AsyncSession,
+    scan_id: uuid.UUID,
+    scan_status: str,
+) -> None:
+    was_active = await cancel_scan(scan_id)
+    if not was_active and scan_status not in {"completed", "failed"}:
+        await repository.update_scan_failed(
+            db,
+            scan_id,
+            error_message="Cancelled by user",
+        )
+
+
+def list_languages() -> LanguageListResponse:
+    return LanguageListResponse(
+        languages=[
+            LanguageInfo(key=key, name=value["name"], extensions=value["extensions"])
+            for key, value in LANGUAGE_CONFIG.items()
+        ]
+    )
+
+
+class InProcessStaticAnalysisAdapter:
+    """Project-flow adapter that calls the root scan service directly."""
+
+    def __init__(
+        self,
+        session_factory: Callable[[], AsyncSession] = SessionLocal,
+    ):
+        self._session_factory = session_factory
+
+    async def start_scan(
+        self,
+        repo_full_name: str,
+        github_token: str | None = None,
+        language: str | None = None,
+        enable_llm: bool = True,
+        llm_workers: int = 6,
+        branch: str | None = None,
+        commit_sha: str | None = None,
+    ) -> dict:
+        async with self._session_factory() as db:
+            response = await start_scan(
+                db=db,
+                body=ScanRequest(
+                    source=repo_full_name,
+                    source_type="github",
+                    language=language,
+                    enable_llm=enable_llm,
+                    llm_workers=llm_workers,
+                    branch=branch,
+                    commit_sha=commit_sha,
+                ),
+                github_token=github_token,
+            )
+            return response.model_dump(mode="json")
+
+    async def get_scan_status(self, scan_id: str) -> dict:
+        async with self._session_factory() as db:
+            scan = await get_scan(db=db, scan_id=uuid.UUID(scan_id))
+            if scan is None:
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    detail="Scan not found",
+                )
+            return ScanStatusResponse.model_validate(scan).model_dump(mode="json")

@@ -11,6 +11,8 @@ python-multipart==0.0.22
 httpx==0.28.1
 python-dotenv==1.2.1
 networkx==3.3
+xgboost[cpu]==2.1.1
+scikit-learn==1.6.1
 scikit-fuzzy==0.5.0
 scipy==1.17.1
 numpy==1.26.4
@@ -18,6 +20,9 @@ lark==1.1.9
 fastapi-mail==1.4.2
 cryptography==44.0.2
 GitPython==3.1.43
+python-jose[cryptography]==3.5.0
+passlib[bcrypt]==1.7.4
+packaging==24.1
 # JM1 metrics extraction dependencies
 lizard==1.17.10
 Pygments==2.18.0
@@ -25,6 +30,7 @@ huggingface-hub>=0.20.0
 requests>=2.31.0
 lizard==1.17.10
 python-docx==1.1.2
+pypdf==5.1.0
 pandas==2.2.3
 openpyxl==3.1.5
 tabulate==0.9.0
