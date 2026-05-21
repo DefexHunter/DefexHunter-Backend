@@ -16,7 +16,7 @@ from app.modules.projects.service import (
     InProcessRiskAdapter,
 )
 from app.modules.scans.service import InProcessStaticAnalysisAdapter
-from app.modules.textual_analysis.api import limiter as requirements_limiter
+from services.requirements_analysis.app.api.routes.requirements import limiter as requirements_limiter
 
 configure_logging()
 
