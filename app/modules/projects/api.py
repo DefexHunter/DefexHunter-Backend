@@ -22,6 +22,7 @@ from app.modules.projects.schemas import (
     ProjectRead,
     ProjectRiskAssessmentResponse,
 )
+from app.modules.scans.schemas import ScanStatusResponse
 
 router = APIRouter()
 
@@ -242,6 +243,29 @@ async def analyze_project(
         static_analysis_service=request.app.state.static_analysis_service,
         github_token=github_token,
     )
+
+
+@router.get(
+    "/{project_id}/sca/latest",
+    response_model=ScanStatusResponse,
+    summary="Get the latest SCA scan for a project",
+)
+async def get_latest_project_sca_scan(
+    project_id: uuid.UUID,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    scan = await service.get_latest_project_scan(
+        db=db,
+        current_user=current_user,
+        project_id=project_id,
+    )
+    if scan is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="No SCA scans found for this project.",
+        )
+    return ScanStatusResponse.model_validate(scan)
 
 
 @router.post(
