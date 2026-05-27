@@ -15,6 +15,8 @@ from app.modules.fuzzy_logic.schemas import FileRiskInput, RiskAssessmentRequest
 from app.modules.fuzzy_logic.service import assess_project_risk as assess_fuzzy_logic_risk
 from app.modules.metrics.models import ExtractionStatus
 from app.modules.projects import repository
+from app.modules.scans import repository as scans_repository
+from app.modules.scans.models import ScanAnalysis
 from app.modules.projects.models import Project
 from app.modules.projects.schemas import (
     AnalyzeStartedResponse,
@@ -305,6 +307,16 @@ async def start_project_analysis(
         message="Metrics extraction and SCA scan started.",
         scan_id=scan_id,
     )
+
+
+async def get_latest_project_scan(
+    *,
+    db: AsyncSession,
+    current_user: User,
+    project_id: uuid.UUID,
+) -> ScanAnalysis | None:
+    await get_project(db, current_user, project_id)
+    return await scans_repository.get_latest_scan_by_project(db, project_id)
 
 
 async def assess_project_risk(

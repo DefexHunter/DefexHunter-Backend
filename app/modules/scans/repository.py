@@ -4,7 +4,7 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any
 
-from sqlalchemy import select, update
+from sqlalchemy import desc, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.scans.models import ScanAnalysis
@@ -41,6 +41,19 @@ async def create_scan(
 
 async def get_scan(session: AsyncSession, scan_id: uuid.UUID) -> ScanAnalysis | None:
     result = await session.execute(select(ScanAnalysis).where(ScanAnalysis.id == scan_id))
+    return result.scalar_one_or_none()
+
+
+async def get_latest_scan_by_project(
+    session: AsyncSession,
+    project_id: uuid.UUID,
+) -> ScanAnalysis | None:
+    result = await session.execute(
+        select(ScanAnalysis)
+        .where(ScanAnalysis.project_id == project_id)
+        .order_by(desc(ScanAnalysis.created_at))
+        .limit(1)
+    )
     return result.scalar_one_or_none()
 
 
