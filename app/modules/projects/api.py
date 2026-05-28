@@ -21,6 +21,7 @@ from app.modules.projects.schemas import (
     ProjectPredictionResponse,
     ProjectRead,
     ProjectRiskAssessmentResponse,
+    ProjectFileContentResponse,
 )
 from app.modules.scans.schemas import ScanStatusResponse
 
@@ -288,4 +289,23 @@ async def assess_project_risk(
         prediction_service=request.app.state.prediction_service,
         static_analysis_service=request.app.state.static_analysis_service,
         scan_id=scan_id,
+    )
+
+
+@router.get(
+    "/{project_id}/files/{file_path:path}",
+    response_model=ProjectFileContentResponse,
+    summary="Get file contents for a project by path",
+)
+async def get_project_file(
+    project_id: uuid.UUID,
+    file_path: str,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    return await service.get_project_file_content(
+        db=db,
+        current_user=current_user,
+        project_id=project_id,
+        file_path=file_path,
     )

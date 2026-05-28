@@ -215,3 +215,18 @@ class AnalyzeStartedResponse(BaseModel):
         None,
         description="SCA scan UUID (null if SCA service was unavailable)",
     )
+
+
+class ProjectFileContentResponse(BaseModel):
+    project_id: uuid.UUID
+    repo_full_name: str
+    path: str
+    ref: str
+    commit_sha: str | None
+    branch: str | None
+    sha: str | None
+    size: int | None
+    encoding: str | None
+    content: str | None
+    content_base64: str | None
+    is_binary: bool
