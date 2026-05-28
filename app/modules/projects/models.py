@@ -72,6 +72,11 @@ class Project(Base):
         back_populates="project",
         cascade="all, delete-orphan",
     )
+    fuzzy_logic_analyses = relationship(
+        "FuzzyLogicAnalysis",
+        back_populates="project",
+        cascade="all, delete-orphan",
+    )
 
     def __repr__(self) -> str:
         return f"<Project id={self.id} name={self.name!r} repo={self.repo_full_name}>"
