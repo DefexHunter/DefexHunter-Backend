@@ -293,6 +293,25 @@ async def assess_project_risk(
 
 
 @router.get(
+    "/{project_id}/risk-assess",
+    response_model=ProjectRiskAssessmentResponse,
+    summary="Get the saved FL risk assessment for a project",
+)
+async def get_project_risk_assessment(
+    project_id: uuid.UUID,
+    scan_id: str | None = None,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    return await service.get_project_risk_assessment(
+        db=db,
+        current_user=current_user,
+        project_id=project_id,
+        scan_id=scan_id,
+    )
+
+
+@router.get(
     "/{project_id}/files/{file_path:path}",
     response_model=ProjectFileContentResponse,
     summary="Get file contents for a project by path",
