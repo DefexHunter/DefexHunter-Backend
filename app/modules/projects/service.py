@@ -1,5 +1,6 @@
 """Project service layer."""
 
+import base64
 import uuid
 from dataclasses import dataclass
 from typing import Any, Callable, Protocol
@@ -26,6 +27,7 @@ from app.modules.projects.schemas import (
     ProjectPredictionResponse,
     ProjectRead,
     ProjectRiskAssessmentResponse,
+    ProjectFileContentResponse,
 )
 from app.modules.repositories import github_client
 
@@ -73,6 +75,7 @@ class StaticAnalysisService(Protocol):
         llm_workers: int = 6,
         branch: str | None = None,
         commit_sha: str | None = None,
+        project_id: uuid.UUID | None = None,
     ) -> dict[str, Any]: ...
 
     async def get_scan_status(self, scan_id: str) -> dict[str, Any]: ...
@@ -297,6 +300,7 @@ async def start_project_analysis(
             enable_llm=True,
             branch=project.branch,
             commit_sha=project.last_commit_sha,
+            project_id=project_id,
         )
         scan_id = sca_result.get("scan_id")
     except HTTPException:
@@ -414,3 +418,52 @@ async def assess_project_risk(
 
     result = await risk_service.assess(project_id=str(project_id), files=files)
     return ProjectRiskAssessmentResponse.model_validate(result)
+
+
+async def get_project_file_content(
+    *,
+    db: AsyncSession,
+    current_user: User,
+    project_id: uuid.UUID,
+    file_path: str,
+) -> ProjectFileContentResponse:
+    project = await get_project(db, current_user, project_id)
+    token = _get_github_token(current_user)
+    owner, repo = project.repo_full_name.split("/", 1)
+    ref = project.last_commit_sha or project.branch
+
+    payload = await github_client.get_file_content(token, owner, repo, file_path, ref)
+    if payload.get("type") != "file":
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Requested path is not a file.",
+        )
+
+    encoding = payload.get("encoding")
+    content_base64 = payload.get("content")
+    content_text: str | None = None
+    is_binary = False
+    if content_base64 and encoding == "base64":
+        raw = base64.b64decode(content_base64)
+        try:
+            content_text = raw.decode("utf-8")
+        except UnicodeDecodeError:
+            is_binary = True
+    else:
+        content_text = None
+
+    return ProjectFileContentResponse(
+        project_id=project.id,
+        repo_full_name=project.repo_full_name,
+        path=payload.get("path") or file_path,
+        ref=ref,
+        commit_sha=project.last_commit_sha,
+        branch=project.branch,
+        sha=payload.get("sha"),
+        size=payload.get("size"),
+        encoding=encoding,
+        content=content_text,
+        content_base64=content_base64 if is_binary else None,
+        is_binary=is_binary,
+    )
+
