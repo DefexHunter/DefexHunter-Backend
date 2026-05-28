@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.security import decrypt_github_token
 from app.modules.auth.models import User
 from app.modules.defect_prediction.service import describe_model, predict_batch
+from app.modules.fuzzy_logic import repository as fuzzy_logic_repository
 from app.modules.fuzzy_logic.schemas import FileRiskInput, RiskAssessmentRequest
 from app.modules.fuzzy_logic.service import assess_project_risk as assess_fuzzy_logic_risk
 from app.modules.metrics.models import ExtractionStatus
@@ -333,7 +334,23 @@ async def assess_project_risk(
     static_analysis_service: StaticAnalysisService,
     scan_id: str | None = None,
 ) -> ProjectRiskAssessmentResponse:
-    await get_project(db, current_user, project_id)
+    project = await repository.get_by_id(db, project_id, current_user.id)
+    if not project:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Project not found.",
+        )
+
+    cached_analysis = await fuzzy_logic_repository.get_for_project_snapshot(
+        db,
+        project_id=project_id,
+        commit_sha=project.last_commit_sha,
+        scan_id=scan_id,
+    )
+    if cached_analysis:
+        return ProjectRiskAssessmentResponse.model_validate(
+            cached_analysis.result_json
+        )
 
     counts = await repository.get_status_counts(db, project_id)
     if counts["total"] == 0:
@@ -417,7 +434,46 @@ async def assess_project_risk(
         )
 
     result = await risk_service.assess(project_id=str(project_id), files=files)
-    return ProjectRiskAssessmentResponse.model_validate(result)
+    response = ProjectRiskAssessmentResponse.model_validate(result)
+    await fuzzy_logic_repository.upsert_for_project_snapshot(
+        db,
+        project_id=project_id,
+        commit_sha=project.last_commit_sha,
+        scan_id=scan_id,
+        file_count=len(response.file_results),
+        result_json=response.model_dump(mode="json"),
+    )
+    await db.commit()
+    return response
+
+
+async def get_project_risk_assessment(
+    *,
+    db: AsyncSession,
+    current_user: User,
+    project_id: uuid.UUID,
+    scan_id: str | None = None,
+) -> ProjectRiskAssessmentResponse:
+    project = await repository.get_by_id(db, project_id, current_user.id)
+    if not project:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Project not found.",
+        )
+
+    cached_analysis = await fuzzy_logic_repository.get_latest_for_project(
+        db,
+        project_id=project_id,
+        commit_sha=project.last_commit_sha,
+        scan_id=scan_id,
+    )
+    if not cached_analysis:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="No saved FL analysis found for this project commit.",
+        )
+
+    return ProjectRiskAssessmentResponse.model_validate(cached_analysis.result_json)
 
 
 async def get_project_file_content(
