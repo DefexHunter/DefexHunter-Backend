@@ -217,6 +217,21 @@ class AnalyzeStartedResponse(BaseModel):
     )
 
 
+class SectionStatusResponse(BaseModel):
+    status: str = Field(
+        ...,
+        description="Not Started, In Progress, Ready, or Failed",
+    )
+    commit_sha: str | None = Field(
+        None,
+        description="The commit SHA associated with this analysis section.",
+    )
+
+
+class LatestCommitResponse(BaseModel):
+    commit_sha: str
+
+
 class ProjectFileContentResponse(BaseModel):
     project_id: uuid.UUID
     repo_full_name: str
