@@ -48,9 +48,6 @@ async def start_scan(
         reusable_scan.status in {"risk_ready", "llm_enriching", "completed"}
         or is_scan_active(reusable_scan.id)
     ):
-        if body.project_id and reusable_scan.project_id is None:
-            reusable_scan.project_id = body.project_id
-            await db.commit()
         return ScanCreatedResponse(
             scan_id=reusable_scan.id,
             status=reusable_scan.status,
@@ -65,7 +62,6 @@ async def start_scan(
         enable_llm=body.enable_llm,
         branch=body.branch,
         commit_sha=body.commit_sha,
-        project_id=body.project_id,
     )
 
     launch_scan(
@@ -133,7 +129,6 @@ class InProcessStaticAnalysisAdapter:
         llm_workers: int = 6,
         branch: str | None = None,
         commit_sha: str | None = None,
-        project_id: uuid.UUID | None = None,
     ) -> dict:
         async with self._session_factory() as db:
             response = await start_scan(
@@ -146,7 +141,6 @@ class InProcessStaticAnalysisAdapter:
                     llm_workers=llm_workers,
                     branch=branch,
                     commit_sha=commit_sha,
-                    project_id=project_id,
                 ),
                 github_token=github_token,
             )
