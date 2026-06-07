@@ -75,24 +75,3 @@ async def get_branch(token: str, owner: str, repo: str, branch: str) -> dict:
         )
     return response.json()
 
-
-async def get_file_content(token: str, owner: str, repo: str, path: str, ref: str | None) -> dict:
-    """Return file content metadata from GitHub (Contents API)."""
-    params = {"ref": ref} if ref else None
-    async with httpx.AsyncClient() as client:
-        response = await client.get(
-            f"{_GITHUB_API}/repos/{owner}/{repo}/contents/{path}",
-            headers=_headers(token),
-            params=params,
-        )
-    if response.status_code == 404:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"File '{path}' not found in '{owner}/{repo}'.",
-        )
-    if response.status_code != 200:
-        raise HTTPException(
-            status_code=status.HTTP_502_BAD_GATEWAY,
-            detail="Failed to fetch file content from GitHub.",
-        )
-    return response.json()

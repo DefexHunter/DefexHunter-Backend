@@ -26,10 +26,6 @@ class ScanRequest(BaseModel):
         None,
         description="Repository commit SHA for cache fingerprinting",
     )
-    project_id: uuid.UUID | None = Field(
-        None,
-        description="Owning project id (set when scan starts from a project)",
-    )
 
 
 class ScanCreatedResponse(BaseModel):
@@ -53,7 +49,6 @@ class IssueDetail(BaseModel):
 
 class ScanStatusResponse(BaseModel):
     scan_id: uuid.UUID = Field(validation_alias="id")
-    project_id: uuid.UUID | None = None
     status: str
     progress: str | None = None
     language: str | None = None
