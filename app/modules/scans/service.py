@@ -133,7 +133,7 @@ class InProcessStaticAnalysisAdapter:
         llm_workers: int = 6,
         branch: str | None = None,
         commit_sha: str | None = None,
-        project_id: uuid.UUID | None = None,
+        project_id: uuid.UUID = ...,
     ) -> dict:
         async with self._session_factory() as db:
             response = await start_scan(
