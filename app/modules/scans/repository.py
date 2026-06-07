@@ -20,7 +20,7 @@ async def create_scan(
     branch: str | None = None,
     commit_sha: str | None = None,
     user_id: uuid.UUID | None = None,
-    project_id: uuid.UUID | None = None,
+    project_id: uuid.UUID,
 ) -> ScanAnalysis:
     scan = ScanAnalysis(
         source=source,

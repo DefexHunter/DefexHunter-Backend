@@ -10,7 +10,7 @@ from app.core.config import settings
 
 
 class ScanRequest(BaseModel):
-    source: str = Field(..., description="GitHub URL, local path, or ZIP file path")
+    source: str | None = Field(None, description="GitHub URL, local path, or ZIP file path")
     source_type: Literal["auto", "github", "local", "zip"] = "auto"
     language: str | None = Field(
         None,
@@ -26,10 +26,7 @@ class ScanRequest(BaseModel):
         None,
         description="Repository commit SHA for cache fingerprinting",
     )
-    project_id: uuid.UUID | None = Field(
-        None,
-        description="Owning project id (set when scan starts from a project)",
-    )
+    project_id: uuid.UUID = Field(..., description="Owning project id")
 
 
 class ScanCreatedResponse(BaseModel):
