@@ -76,7 +76,7 @@ class StaticAnalysisService(Protocol):
         llm_workers: int = 6,
         branch: str | None = None,
         commit_sha: str | None = None,
-        project_id: uuid.UUID | None = None,
+        project_id: uuid.UUID = ...,
     ) -> dict[str, Any]: ...
 
     async def get_scan_status(self, scan_id: str) -> dict[str, Any]: ...
