@@ -76,7 +76,7 @@ async def bulk_upsert(db: AsyncSession, rows: list[FileMetrics]) -> None:
     await db.execute(statement)
 
 
-async def get_by_project(
+async def get_metrics_by_project(
     db: AsyncSession,
     project_id: uuid.UUID,
 ) -> list[FileMetrics]:
