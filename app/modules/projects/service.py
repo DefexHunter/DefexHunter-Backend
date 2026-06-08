@@ -258,7 +258,7 @@ async def predict_project_defects(
             ),
         )
 
-    all_rows = await repository.get_by_project(db, project_id)
+    all_rows = await repository.get_metrics_by_project(db, project_id)
     completed_rows = [
         row
         for row in all_rows
@@ -367,7 +367,7 @@ async def assess_project_risk(
             ),
         )
 
-    all_rows = await repository.get_by_project(db, project_id)
+    all_rows = await repository.get_metrics_by_project(db, project_id)
     completed_rows = [
         row
         for row in all_rows
