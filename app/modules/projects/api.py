@@ -2,12 +2,17 @@
 
 import uuid
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, status
+from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, Request, UploadFile, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.dependencies import get_db
 from app.core.security import decrypt_github_token
+from app.modules.diagram_analysis import repository as diagram_analysis_repository
+from app.modules.diagram_analysis.api import (
+    DiagramValidationResponse,
+    validate_diagram,
+)
 from app.modules.metrics import extractor as metrics_extractor
 from app.modules.auth.dependencies import get_current_user
 from app.modules.auth.models import User
@@ -30,6 +35,9 @@ from app.modules.scans.schemas import ScanStatusResponse
 from app.modules.scans import repository as scan_repository
 from app.modules.fuzzy_logic import repository as fuzzy_logic_repository
 from app.modules.fuzzy_logic.models import FuzzyLogicAnalysis
+from app.modules.textual_analysis import repository as requirements_repository
+from app.modules.textual_analysis.schemas import AnalysisReport
+from app.modules.textual_analysis.service import analyze_requirements_upload
 
 router = APIRouter()
 
@@ -133,7 +141,7 @@ async def get_project_metrics(
     db: AsyncSession = Depends(get_db),
 ):
     await service.get_project(db, current_user, project_id)
-    return await repository.get_by_project(db, project_id)
+    return await repository.get_metrics_by_project(db, project_id)
 
 
 @router.get(
@@ -203,6 +211,101 @@ async def predict_defects(
         project_id=project_id,
         prediction_service=request.app.state.prediction_service,
     )
+
+
+@router.post(
+    "/{project_id}/requirements/analyze",
+    response_model=AnalysisReport,
+    summary="Analyze and save the current requirements document for a project",
+)
+async def analyze_project_requirements(
+    project_id: uuid.UUID,
+    file: UploadFile = File(
+        ...,
+        description="Requirements document (PDF, DOCX, XLSX, CSV)",
+    ),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    project = await service.get_project(db, current_user, project_id)
+    file_name = file.filename or "requirements"
+    content = await file.read()
+
+    try:
+        result = await analyze_requirements_upload(
+            file_name=file_name,
+            content=content,
+        )
+    except Exception as exc:
+        await requirements_repository.save_failed(
+            db,
+            project_id=project_id,
+            commit_sha=project.last_commit_sha,
+            file_name=file_name,
+            error_message=str(getattr(exc, "detail", exc)),
+        )
+        await db.commit()
+        raise
+
+    await requirements_repository.save_success(
+        db,
+        project_id=project_id,
+        commit_sha=project.last_commit_sha,
+        file_name=file_name,
+        result_json=result.model_dump(mode="json"),
+    )
+    await db.commit()
+    return result
+
+
+@router.post(
+    "/{project_id}/diagrams/validate",
+    response_model=DiagramValidationResponse,
+    summary="Validate and save a diagram analysis for a project",
+)
+async def validate_project_diagram(
+    project_id: uuid.UUID,
+    diagram_file: UploadFile = File(..., description="UTF-8 text file containing diagram content"),
+    diagram_name: str | None = Form("diagram"),
+    format: str | None = Form(None, description="Diagram format: 'plantuml', 'mermaid', or 'xmi'"),
+    diagram_type: str | None = Form(
+        None,
+        description="Diagram type: 'class', 'sequence', 'activity', or 'usecase'",
+    ),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    project = await service.get_project(db, current_user, project_id)
+    response = await validate_diagram(
+        diagram_file=diagram_file,
+        diagram_name=diagram_name,
+        format=format,
+        diagram_type=diagram_type,
+    )
+    saved_name = response.diagram_name or diagram_name or diagram_file.filename or "diagram"
+
+    if response.detection_successful:
+        await diagram_analysis_repository.save_success(
+            db,
+            project_id=project_id,
+            commit_sha=project.last_commit_sha,
+            diagram_name=saved_name,
+            diagram_type=response.detected_type,
+            format=response.detected_format,
+            result_json=response.model_dump(mode="json"),
+        )
+    else:
+        await diagram_analysis_repository.save_failed(
+            db,
+            project_id=project_id,
+            commit_sha=project.last_commit_sha,
+            diagram_name=saved_name,
+            diagram_type=response.detected_type,
+            format=response.detected_format,
+            error_message=response.error or "Diagram validation failed.",
+        )
+    await db.commit()
+    return response
 
 
 @router.post(
