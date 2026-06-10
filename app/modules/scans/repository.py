@@ -57,6 +57,26 @@ async def get_latest_scan_by_project(
     return result.scalar_one_or_none()
 
 
+async def get_latest_scan_by_project_statuses(
+    session: AsyncSession,
+    project_id: uuid.UUID,
+    statuses: set[str],
+    *,
+    commit_sha: str | None = None,
+) -> ScanAnalysis | None:
+    query = select(ScanAnalysis).where(
+        ScanAnalysis.project_id == project_id,
+        ScanAnalysis.status.in_(statuses),
+    )
+    if commit_sha:
+        query = query.where(ScanAnalysis.commit_sha == commit_sha)
+
+    result = await session.execute(
+        query.order_by(desc(ScanAnalysis.created_at)).limit(1)
+    )
+    return result.scalar_one_or_none()
+
+
 async def get_reusable_scan(
     session: AsyncSession,
     *,
