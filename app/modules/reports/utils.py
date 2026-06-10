@@ -5,6 +5,35 @@ from typing import Any
 
 from app.modules.metrics.models import FileMetrics
 from app.modules.reports.schemas import ReportSection
+
+
+READY_SCAN_STATUSES = {"risk_ready", "llm_enriching", "completed"}
+IN_PROGRESS_SCAN_STATUSES = {
+    "queued",
+    "fetching",
+    "detecting",
+    "db_resolving",
+    "db_creating",
+    "analyzing",
+    "parsing",
+}
+ANALYSIS_TYPE_ALIASES = {
+    "defect_prediction": "defect_prediction",
+    "defect-prediction": "defect_prediction",
+    "defectpred": "defect_prediction",
+    "defect_pred": "defect_prediction",
+    "prediction": "defect_prediction",
+    "ml": "defect_prediction",
+    "sca": "sca",
+    "static_analysis": "sca",
+    "static-analysis": "sca",
+    "fl": "fl",
+    "fuzzy_logic": "fl",
+    "fuzzy-logic": "fl",
+    "fuzzy": "fl",
+}
+
+
 def _status_summary(status_value: str, *, ready_text: str) -> str:
     if status_value == "Ready":
         return ready_text
@@ -391,9 +420,9 @@ def _fl_file_interpretation(item: dict[str, Any]) -> str:
     )
 
 
-# â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+# -----------------------------------------------------------------------------
 # Helpers for the combined report narrative chapters
-# â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+# -----------------------------------------------------------------------------
 
 def _combined_risk_label(
     defect_ratio: float,
@@ -416,7 +445,7 @@ def _combined_risk_label(
 def _band_meaning(band: str) -> str:
     b = str(band).lower()
     if "very high" in b or "critical" in b:
-        return "Immediate attention required â€” high probability of latent bugs"
+        return "Immediate attention required - high probability of latent bugs"
     if "high" in b:
         return "Prioritise for testing and code review before release"
     if "medium" in b:
@@ -428,7 +457,7 @@ def _band_meaning(band: str) -> str:
 
 def _severity_priority_label(severity: str) -> str:
     return {
-        "critical": "Fix immediately â€” blocks release",
+        "critical": "Fix immediately - blocks release",
         "error":    "Fix before release",
         "high":     "Fix before release",
         "warning":  "Fix in current sprint",
@@ -444,7 +473,7 @@ def _cwe_description(cwe: str) -> str:
     digits = "".join(ch for ch in cwe if ch.isdigit())
     n = int(digits) if digits else 0
     descriptions = {
-        22:  "Path traversal â€” attacker controls file path",
+        22:  "Path traversal - attacker controls file path",
         78:  "OS command injection",
         79:  "Cross-site scripting (XSS)",
         89:  "SQL injection",
@@ -463,7 +492,7 @@ def _cwe_description(cwe: str) -> str:
         400: "Uncontrolled resource consumption",
         476: "Null pointer dereference",
         502: "Deserialization of untrusted data",
-        561: "Dead code â€” unreachable code present",
+        561: "Dead code - unreachable code present",
         564: "SQL injection via Hibernate",
         601: "Open redirect",
         611: "XML external entity (XXE) injection",
@@ -501,14 +530,14 @@ def _risk_score_interpretation(score: Any) -> str:
     except (TypeError, ValueError):
         return "Score unavailable"
     if v >= 80:
-        return "Very high â€” immediate remediation required"
+        return "Very high - immediate remediation required"
     if v >= 60:
-        return "High â€” address before the next release"
+        return "High - address before the next release"
     if v >= 40:
-        return "Medium â€” include in current sprint planning"
+        return "Medium - include in current sprint planning"
     if v >= 20:
-        return "Low â€” monitor; address in upcoming backlog"
-    return "Very low â€” continue routine practices"
+        return "Low - monitor; address in upcoming backlog"
+    return "Very low - continue routine practices"
 
 
 def _risk_level_interpretation(level: str) -> str:
@@ -525,8 +554,8 @@ def _risk_level_interpretation(level: str) -> str:
 def _fl_tier_action(key: str) -> str:
     k = str(key).lower().replace(" ", "_")
     return {
-        "very_high": "Fix immediately â€” do not release until resolved",
-        "very_high_risk": "Fix immediately â€” do not release until resolved",
+        "very_high": "Fix immediately - do not release until resolved",
+        "very_high_risk": "Fix immediately - do not release until resolved",
         "high":      "Fix before release; include in current sprint",
         "high_risk": "Fix before release; include in current sprint",
         "medium":    "Address in upcoming sprint; add regression tests",
@@ -548,7 +577,7 @@ def _fl_file_action(f: dict[str, Any]) -> str:
     prob = str(f.get("defect_probability") or "")
     file_path = f.get("file_path") or "this file"
     if risk in {"VERY_HIGH"} or score >= 80:
-        return f"Immediate fix required â€” do not release {file_path} without review"
+        return f"Immediate fix required - do not release {file_path} without review"
     if risk == "HIGH" or score >= 60:
         return "Prioritise for code review and targeted unit tests before release"
     if risk == "MEDIUM" or score >= 40:
@@ -575,7 +604,7 @@ def _build_defect_bullets(
     if defect_ratio > 0.5:
         bullets.append(
             f"More than half the codebase ({_percent(defect_ratio)} of {total_files} files) "
-            "is predicted defective â€” this is a significant quality signal that warrants "
+            "is predicted defective - this is a significant quality signal that warrants "
             "an intensive test and review cycle before any release."
         )
     elif defect_ratio > 0.2:
@@ -587,7 +616,7 @@ def _build_defect_bullets(
     else:
         bullets.append(
             f"Only {defective_files} of {total_files} files ({_percent(defect_ratio)}) "
-            "are flagged as potentially defective â€” the codebase is in relatively good shape "
+            "are flagged as potentially defective - the codebase is in relatively good shape "
             "from a defect-prediction perspective."
         )
 
@@ -602,7 +631,7 @@ def _build_defect_bullets(
             f"of {_percent(prob0)}."
             + (f" It has cyclomatic complexity {cc} and {loc} lines of code,"
                " suggesting high structural complexity that is difficult to test exhaustively."
-               if cc != "â€”" else "")
+               if cc != " - " else "")
         )
 
     # Affected directories
@@ -629,18 +658,18 @@ def _build_defect_bullets(
     # Action recommendation
     if overall_risk in {"Critical", "High"}:
         bullets.append(
-            "Recommendation â€” Halt feature development on the top-risk files and run a "
+            "Recommendation - Halt feature development on the top-risk files and run a "
             "dedicated bug-fixing sprint. Use the defect probabilities as a triage guide: "
             "highest probability files first, then cascade down the ranked list."
         )
     elif overall_risk == "Medium":
         bullets.append(
-            "Recommendation â€” Add unit tests targeting the files above 40% probability. "
+            "Recommendation - Add unit tests targeting the files above 40% probability. "
             "Pair-programme on the highest-complexity files to surface latent bugs before release."
         )
     else:
         bullets.append(
-            "Recommendation â€” Continue standard testing practices. "
+            "Recommendation - Continue standard testing practices. "
             "Keep complexity metrics monitored in CI to detect regressions early."
         )
 
@@ -668,7 +697,7 @@ def _build_sca_bullets(
         bullets.append(
             f"{high_sca} of {total_sca_issues} finding(s) are classified as high or critical "
             "severity. These represent concrete vulnerabilities or correctness bugs that can "
-            "be exploited or cause failures in production â€” they must be fixed before release."
+            "be exploited or cause failures in production - they must be fixed before release."
         )
     else:
         bullets.append(
@@ -681,7 +710,7 @@ def _build_sca_bullets(
         bullets.append(
             f"The findings split into {security} security-related issue(s) and "
             f"{maint} maintainability or code-quality issue(s). "
-            "Prioritise security findings first â€” they directly affect application safety."
+            "Prioritise security findings first - they directly affect application safety."
         )
     elif security:
         bullets.append(
@@ -717,19 +746,19 @@ def _build_sca_bullets(
     risk_upper = str(sca_risk_level).upper()
     if risk_upper in {"CRITICAL", "HIGH"}:
         bullets.append(
-            "Recommendation â€” Schedule a dedicated security-review sprint. "
+            "Recommendation - Schedule a dedicated security-review sprint. "
             "Use the CWE table to group related findings and fix them batch-by-batch "
             "to avoid regression. Do not deploy until critical/high findings are resolved."
         )
     elif risk_upper == "MEDIUM":
         bullets.append(
-            "Recommendation â€” Address high-severity findings in the current sprint "
+            "Recommendation - Address high-severity findings in the current sprint "
             "and create backlog tickets for medium-severity items. "
             "Enable rule suppressions only where findings are confirmed false positives."
         )
     else:
         bullets.append(
-            "Recommendation â€” Incorporate SCA into the CI pipeline to catch new issues "
+            "Recommendation - Incorporate SCA into the CI pipeline to catch new issues "
             "at pull-request time and prevent regressions."
         )
 
@@ -769,18 +798,18 @@ def _build_fl_bullets(
         bullets.append(
             f"{tier_count} file(s) fall into the High or Very High risk tier. "
             "These files are flagged as risky by both the ML defect model and the SCA scanner "
-            "â€” they carry the greatest combined probability of causing a production defect."
+            " -  they carry the greatest combined probability of causing a production defect."
         )
     else:
         bullets.append(
-            "No files fall in the High or Very High risk tier â€” "
+            "No files fall in the High or Very High risk tier - "
             "the combined ML and SCA signals indicate manageable risk across the codebase."
         )
 
     # Outliers
     if outlier_count:
         bullets.append(
-            f"{outlier_count} statistical outlier(s) were detected â€” files whose composite "
+            f"{outlier_count} statistical outlier(s) were detected - files whose composite "
             "risk score is significantly above the project average. "
             "These should be reviewed individually regardless of their absolute score."
         )
@@ -798,20 +827,20 @@ def _build_fl_bullets(
     fl_upper = str(fl_risk_level).upper()
     if fl_upper in {"VERY_HIGH", "CRITICAL"}:
         bullets.append(
-            "Recommendation â€” Treat the combined-risk report as a release blocker. "
+            "Recommendation - Treat the combined-risk report as a release blocker. "
             "Work through the Highest-Risk Files table from top to bottom: fix the SCA "
             "findings in each file, then re-run defect prediction to verify the score drops "
             "before signing off the release."
         )
     elif fl_upper == "HIGH":
         bullets.append(
-            "Recommendation â€” Assign the top-10 highest-risk files to senior developers "
+            "Recommendation - Assign the top-10 highest-risk files to senior developers "
             "for a focused code review. Cross-reference each file against the SCA findings "
             "in Chapter 3 to identify which specific issues are driving the elevated score."
         )
     else:
         bullets.append(
-            "Recommendation â€” Use the risk table as a prioritisation guide for regression "
+            "Recommendation - Use the risk table as a prioritisation guide for regression "
             "testing. Even at medium or low overall risk, the top-ranked files are the "
             "most cost-effective targets for additional test coverage."
         )
@@ -932,5 +961,8 @@ def _severity_rank(value: str | None) -> int:
 __all__ = [
     name
     for name, value in globals().items()
-    if name.startswith("_") and callable(value) and name != "__builtins__"
+    if (
+        name in {"READY_SCAN_STATUSES", "IN_PROGRESS_SCAN_STATUSES", "ANALYSIS_TYPE_ALIASES"}
+        or (name.startswith("_") and callable(value) and name != "__builtins__")
+    )
 ]
