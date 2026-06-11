@@ -1,5 +1,6 @@
 """Formatting, aggregation, and interpretation helpers for reports."""
 
+import builtins
 from datetime import datetime, timezone
 from typing import Any
 
@@ -17,24 +18,7 @@ IN_PROGRESS_SCAN_STATUSES = {
     "analyzing",
     "parsing",
 }
-ANALYSIS_TYPE_ALIASES = {
-    "defect_prediction": "defect_prediction",
-    "defect-prediction": "defect_prediction",
-    "defectpred": "defect_prediction",
-    "defect_pred": "defect_prediction",
-    "prediction": "defect_prediction",
-    "ml": "defect_prediction",
-    "sca": "sca",
-    "static_analysis": "sca",
-    "static-analysis": "sca",
-    "fl": "fl",
-    "fuzzy_logic": "fl",
-    "fuzzy-logic": "fl",
-    "fuzzy": "fl",
-}
-
-
-def _status_summary(status_value: str, *, ready_text: str) -> str:
+def status_summary(status_value: str, *, ready_text: str) -> str:
     if status_value == "Ready":
         return ready_text
     if status_value == "Not Started":
@@ -48,7 +32,7 @@ def _status_summary(status_value: str, *, ready_text: str) -> str:
     return f"The current analysis status is {status_value}."
 
 
-def _summary_bullets(summary: dict[str, Any]) -> list[str]:
+def summary_bullets(summary: dict[str, Any]) -> list[str]:
     bullets = []
     risk = summary.get("overall_risk_level")
     if risk and risk != "Unavailable":
@@ -56,7 +40,7 @@ def _summary_bullets(summary: dict[str, Any]) -> list[str]:
     for key, value in summary.items():
         if key in {"overall_risk_level", "status"} or value in (None, "", {}, [], 0):
             continue
-        bullets.append(f"{_label(key)}: {_string_value(value)}.")
+        bullets.append(f"{label(key)}: {string_value(value)}.")
         if len(bullets) >= 5:
             break
     if not bullets:
@@ -64,19 +48,19 @@ def _summary_bullets(summary: dict[str, Any]) -> list[str]:
     return bullets
 
 
-def _dict_table_rows(
+def dict_table_rows(
     data: dict[str, Any],
     *,
     key_name: str = "metric",
 ) -> list[dict[str, Any]]:
     return [
-        {key_name: _label(key), "value": _string_value(value)}
+        {key_name: label(key), "value": string_value(value)}
         for key, value in data.items()
         if value not in (None, "", {}, [])
     ]
 
 
-def _defect_overall_risk(defect_ratio: float, probabilities: list[float]) -> str:
+def defect_overall_risk(defect_ratio: float, probabilities: list[float]) -> str:
     highest = max(probabilities) if probabilities else 0.0
     if defect_ratio >= 0.5 or highest >= 0.8:
         return "High"
@@ -87,7 +71,7 @@ def _defect_overall_risk(defect_ratio: float, probabilities: list[float]) -> str
     return "Unavailable"
 
 
-def _probability_band(value: Any) -> str:
+def probability_band(value: Any) -> str:
     probability = float(value or 0.0)
     if probability >= 0.75:
         return "Very High"
@@ -98,14 +82,14 @@ def _probability_band(value: Any) -> str:
     return "Low"
 
 
-def _count_probability_bands(items: list[dict[str, Any]]) -> dict[str, int]:
+def count_probability_bands(items: list[dict[str, Any]]) -> dict[str, int]:
     counts = {"Very High": 0, "High": 0, "Medium": 0, "Low": 0}
     for item in items:
-        counts[_probability_band(item.get("defect_probability"))] += 1
+        counts[probability_band(item.get("defect_probability"))] += 1
     return counts
 
 
-def _top_path_groups(
+def top_path_groups(
     items: list[dict[str, Any]],
     *,
     path_key: str,
@@ -120,31 +104,31 @@ def _top_path_groups(
         {
             "area": area,
             "items": len(values),
-            "average_score": _percent(_average(values)),
+            "average_score": percent(avg(values)),
         }
         for area, values in groups.items()
     ]
     return sorted(rows, key=lambda item: (item["items"], item["average_score"]), reverse=True)[:10]
 
 
-def _defect_insights(
+def defect_insights(
     *,
     section: ReportSection,
     probability_bands: dict[str, int],
     top_directories: list[dict[str, Any]],
 ) -> list[str]:
     if section.status != "Ready":
-        return section.notes or [_status_summary(section.status, ready_text="")]
+        return section.notes or [status_summary(section.status, ready_text="")]
     insights = [
         f"{probability_bands.get('Very High', 0) + probability_bands.get('High', 0)} files are in high or very high probability bands.",
-        f"The average predicted defect probability is {_percent(section.summary.get('average_defect_probability'))}.",
+        f"The average predicted defect probability is {percent(section.summary.get('average_defect_probability'))}.",
     ]
     if top_directories:
         insights.append(f"The most concentrated area is {top_directories[0]['area']}.")
     return insights
 
 
-def _defect_recommendations(risk_level: str, predictions: list[dict[str, Any]]) -> list[str]:
+def defect_recommendations(risk_level: str, predictions: list[dict[str, Any]]) -> list[str]:
     if not predictions:
         return ["Complete metrics extraction and rerun defect prediction before prioritizing review work."]
     top_files = ", ".join(str(item.get("file_path")) for item in predictions[:3] if item.get("file_path"))
@@ -158,32 +142,32 @@ def _defect_recommendations(risk_level: str, predictions: list[dict[str, Any]]) 
     return recommendations
 
 
-def _metrics_by_path(rows: list[FileMetrics]) -> dict[str, dict[str, Any]]:
+def metrics_by_path(rows: list[FileMetrics]) -> dict[str, dict[str, Any]]:
     lookup = {}
     for row in rows:
         if isinstance(row.metrics_json, dict):
-            lookup[_normalize_path(row.file_path)] = row.metrics_json
+            lookup[normalize_path(row.file_path)] = row.metrics_json
     return lookup
 
 
-def _metric_value(
+def metric_value(
     lookup: dict[str, dict[str, Any]],
     file_path: Any,
     metric: str,
 ) -> float:
-    metrics = lookup.get(_normalize_path(str(file_path or "")), {})
-    return _round(metrics.get(metric))
+    metrics = lookup.get(normalize_path(str(file_path or "")), {})
+    return round(metrics.get(metric))
 
 
-def _defect_file_interpretation(
+def defect_file_interpretation(
     item: dict[str, Any],
     lookup: dict[str, dict[str, Any]],
 ) -> str:
     file_path = item.get("file_path") or "This file"
-    probability = _percent(item.get("defect_probability"))
-    risk_band = _probability_band(item.get("defect_probability")).lower()
-    loc_total = _metric_value(lookup, file_path, "LOC_TOTAL")
-    complexity = _metric_value(lookup, file_path, "CYCLOMATIC_COMPLEXITY")
+    probability = percent(item.get("defect_probability"))
+    risk_band = probability_band(item.get("defect_probability")).lower()
+    loc_total = metric_value(lookup, file_path, "LOC_TOTAL")
+    complexity = metric_value(lookup, file_path, "CYCLOMATIC_COMPLEXITY")
     signals = []
     if loc_total:
         signals.append(f"{loc_total:g} total lines")
@@ -196,8 +180,8 @@ def _defect_file_interpretation(
     )
 
 
-def _testing_priority(item: dict[str, Any]) -> str:
-    band = _probability_band(item.get("defect_probability"))
+def testing_priority(item: dict[str, Any]) -> str:
+    band = probability_band(item.get("defect_probability"))
     if band in {"Very High", "High"}:
         return "Test first and review before release."
     if band == "Medium":
@@ -205,19 +189,19 @@ def _testing_priority(item: dict[str, Any]) -> str:
     return "Monitor; test after higher-risk files."
 
 
-def _normalize_path(value: str) -> str:
+def normalize_path(value: str) -> str:
     return value.replace("\\", "/").lstrip("./").lower()
 
 
-def _severity_counts_from_scan(scan: Any | None, issues: list[dict[str, Any]]) -> dict[str, int]:
+def severity_counts_from_scan(scan: Any | None, issues: list[dict[str, Any]]) -> dict[str, int]:
     statistics = scan.statistics if scan else None
     by_severity = statistics.get("by_severity") if isinstance(statistics, dict) else None
     if isinstance(by_severity, dict) and by_severity:
         return {str(key): int(value or 0) for key, value in by_severity.items()}
-    return _count_by(issues, "severity")
+    return count_by(issues, "severity")
 
 
-def _top_issue_files(issues: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def files_with_most_issues(issues: list[dict[str, Any]]) -> list[dict[str, Any]]:
     grouped: dict[str, dict[str, Any]] = {}
     for issue in issues:
         path = str(issue.get("file") or issue.get("file_path") or "unknown")
@@ -226,28 +210,28 @@ def _top_issue_files(issues: list[dict[str, Any]]) -> list[dict[str, Any]]:
             {"file_path": path, "issues": 0, "highest_severity": issue.get("severity")},
         )
         current["issues"] += int(issue.get("occurrences") or 1)
-        if _severity_rank(issue.get("severity")) > _severity_rank(current.get("highest_severity")):
+        if severity_rank(issue.get("severity")) > severity_rank(current.get("highest_severity")):
             current["highest_severity"] = issue.get("severity")
     return sorted(
         grouped.values(),
-        key=lambda item: (item["issues"], _severity_rank(item.get("highest_severity"))),
+        key=lambda item: (item["issues"], severity_rank(item.get("highest_severity"))),
         reverse=True,
     )
 
 
-def _sca_overall_risk(severity_counts: dict[str, int], status_value: str) -> str:
+def sca_overall_risk(severity_counts: dict[str, int], status_value: str) -> str:
     if status_value != "Ready":
         return "Unavailable"
-    if _sum_keys(severity_counts, {"critical", "error", "high"}) > 0:
+    if sum_keys(severity_counts, {"critical", "error", "high"}) > 0:
         return "High"
-    if _sum_keys(severity_counts, {"warning", "medium"}) > 0:
+    if sum_keys(severity_counts, {"warning", "medium"}) > 0:
         return "Medium"
     if sum(severity_counts.values()) > 0:
         return "Low"
     return "Low"
 
 
-def _sca_insights(
+def sca_insights(
     section: ReportSection,
     severity_counts: dict[str, int],
     category_counts: dict[str, int],
@@ -256,16 +240,16 @@ def _sca_insights(
     risk_family_counts: dict[str, int],
 ) -> list[str]:
     if section.status != "Ready":
-        return section.notes or [_status_summary(section.status, ready_text="")]
+        return section.notes or [status_summary(section.status, ready_text="")]
     insights = [
         f"{sum(severity_counts.values())} total SCA findings were available for analysis.",
-        f"{_sum_keys(severity_counts, {'critical', 'error', 'high'})} findings are critical, error, or high severity.",
+        f"{sum_keys(severity_counts, {'critical', 'error', 'high'})} findings are critical, error, or high severity.",
         f"{risk_family_counts.get('security', 0)} findings are security-focused and {risk_family_counts.get('maintainability', 0)} are maintainability or code-quality focused.",
     ]
-    category = _top_count_label(category_counts)
+    category = top_countlabel(category_counts)
     if category:
         insights.append(f"The most common finding category is {category}.")
-    cwe = _top_count_label(cwe_counts)
+    cwe = top_countlabel(cwe_counts)
     if cwe:
         insights.append(f"The most repeated CWE pattern is {cwe}.")
     if top_files:
@@ -273,11 +257,11 @@ def _sca_insights(
     return insights
 
 
-def _sca_recommendations(risk_level: str, issues: list[dict[str, Any]]) -> list[str]:
+def sca_recommendations(risk_level: str, issues: list[dict[str, Any]]) -> list[str]:
     if not issues:
         return ["Run or complete the SCA scan before making remediation decisions from this report."]
-    cwe_counts = _cwe_counts(issues)
-    top_cwe = _top_count_label(cwe_counts)
+    cwe_counts = count_cwe(issues)
+    top_cwe = top_countlabel(cwe_counts)
     recommendations = [
         "Fix critical, error, and high severity findings before lower-risk cleanup.",
         "Group remediation by affected file or component to reduce repeated review cycles.",
@@ -291,24 +275,24 @@ def _sca_recommendations(risk_level: str, issues: list[dict[str, Any]]) -> list[
     return recommendations
 
 
-def _extract_cwes(issue: dict[str, Any]) -> list[str]:
+def extract_cwes(issue: dict[str, Any]) -> list[str]:
     cwes = []
     for tag in issue.get("tags") or []:
         value = str(tag)
         if "cwe-" in value.lower():
-            cwes.append(_format_cwe(value.rsplit("/", 1)[-1]))
+            cwes.append(format_cwe(value.rsplit("/", 1)[-1]))
     return cwes
 
 
-def _cwe_counts(issues: list[dict[str, Any]]) -> dict[str, int]:
+def count_cwe(issues: list[dict[str, Any]]) -> dict[str, int]:
     counts: dict[str, int] = {}
     for issue in issues:
-        for cwe in _extract_cwes(issue):
+        for cwe in extract_cwes(issue):
             counts[cwe] = counts.get(cwe, 0) + int(issue.get("occurrences") or 1)
     return counts
 
 
-def _security_maintainability_counts(issues: list[dict[str, Any]]) -> dict[str, int]:
+def security_maintainability_counts(issues: list[dict[str, Any]]) -> dict[str, int]:
     counts = {"security": 0, "maintainability": 0, "other": 0}
     for issue in issues:
         tags = {str(tag).lower() for tag in issue.get("tags") or []}
@@ -323,7 +307,7 @@ def _security_maintainability_counts(issues: list[dict[str, Any]]) -> dict[str, 
     return counts
 
 
-def _sca_developer_action(issue: dict[str, Any]) -> str:
+def sca_developer_action(issue: dict[str, Any]) -> str:
     severity = str(issue.get("severity") or "").lower()
     tags = {str(tag).lower() for tag in issue.get("tags") or []}
     if severity in {"critical", "error", "high"} and ("security" in tags or issue.get("security_severity")):
@@ -335,7 +319,7 @@ def _sca_developer_action(issue: dict[str, Any]) -> str:
     return "Review manually; suppress only with justification."
 
 
-def _llm_field(issue: dict[str, Any], key: str) -> str | None:
+def llm_field(issue: dict[str, Any], key: str) -> str | None:
     llm_analysis = issue.get("llm_analysis")
     if not isinstance(llm_analysis, dict):
         return None
@@ -343,7 +327,7 @@ def _llm_field(issue: dict[str, Any], key: str) -> str | None:
     return str(value).strip() if value else None
 
 
-def _fl_risk_distribution(summary: dict[str, Any], file_results: list[dict[str, Any]]) -> dict[str, int]:
+def fl_risk_distribution(summary: dict[str, Any], file_results: list[dict[str, Any]]) -> dict[str, int]:
     configured = {
         "VERY_HIGH": summary.get("very_high_risk_count"),
         "HIGH": summary.get("high_risk_count"),
@@ -353,17 +337,17 @@ def _fl_risk_distribution(summary: dict[str, Any], file_results: list[dict[str, 
     }
     if any(value is not None for value in configured.values()):
         return {key: int(value or 0) for key, value in configured.items()}
-    return _count_by(file_results, "risk_level")
+    return count_by(file_results, "risk_level")
 
 
-def _fl_insights(
+def fl_insights(
     section: ReportSection,
     risk_distribution: dict[str, int],
     top_files: list[dict[str, Any]],
 ) -> list[str]:
     if section.status != "Ready":
-        return section.notes or [_status_summary(section.status, ready_text="")]
-    high_count = _sum_keys(risk_distribution, {"VERY_HIGH", "HIGH", "very_high", "high"})
+        return section.notes or [status_summary(section.status, ready_text="")]
+    high_count = sum_keys(risk_distribution, {"VERY_HIGH", "HIGH", "very_high", "high"})
     insights = [
         f"{high_count} files are classified as HIGH or VERY_HIGH risk.",
         f"The fuzzy risk distribution spans {len([v for v in risk_distribution.values() if v])} populated risk bands.",
@@ -373,7 +357,7 @@ def _fl_insights(
     return insights
 
 
-def _fl_recommendations(risk_level: str, top_files: list[dict[str, Any]]) -> list[str]:
+def fl_recommendations(risk_level: str, top_files: list[dict[str, Any]]) -> list[str]:
     if not top_files:
         return ["Generate fuzzy logic risk results before using this report for prioritization."]
     recommendations = [
@@ -386,7 +370,7 @@ def _fl_recommendations(risk_level: str, top_files: list[dict[str, Any]]) -> lis
     return recommendations
 
 
-def _format_key_factors(value: Any) -> str:
+def format_key_factors(value: Any) -> str:
     if not isinstance(value, list):
         return ""
     factors = []
@@ -403,12 +387,12 @@ def _format_key_factors(value: Any) -> str:
     return "; ".join(factors)
 
 
-def _fl_file_interpretation(item: dict[str, Any]) -> str:
+def fl_file_interpretation(item: dict[str, Any]) -> str:
     file_path = item.get("file_path") or "This file"
     risk_level = str(item.get("risk_level") or "unknown").replace("_", " ").lower()
-    risk_score = _round(item.get("risk_score"))
-    defect_probability = _percent(item.get("defect_probability"))
-    factors = _format_key_factors(item.get("key_factors"))
+    risk_score = round(item.get("risk_score"))
+    defect_probability = percent(item.get("defect_probability"))
+    factors = format_key_factors(item.get("key_factors"))
     if factors:
         return (
             f"{file_path} is {risk_level} risk with score {risk_score}. "
@@ -424,11 +408,10 @@ def _fl_file_interpretation(item: dict[str, Any]) -> str:
 # Helpers for the combined report narrative chapters
 # -----------------------------------------------------------------------------
 
-def _combined_risk_label(
+def combined_risk_label(
     defect_ratio: float,
     max_prob: float,
     high_sca: int,
-    total_sca_issues: int,
     fl_risk_level: str,
 ) -> str:
     """Return a human-readable overall risk classification for the introduction."""
@@ -442,10 +425,10 @@ def _combined_risk_label(
     return "Low"
 
 
-def _band_meaning(band: str) -> str:
+def band_meaning(band: str) -> str:
     b = str(band).lower()
     if "very high" in b or "critical" in b:
-        return "Immediate attention required - high probability of latent bugs"
+        return "Immediate attention required — high probability of latent bugs"
     if "high" in b:
         return "Prioritise for testing and code review before release"
     if "medium" in b:
@@ -455,9 +438,9 @@ def _band_meaning(band: str) -> str:
     return "Very low defect probability; standard review is adequate"
 
 
-def _severity_priority_label(severity: str) -> str:
+def severity_priority_label(severity: str) -> str:
     return {
-        "critical": "Fix immediately - blocks release",
+        "critical": "Fix immediately — blocks release",
         "error":    "Fix before release",
         "high":     "Fix before release",
         "warning":  "Fix in current sprint",
@@ -468,12 +451,12 @@ def _severity_priority_label(severity: str) -> str:
     }.get(str(severity).lower(), "Review required")
 
 
-def _cwe_description(cwe: str) -> str:
+def cwe_description(cwe: str) -> str:
     """Return a short plain-English description for common CWE identifiers."""
     digits = "".join(ch for ch in cwe if ch.isdigit())
     n = int(digits) if digits else 0
     descriptions = {
-        22:  "Path traversal - attacker controls file path",
+        22:  "Path traversal — attacker controls file path",
         78:  "OS command injection",
         79:  "Cross-site scripting (XSS)",
         89:  "SQL injection",
@@ -492,7 +475,7 @@ def _cwe_description(cwe: str) -> str:
         400: "Uncontrolled resource consumption",
         476: "Null pointer dereference",
         502: "Deserialization of untrusted data",
-        561: "Dead code - unreachable code present",
+        561: "Dead code — unreachable code present",
         564: "SQL injection via Hibernate",
         601: "Open redirect",
         611: "XML external entity (XXE) injection",
@@ -506,7 +489,7 @@ def _cwe_description(cwe: str) -> str:
     return descriptions.get(n, "See CWE reference for details")
 
 
-def _category_meaning(category: str) -> str:
+def category_meaning(category: str) -> str:
     c = str(category).lower().strip()
     meanings = {
         "security":        "Vulnerabilities that may be exploited by an attacker",
@@ -524,23 +507,23 @@ def _category_meaning(category: str) -> str:
     return "See individual findings for details"
 
 
-def _risk_score_interpretation(score: Any) -> str:
+def risk_score_interpretation(score: Any) -> str:
     try:
         v = float(score)
     except (TypeError, ValueError):
         return "Score unavailable"
     if v >= 80:
-        return "Very high - immediate remediation required"
+        return "Very high — immediate remediation required"
     if v >= 60:
-        return "High - address before the next release"
+        return "High — address before the next release"
     if v >= 40:
-        return "Medium - include in current sprint planning"
+        return "Medium — include in current sprint planning"
     if v >= 20:
-        return "Low - monitor; address in upcoming backlog"
-    return "Very low - continue routine practices"
+        return "Low — monitor; address in upcoming backlog"
+    return "Very low — continue routine practices"
 
 
-def _risk_level_interpretation(level: str) -> str:
+def risk_level_interpretation(level: str) -> str:
     lvl = str(level).upper().strip()
     return {
         "VERY_HIGH": "Multiple high-severity issues across both ML and SCA analyses",
@@ -551,11 +534,11 @@ def _risk_level_interpretation(level: str) -> str:
     }.get(lvl, "Risk level not classified")
 
 
-def _fl_tier_action(key: str) -> str:
+def fl_tier_action(key: str) -> str:
     k = str(key).lower().replace(" ", "_")
     return {
-        "very_high": "Fix immediately - do not release until resolved",
-        "very_high_risk": "Fix immediately - do not release until resolved",
+        "very_high": "Fix immediately — do not release until resolved",
+        "very_high_risk": "Fix immediately — do not release until resolved",
         "high":      "Fix before release; include in current sprint",
         "high_risk": "Fix before release; include in current sprint",
         "medium":    "Address in upcoming sprint; add regression tests",
@@ -567,17 +550,16 @@ def _fl_tier_action(key: str) -> str:
     }.get(k, "Review and assess individually")
 
 
-def _fl_file_action(f: dict[str, Any]) -> str:
+def fl_file_action(f: dict[str, Any]) -> str:
     risk = str(f.get("risk_level") or "").upper()
     score_raw = f.get("risk_score")
     try:
         score = float(score_raw)
     except (TypeError, ValueError):
         score = 0.0
-    prob = str(f.get("defect_probability") or "")
     file_path = f.get("file_path") or "this file"
     if risk in {"VERY_HIGH"} or score >= 80:
-        return f"Immediate fix required - do not release {file_path} without review"
+        return f"Immediate fix required — do not release {file_path} without review"
     if risk == "HIGH" or score >= 60:
         return "Prioritise for code review and targeted unit tests before release"
     if risk == "MEDIUM" or score >= 40:
@@ -585,17 +567,14 @@ def _fl_file_action(f: dict[str, Any]) -> str:
     return "Monitor; standard review is adequate for now"
 
 
-def _build_defect_bullets(
+def build_defect_bullets(
     *,
-    defect_section,
     top_defect_files: list[dict],
     defect_ratio: float,
-    max_prob: float,
     defective_files: int,
     total_files: int,
     overall_risk: str,
     metric_lookup: dict,
-    probability_bands: dict,
     top_dir_rows: list[dict],
 ) -> list[str]:
     bullets: list[str] = []
@@ -603,20 +582,20 @@ def _build_defect_bullets(
     # Headline finding
     if defect_ratio > 0.5:
         bullets.append(
-            f"More than half the codebase ({_percent(defect_ratio)} of {total_files} files) "
-            "is predicted defective - this is a significant quality signal that warrants "
+            f"More than half the codebase ({percent(defect_ratio)} of {total_files} files) "
+            "is predicted defective — this is a significant quality signal that warrants "
             "an intensive test and review cycle before any release."
         )
     elif defect_ratio > 0.2:
         bullets.append(
-            f"{defective_files} of {total_files} files ({_percent(defect_ratio)}) are "
+            f"{defective_files} of {total_files} files ({percent(defect_ratio)}) are "
             "predicted defective. The affected files are concentrated enough that a "
             "targeted review campaign can address most of the risk."
         )
     else:
         bullets.append(
-            f"Only {defective_files} of {total_files} files ({_percent(defect_ratio)}) "
-            "are flagged as potentially defective - the codebase is in relatively good shape "
+            f"Only {defective_files} of {total_files} files ({percent(defect_ratio)}) "
+            "are flagged as potentially defective — the codebase is in relatively good shape "
             "from a defect-prediction perspective."
         )
 
@@ -624,14 +603,14 @@ def _build_defect_bullets(
     if top_defect_files:
         f0 = top_defect_files[0]
         prob0 = float(f0.get("defect_probability") or 0)
-        cc = _metric_value(metric_lookup, f0.get("file_path"), "CYCLOMATIC_COMPLEXITY")
-        loc = _metric_value(metric_lookup, f0.get("file_path"), "LOC_TOTAL")
+        cc = metric_value(metric_lookup, f0.get("file_path"), "CYCLOMATIC_COMPLEXITY")
+        loc = metric_value(metric_lookup, f0.get("file_path"), "LOC_TOTAL")
         bullets.append(
             f"The highest-risk file is {f0.get('file_path')} with a defect probability "
-            f"of {_percent(prob0)}."
+            f"of {percent(prob0)}."
             + (f" It has cyclomatic complexity {cc} and {loc} lines of code,"
                " suggesting high structural complexity that is difficult to test exhaustively."
-               if cc != " - " else "")
+               if cc != "—" else "")
         )
 
     # Affected directories
@@ -658,29 +637,26 @@ def _build_defect_bullets(
     # Action recommendation
     if overall_risk in {"Critical", "High"}:
         bullets.append(
-            "Recommendation - Halt feature development on the top-risk files and run a "
+            "Recommendation — Halt feature development on the top-risk files and run a "
             "dedicated bug-fixing sprint. Use the defect probabilities as a triage guide: "
             "highest probability files first, then cascade down the ranked list."
         )
     elif overall_risk == "Medium":
         bullets.append(
-            "Recommendation - Add unit tests targeting the files above 40% probability. "
+            "Recommendation — Add unit tests targeting the files above 40% probability. "
             "Pair-programme on the highest-complexity files to surface latent bugs before release."
         )
     else:
         bullets.append(
-            "Recommendation - Continue standard testing practices. "
+            "Recommendation — Continue standard testing practices. "
             "Keep complexity metrics monitored in CI to detect regressions early."
         )
 
     return bullets
 
 
-def _build_sca_bullets(
+def build_sca_bullets(
     *,
-    sca_section,
-    severity_counts: dict,
-    category_counts: dict,
     cwe_counts: dict,
     risk_family_counts: dict,
     top_issue_files: list[dict],
@@ -697,7 +673,7 @@ def _build_sca_bullets(
         bullets.append(
             f"{high_sca} of {total_sca_issues} finding(s) are classified as high or critical "
             "severity. These represent concrete vulnerabilities or correctness bugs that can "
-            "be exploited or cause failures in production - they must be fixed before release."
+            "be exploited or cause failures in production — they must be fixed before release."
         )
     else:
         bullets.append(
@@ -710,7 +686,7 @@ def _build_sca_bullets(
         bullets.append(
             f"The findings split into {security} security-related issue(s) and "
             f"{maint} maintainability or code-quality issue(s). "
-            "Prioritise security findings first - they directly affect application safety."
+            "Prioritise security findings first — they directly affect application safety."
         )
     elif security:
         bullets.append(
@@ -728,7 +704,7 @@ def _build_sca_bullets(
     if top_cwe:
         cwe_id, cwe_count = top_cwe[0]
         bullets.append(
-            f"The most frequent vulnerability class is {cwe_id} ({_cwe_description(cwe_id)}) "
+            f"The most frequent vulnerability class is {cwe_id} ({cwe_description(cwe_id)}) "
             f"with {cwe_count} occurrence(s). Consult the CWE reference for remediation guidance."
         )
 
@@ -746,34 +722,31 @@ def _build_sca_bullets(
     risk_upper = str(sca_risk_level).upper()
     if risk_upper in {"CRITICAL", "HIGH"}:
         bullets.append(
-            "Recommendation - Schedule a dedicated security-review sprint. "
+            "Recommendation — Schedule a dedicated security-review sprint. "
             "Use the CWE table to group related findings and fix them batch-by-batch "
             "to avoid regression. Do not deploy until critical/high findings are resolved."
         )
     elif risk_upper == "MEDIUM":
         bullets.append(
-            "Recommendation - Address high-severity findings in the current sprint "
+            "Recommendation — Address high-severity findings in the current sprint "
             "and create backlog tickets for medium-severity items. "
             "Enable rule suppressions only where findings are confirmed false positives."
         )
     else:
         bullets.append(
-            "Recommendation - Incorporate SCA into the CI pipeline to catch new issues "
+            "Recommendation — Incorporate SCA into the CI pipeline to catch new issues "
             "at pull-request time and prevent regressions."
         )
 
     return bullets
 
 
-def _build_fl_bullets(
+def build_fl_bullets(
     *,
-    fuzzy_section,
-    risk_distribution: dict,
     top_fuzzy_files: list[dict],
     fl_risk_level: str,
     fl_label: str,
     overall_risk_score: Any,
-    total_fuzzy_files: int,
     outlier_count: int,
     very_high: int,
     high_fl: int,
@@ -788,7 +761,7 @@ def _build_fl_bullets(
 
     bullets.append(
         f"The project's composite risk score is {overall_risk_score}/100 ({fl_label} risk). "
-        + _risk_score_interpretation(score_val)
+        + risk_score_interpretation(score_val)
         + "."
     )
 
@@ -802,14 +775,14 @@ def _build_fl_bullets(
         )
     else:
         bullets.append(
-            "No files fall in the High or Very High risk tier - "
+            "No files fall in the High or Very High risk tier — "
             "the combined ML and SCA signals indicate manageable risk across the codebase."
         )
 
     # Outliers
     if outlier_count:
         bullets.append(
-            f"{outlier_count} statistical outlier(s) were detected - files whose composite "
+            f"{outlier_count} statistical outlier(s) were detected — files whose composite "
             "risk score is significantly above the project average. "
             "These should be reviewed individually regardless of their absolute score."
         )
@@ -820,27 +793,27 @@ def _build_fl_bullets(
         bullets.append(
             f"The file with the highest combined risk is {f0.get('file_path')} "
             f"(score {f0.get('risk_score')}, defect probability {f0.get('defect_probability')}). "
-            + str(_fl_file_action(f0))
+            + str(fl_file_action(f0))
         )
 
     # How to act on fuzzy results
     fl_upper = str(fl_risk_level).upper()
     if fl_upper in {"VERY_HIGH", "CRITICAL"}:
         bullets.append(
-            "Recommendation - Treat the combined-risk report as a release blocker. "
+            "Recommendation — Treat the combined-risk report as a release blocker. "
             "Work through the Highest-Risk Files table from top to bottom: fix the SCA "
             "findings in each file, then re-run defect prediction to verify the score drops "
             "before signing off the release."
         )
     elif fl_upper == "HIGH":
         bullets.append(
-            "Recommendation - Assign the top-10 highest-risk files to senior developers "
+            "Recommendation — Assign the top-10 highest-risk files to senior developers "
             "for a focused code review. Cross-reference each file against the SCA findings "
             "in Chapter 3 to identify which specific issues are driving the elevated score."
         )
     else:
         bullets.append(
-            "Recommendation - Use the risk table as a prioritisation guide for regression "
+            "Recommendation — Use the risk table as a prioritisation guide for regression "
             "testing. Even at medium or low overall risk, the top-ranked files are the "
             "most cost-effective targets for additional test coverage."
         )
@@ -848,7 +821,7 @@ def _build_fl_bullets(
     return bullets
 
 
-def _metric_status_text(counts: dict[str, int]) -> str:
+def metric_status_text(counts: dict[str, int]) -> str:
     return (
         f"{counts.get('COMPLETED', 0)} completed, "
         f"{counts.get('FAILED', 0)} failed, "
@@ -856,67 +829,67 @@ def _metric_status_text(counts: dict[str, int]) -> str:
     )
 
 
-def _sum_keys(data: dict[str, int], keys: set[str]) -> int:
+def sum_keys(data: dict[str, int], keys: set[str]) -> int:
     normalized = {str(key).lower(): int(value or 0) for key, value in data.items()}
     return sum(normalized.get(key.lower(), 0) for key in keys)
 
 
-def _top_count_label(data: dict[str, int]) -> str | None:
+def top_countlabel(data: dict[str, int]) -> str | None:
     if not data:
         return None
     key, value = max(data.items(), key=lambda item: item[1])
     return f"{key} ({value})"
 
 
-def _percent(value: Any) -> str:
-    number = float(value or 0.0)
-    return f"{_format_number(number * 100, 1)}%"
+def percent(value: Any) -> str:
+    num = float(value or 0.0)
+    return f"{format_number(num * 100, 1)}%"
 
 
-def _round(value: Any, digits: int = 2) -> int | float:
-    return _clean_number(round(float(value or 0.0), digits))
+def round(value: Any, digits: int = 2) -> int | float:
+    return clean_number(builtins.round(float(value or 0.0), digits))
 
 
-def _string_value(value: Any) -> str:
+def string_value(value: Any) -> str:
     if isinstance(value, dict):
-        return "; ".join(f"{_label(str(key))}: {val}" for key, val in value.items())
+        return "; ".join(f"{label(str(key))}: {val}" for key, val in value.items())
     if isinstance(value, list):
         return f"{len(value)} items"
     if isinstance(value, float | int):
-        return _format_number(value)
+        return format_number(value)
     return "" if value is None else str(value)
 
 
-def _label(value: str) -> str:
+def label(value: str) -> str:
     return value.replace("_", " ").replace("-", " ").title()
 
 
-def _format_number(value: float | int, digits: int = 4) -> str:
-    number = round(float(value), digits)
-    text = f"{number:.{digits}f}".rstrip("0").rstrip(".")
+def format_number(value: float | int, digits: int = 4) -> str:
+    num = builtins.round(float(value), digits)
+    text = f"{num:.{digits}f}".rstrip("0").rstrip(".")
     return text or "0"
 
 
-def _clean_number(value: float | int) -> int | float:
-    number = float(value)
-    return int(number) if number.is_integer() else number
+def clean_number(value: float | int) -> int | float:
+    num = float(value)
+    return int(num) if num.is_integer() else num
 
 
-def _format_datetime(value: datetime) -> str:
+def format_datetime(value: datetime) -> str:
     return value.astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
 
 
-def _short_commit(value: Any) -> str:
+def short_commit(value: Any) -> str:
     text = str(value or "")
     return text[:12] if text else "Unavailable"
 
 
-def _format_cwe(value: str) -> str:
+def format_cwe(value: str) -> str:
     digits = "".join(ch for ch in value if ch.isdigit())
     return f"CWE-{int(digits)}" if digits else value.upper()
 
 
-def _cwe_url(value: str) -> str:
+def cwe_url(value: str) -> str:
     """Return the CWE reference URL for a formatted CWE string such as 'CWE-22'."""
     digits = "".join(ch for ch in value if ch.isdigit())
     if digits:
@@ -924,21 +897,21 @@ def _cwe_url(value: str) -> str:
     return ""
 
 
-def _number(data: dict | None, key: str) -> float:
+def number(data: dict | None, key: str) -> float:
     if not isinstance(data, dict):
         return 0.0
     value = data.get(key, 0)
     return float(value or 0)
 
 
-def _average(values) -> float:
+def avg(values) -> float:
     numbers = list(values)
     if not numbers:
         return 0.0
     return sum(numbers) / len(numbers)
 
 
-def _count_by(items: list[dict], key: str) -> dict[str, int]:
+def count_by(items: list[dict], key: str) -> dict[str, int]:
     counts: dict[str, int] = {}
     for item in items:
         value = str(item.get(key) or "unknown")
@@ -946,7 +919,7 @@ def _count_by(items: list[dict], key: str) -> dict[str, int]:
     return counts
 
 
-def _severity_rank(value: str | None) -> int:
+def severity_rank(value: str | None) -> int:
     return {
         "critical": 5,
         "error": 4,
@@ -962,7 +935,7 @@ __all__ = [
     name
     for name, value in globals().items()
     if (
-        name in {"READY_SCAN_STATUSES", "IN_PROGRESS_SCAN_STATUSES", "ANALYSIS_TYPE_ALIASES"}
-        or (name.startswith("_") and callable(value) and name != "__builtins__")
+        name in {"READY_SCAN_STATUSES", "IN_PROGRESS_SCAN_STATUSES"}
+        or (not name.startswith("_") and callable(value))
     )
 ]
