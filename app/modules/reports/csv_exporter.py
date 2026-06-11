@@ -1,74 +1,145 @@
-"""CSV export generation for project reports."""
+"""CSV export generation for combined reports."""
 
 import csv
 from io import StringIO
 from typing import Any
 
-from app.modules.reports.schemas import ProjectReport
+from app.modules.reports.export_utils import analysis_highlights_table, short_commit, fmt_dt, about_report_bullets
+from app.modules.reports.schemas import CombinedReport, ReportTable
 
 
 FIELDNAMES = [
+    "chapter",
+    "chapter_title",
     "section",
-    "item",
+    "table",
+    "row",
     "metric",
     "value",
-    "severity",
-    "file_path",
-    "status",
-    "note",
 ]
 
 
-def generate_csv(report: ProjectReport) -> str:
+def generate_combined_csv(report: CombinedReport) -> str:
     buffer = StringIO()
-    writer = csv.DictWriter(buffer, fieldnames=FIELDNAMES)
+    writer = csv.DictWriter(buffer, fieldnames=FIELDNAMES, lineterminator="\n")
     writer.writeheader()
 
-    for key, value in report.executive_summary.items():
-        writer.writerow(_row("executive_summary", "", key, value, "Ready"))
+    _write_table(
+        writer,
+        chapter="",
+        chapter_title="",
+        section="cover",
+        table="Project Details",
+        columns=["field", "value"],
+        rows=[
+            {"field": "Project", "value": report.project.get("name") or "Unavailable"},
+            {"field": "Repository", "value": report.project.get("repo_full_name") or "Unavailable"},
+            {"field": "Branch", "value": report.project.get("branch") or "Unavailable"},
+            {"field": "Commit", "value": short_commit(report.project.get("commit_sha"))},
+            {"field": "Generated", "value": fmt_dt(report.generated_at)},
+        ],
+    )
 
-    for section_name, section in report.sections.items():
-        writer.writerow(_row(section_name, "", "status", section.status, section.status))
-        for key, value in section.summary.items():
-            writer.writerow(_row(section_name, "", key, value, section.status))
-        for index, item in enumerate(section.items, start=1):
-            base = {
-                "section": section_name,
-                "item": str(index),
-                "severity": item.get("severity", ""),
-                "file_path": item.get("file_path", ""),
-                "status": section.status,
-                "note": item.get("message") or item.get("explanation") or "",
-            }
-            for key, value in item.items():
-                if key == "top_violations":
-                    continue
-                writer.writerow({**base, "metric": key, "value": _stringify(value)})
-        for note in section.notes:
-            writer.writerow(_row(section_name, "", "note", "", section.status, note=note))
+    writer.writerow(
+        _row(
+            "",
+            "",
+            "cover",
+            "About This Report",
+            "",
+            "summary",
+            (
+                "This document presents the results of an automated multi-method "
+                "quality assessment of the project's source code."
+            ),
+        )
+    )
+
+    for index, bullet in enumerate(about_report_bullets(), start=1):
+        writer.writerow(_row("", "", "cover", "About This Report", index, "bullet", bullet))
+
+    highlights = analysis_highlights_table(report)
+    if highlights:
+        _write_table(
+            writer,
+            chapter="",
+            chapter_title="",
+            section="cover",
+            table="Analysis Highlights",
+            columns=highlights.columns,
+            rows=highlights.rows,
+        )
+
+    for chapter in report.chapters:
+        if chapter.summary:
+            writer.writerow(
+                _row(chapter.number, chapter.title, "chapter_summary", "", "", "summary", chapter.summary)
+            )
+        for index, bullet in enumerate(chapter.bullets, start=1):
+            writer.writerow(
+                _row(chapter.number, chapter.title, "key_findings", "", index, "finding", bullet)
+            )
+        for table_index, table in enumerate(chapter.tables, start=2):
+            _write_table(
+                writer,
+                chapter=chapter.number,
+                chapter_title=chapter.title,
+                section=f"{chapter.number}.{table_index}",
+                table=table.title,
+                columns=table.columns,
+                rows=table.rows,
+            )
 
     return buffer.getvalue()
 
 
-def _row(
+def _write_table(
+    writer: csv.DictWriter,
+    *,
+    chapter: int | str,
+    chapter_title: str,
     section: str,
-    item: str,
+    table: str,
+    columns: list[str],
+    rows: list[dict[str, Any]],
+) -> None:
+    for row_index, table_row in enumerate(rows, start=1):
+        for column in columns:
+            writer.writerow(
+                _row(
+                    chapter,
+                    chapter_title,
+                    section,
+                    table,
+                    row_index,
+                    column,
+                    table_row.get(column),
+                )
+            )
+
+
+def _row(
+    chapter: int | str,
+    chapter_title: str,
+    section: str,
+    table: str,
+    row: int | str,
     metric: str,
     value: Any,
-    status: str,
-    *,
-    note: str = "",
 ) -> dict[str, str]:
     return {
+        "chapter": str(chapter),
+        "chapter_title": chapter_title,
         "section": section,
-        "item": item,
+        "table": table,
+        "row": str(row),
         "metric": metric,
         "value": _stringify(value),
-        "severity": "",
-        "file_path": "",
-        "status": status,
-        "note": note,
     }
+
+
+
+
 
 
 def _stringify(value: Any) -> str:
