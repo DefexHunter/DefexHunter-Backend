@@ -774,7 +774,7 @@ async def build_combined_report(
                 columns=["file_path", "total_findings", "highest_severity", "recommended_action"],
                 rows=[
                     {
-                        "file_path": f["file_path"],
+                        "file_path": f["file_path"].rsplit(":", 1)[0],
                         "total_findings": f["issues"],
                         "highest_severity": f.get("highest_severity", "").title(),
                         "recommended_action": sca_developer_action(
