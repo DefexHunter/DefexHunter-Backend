@@ -1,4 +1,4 @@
-"""Schemas for project reports."""
+"""Schemas for combined reports."""
 
 from datetime import datetime
 from typing import Any
@@ -11,13 +11,6 @@ class ReportSection(BaseModel):
     summary: dict[str, Any] = Field(default_factory=dict)
     items: list[dict[str, Any]] = Field(default_factory=list)
     notes: list[str] = Field(default_factory=list)
-
-
-class ProjectReport(BaseModel):
-    project: dict[str, Any]
-    generated_at: datetime
-    executive_summary: dict[str, Any]
-    sections: dict[str, ReportSection]
 
 
 class ReportTable(BaseModel):
@@ -33,18 +26,6 @@ class ReportChapter(BaseModel):
     bullets: list[str] = Field(default_factory=list)
     tables: list[ReportTable] = Field(default_factory=list)
     notes: list[str] = Field(default_factory=list)
-
-
-class AnalysisReport(BaseModel):
-    project: dict[str, Any]
-    generated_at: datetime
-    analysis_type: str
-    analysis_label: str
-    status: str
-    executive_summary: dict[str, Any]
-    chapters: list[ReportChapter]
-    recommendations: list[str] = Field(default_factory=list)
-    insights: list[str] = Field(default_factory=list)
 
 
 class CombinedReport(BaseModel):
