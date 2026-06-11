@@ -161,17 +161,12 @@
     },
     {
       "key": "language",
-      "value": "python",
+      "value": "",
       "type": "string"
     },
     {
       "key": "profile_picture_filename",
       "value": "example.png",
-      "type": "string"
-    },
-    {
-      "key": "report_format",
-      "value": "pdf",
       "type": "string"
     },
     {
@@ -803,11 +798,11 @@
       "name": "Reports",
       "item": [
         {
-          "name": "Get Project Report Preview",
+          "name": "Get Combined Report Preview",
           "request": {
             "method": "GET",
             "header": [],
-            "url": "{{base_url}}{{api_v1}}/reports/projects/{{project_id}}"
+            "url": "{{base_url}}{{api_v1}}/reports/projects/{{project_id}}/combined"
           },
           "event": [
             {
@@ -817,14 +812,12 @@
                 "exec": [
                   "pm.test('Status 200', () => pm.response.to.have.status(200));",
                   "const json = pm.response.json();",
-                  "pm.test('Report has all main sections', () => {",
+                  "pm.test('Combined report structure', () => {",
                   "  pm.expect(json).to.have.property('project');",
-                  "  pm.expect(json).to.have.property('executive_summary');",
-                  "  pm.expect(json.sections).to.have.property('metrics');",
-                  "  pm.expect(json.sections).to.have.property('defect_prediction');",
-                  "  pm.expect(json.sections).to.have.property('sca');",
-                  "  pm.expect(json.sections).to.have.property('requirements');",
-                  "  pm.expect(json.sections).to.have.property('diagrams');",
+                  "  pm.expect(json).to.have.property('chapters');",
+                  "  pm.expect(json.chapters.length).to.be.above(0);",
+                  "  pm.expect(json).to.have.property('insights');",
+                  "  pm.expect(json).to.have.property('recommendations');",
                   "});"
                 ]
               }
@@ -832,33 +825,11 @@
           ]
         },
         {
-          "name": "Export Project Report",
+          "name": "Export Combined Report - PDF",
           "request": {
             "method": "GET",
             "header": [],
-            "url": "{{base_url}}{{api_v1}}/reports/projects/{{project_id}}/export?format={{report_format}}"
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
-                  "pm.test('Export response is not empty', () => {",
-                  "  pm.expect(pm.response.text().length).to.be.above(0);",
-                  "});"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Export Project Report - PDF",
-          "request": {
-            "method": "GET",
-            "header": [],
-            "url": "{{base_url}}{{api_v1}}/reports/projects/{{project_id}}/export?format=pdf"
+            "url": "{{base_url}}{{api_v1}}/reports/projects/{{project_id}}/combined/export?format=pdf"
           },
           "event": [
             {
@@ -869,6 +840,9 @@
                   "pm.test('Status 200', () => pm.response.to.have.status(200));",
                   "pm.test('PDF content type', () => {",
                   "  pm.expect(pm.response.headers.get('Content-Type')).to.include('application/pdf');",
+                  "});",
+                  "pm.test('PDF response is not empty', () => {",
+                  "  pm.expect(pm.response.text().length).to.be.above(0);",
                   "});"
                 ]
               }
@@ -876,11 +850,11 @@
           ]
         },
         {
-          "name": "Export Project Report - JSON",
+          "name": "Export Combined Report - DOCX",
           "request": {
             "method": "GET",
             "header": [],
-            "url": "{{base_url}}{{api_v1}}/reports/projects/{{project_id}}/export?format=json"
+            "url": "{{base_url}}{{api_v1}}/reports/projects/{{project_id}}/combined/export?format=docx"
           },
           "event": [
             {
@@ -889,8 +863,11 @@
                 "type": "text/javascript",
                 "exec": [
                   "pm.test('Status 200', () => pm.response.to.have.status(200));",
-                  "pm.test('JSON report returned', () => {",
-                  "  pm.expect(pm.response.json()).to.have.property('sections');",
+                  "pm.test('DOCX content type', () => {",
+                  "  pm.expect(pm.response.headers.get('Content-Type')).to.include('application/vnd.openxmlformats-officedocument.wordprocessingml.document');",
+                  "});",
+                  "pm.test('DOCX response is not empty', () => {",
+                  "  pm.expect(pm.response.text().length).to.be.above(0);",
                   "});"
                 ]
               }
@@ -898,11 +875,11 @@
           ]
         },
         {
-          "name": "Export Project Report - CSV",
+          "name": "Export Combined Report - CSV",
           "request": {
             "method": "GET",
             "header": [],
-            "url": "{{base_url}}{{api_v1}}/reports/projects/{{project_id}}/export?format=csv"
+            "url": "{{base_url}}{{api_v1}}/reports/projects/{{project_id}}/combined/export?format=csv"
           },
           "event": [
             {
@@ -911,8 +888,11 @@
                 "type": "text/javascript",
                 "exec": [
                   "pm.test('Status 200', () => pm.response.to.have.status(200));",
-                  "pm.test('CSV header returned', () => {",
-                  "  pm.expect(pm.response.text()).to.include('section,item,metric,value,severity,file_path,status,note');",
+                  "pm.test('CSV content type', () => {",
+                  "  pm.expect(pm.response.headers.get('Content-Type')).to.include('text/csv');",
+                  "});",
+                  "pm.test('CSV includes header', () => {",
+                  "  pm.expect(pm.response.text()).to.include('chapter,chapter_title,section,table,row,metric,value');",
                   "});"
                 ]
               }
@@ -925,7 +905,7 @@
       "name": "Static Code Analysis",
       "item": [
         {
-          "name": "Start Scan (Latest Project Repo)",
+          "name": "Start Scan (Auto-detect Language)",
           "event": [
             {
               "listen": "prerequest",
@@ -946,8 +926,11 @@
                   "if (!pm.collectionVariables.get('latest_project_commit_sha')) {",
                   "  pm.collectionVariables.set('latest_project_commit_sha', pm.collectionVariables.get('commit_sha') || '');",
                   "}",
-                  "console.log('SCA source:', pm.collectionVariables.get('latest_project_source') || pm.collectionVariables.get('source'));",
-                  "console.log('SCA project:', pm.collectionVariables.get('latest_project_name') || '(not set; run List Projects first)');"
+                  "if (!pm.collectionVariables.get('project_id') && pm.collectionVariables.get('latest_project_id')) {",
+                  "  pm.collectionVariables.set('project_id', pm.collectionVariables.get('latest_project_id'));",
+                  "}",
+                  "console.log('SCA project:', pm.collectionVariables.get('project_id') || '(not set; create or list projects first)');",
+                  "console.log('SCA language: auto-detect');"
                 ]
               }
             },
@@ -987,10 +970,10 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"project_id\": \"{{latest_project_id}}\",\n  \"language\": \"{{language}}\",\n  \"enable_llm\": true,\n  \"llm_workers\": 10\n}"
+              "raw": "{\n  \"project_id\": \"{{project_id}}\",\n  \"enable_llm\": true,\n  \"llm_workers\": 10\n}"
             },
             "url": "{{base_url}}{{api_v1}}/sca/scan",
-            "description": "Starts SCA for the selected project. The backend now requires project_id and resolves source, branch, and commit from the project record."
+            "description": "Starts SCA for the selected project. Matches the monolith backend flow: send project_id and scan options only; the backend resolves source, branch, and commit from the project record and auto-detects language when language is omitted."
           }
         },
         {
