@@ -1,21 +1,21 @@
-"""DOCX generation for analysis reports and the combined project report.
+"""DOCX generation for combined reports.
 
 
   - Calibri, 1-inch margins, black headings, justified body text
-  - Heading 1  → Bold, black, 20 pt, CENTER aligned, "Chapter N: Title"
-  - Heading 2  → Bold, black, 14 pt, left-aligned, numbered "N.M Title"
-  - Normal     → Calibri 12 pt, justified, single spacing, 0 space-after
+  - Heading 1  — Bold, black, 20 pt, CENTER aligned, "Chapter N: Title"
+  - Heading 2  — Bold, black, 14 pt, left-aligned, numbered "N.M Title"
+  - Normal     — Calibri 12 pt, justified, single spacing, 0 space-after
   - List Bullet→ Calibri 12 pt, justified, indented
-  - Tables     → Normal Table style; last (value) column shaded #BDD6EE + bold
+  - Tables     — Normal Table style; last (value) column shaded #BDD6EE + bold
 """
 
 import re
 from io import BytesIO
 from typing import Any
 
-from app.modules.reports.schemas import AnalysisReport, CombinedReport, ReportTable
+from app.modules.reports.schemas import CombinedReport, ReportTable
 
-# ── Palette ──────────────────────────────────────────────────────────────────
+# -- Palette ------------------------------------------------------------------
 _HIGHLIGHT_HEX = "BDD6EE"          # light blue — reference table highlight column
 _HIGHLIGHT_RGB  = (189, 214, 238)
 _HEADER_RGB     = (189, 214, 238)  # same colour for the Grid header row
@@ -24,62 +24,9 @@ _BLACK          = (0, 0, 0)
 _GRAY           = (128, 128, 128)
 
 
-# ─────────────────────────────────────────────────────────────────────────────
+# -----------------------------------------------------------------------------
 # Public entry points
-# ─────────────────────────────────────────────────────────────────────────────
-
-def generate_docx(report: AnalysisReport) -> bytes:
-    """Generate a DOCX for a single-analysis report (existing behaviour)."""
-    from docx import Document
-    from docx.enum.text import WD_ALIGN_PARAGRAPH
-    from docx.shared import Inches, Pt, RGBColor
-
-    document = Document()
-    section = document.sections[0]
-    section.top_margin    = Inches(1.0)
-    section.bottom_margin = Inches(1.0)
-    section.left_margin   = Inches(1.0)
-    section.right_margin  = Inches(1.0)
-
-    _apply_base_styles(document)
-
-    title = document.add_heading(
-        f"{report.project.get('name', 'Project')} — {report.analysis_label} Report",
-        level=0,
-    )
-    title.alignment = WD_ALIGN_PARAGRAPH.CENTER
-
-    _add_plain_kv_table(document, {
-        "Analysis Type": report.analysis_label,
-        "Status":        report.status,
-        "Repository":    report.project.get("repo_full_name"),
-        "Branch":        report.project.get("branch"),
-        "Commit":        _short_commit(report.project.get("commit_sha")),
-        "Generated":     report.generated_at.strftime("%Y-%m-%d %H:%M UTC"),
-    })
-
-    for index, chapter in enumerate(report.chapters):
-        if chapter.title == "Executive Summary" and index > 0:
-            continue
-        if chapter.title == "Appendix":
-            document.add_page_break()
-        _h1(document, f"Chapter {chapter.number}: {chapter.title}")
-        if chapter.summary:
-            _justified_para(document, chapter.summary)
-        for bullet in chapter.bullets:
-            _bullet(document, str(bullet))
-        for note in chapter.notes:
-            p = _justified_para(document, str(note))
-            p.runs[0].italic = True
-        for table in chapter.tables:
-            _h2(document, table.title)
-            _add_data_table(document, table)
-
-    buf = BytesIO()
-    document.save(buf)
-    return buf.getvalue()
-
-
+# -----------------------------------------------------------------------------
 def generate_combined_docx(report: CombinedReport) -> bytes:
     """Generate a combined 4-chapter DOCX styled like the reference document."""
     from docx import Document
@@ -88,7 +35,7 @@ def generate_combined_docx(report: CombinedReport) -> bytes:
 
     document = Document()
 
-    # ── Page setup — 1-inch margins exactly as in reference ──────────────────
+    # -- Page setup — 1-inch margins exactly as in reference ------------------
     section = document.sections[0]
     section.page_width    = Inches(8.5)
     section.page_height   = Inches(11.0)
@@ -103,11 +50,11 @@ def generate_combined_docx(report: CombinedReport) -> bytes:
 
     project_name = report.project.get("name") or "Project"
 
-    # ── Cover page ────────────────────────────────────────────────────────────
+    # -- Cover page ------------------------------------------------------------
     _build_cover(document, report, project_name)
     document.add_page_break()
 
-    # ── Chapters ──────────────────────────────────────────────────────────────
+    # -- Chapters --------------------------------------------------------------
     for chapter in report.chapters:
         # Chapter heading — centered, bold, black — exactly like reference
         _h1(document, f"Chapter {chapter.number}: {chapter.title}")
@@ -139,9 +86,9 @@ def generate_combined_docx(report: CombinedReport) -> bytes:
     return buf.getvalue()
 
 
-# ─────────────────────────────────────────────────────────────────────────────
+# -----------------------------------------------------------------------------
 # Document base style setup
-# ─────────────────────────────────────────────────────────────────────────────
+# -----------------------------------------------------------------------------
 
 def _apply_base_styles(document) -> None:
     """Apply Calibri + black headings + justified body — matches the reference."""
@@ -203,15 +150,15 @@ def _apply_base_styles(document) -> None:
             pass
 
 
-# ─────────────────────────────────────────────────────────────────────────────
+# -----------------------------------------------------------------------------
 # Cover page
-# ─────────────────────────────────────────────────────────────────────────────
+# -----------------------------------------------------------------------------
 
 def _build_cover(document, report: CombinedReport, project_name: str) -> None:
     from docx.enum.text import WD_ALIGN_PARAGRAPH
     from docx.shared import Pt, RGBColor
 
-    # ── Main project title (26pt, bold, centered) ─────────────────────────────
+    # -- Main project title (26pt, bold, centered) -----------------------------
     p = document.add_paragraph()
     p.alignment = WD_ALIGN_PARAGRAPH.CENTER
     run = p.add_run(project_name)
@@ -219,7 +166,7 @@ def _build_cover(document, report: CombinedReport, project_name: str) -> None:
     run.font.size = Pt(26)
     run.font.bold = True
 
-    # ── Subtitle ──────────────────────────────────────────────────────────────
+    # -- Subtitle --------------------------------------------------------------
     p2 = document.add_paragraph()
     p2.alignment = WD_ALIGN_PARAGRAPH.CENTER
     r2 = p2.add_run("Comprehensive Quality & Risk Report")
@@ -228,7 +175,7 @@ def _build_cover(document, report: CombinedReport, project_name: str) -> None:
 
     document.add_paragraph()
 
-    # ── Project details table ─────────────────────────────────────────────────
+    # -- Project details table -------------------------------------------------
     _add_data_table(
         document,
         ReportTable(
@@ -246,7 +193,7 @@ def _build_cover(document, report: CombinedReport, project_name: str) -> None:
 
     document.add_paragraph()
 
-    # ── Report purpose block ──────────────────────────────────────────────────
+    # -- Report purpose block --------------------------------------------------
     _h2_cover(document, "About This Report")
     _justified_para(
         document,
@@ -274,7 +221,7 @@ def _build_cover(document, report: CombinedReport, project_name: str) -> None:
 
     document.add_paragraph()
 
-    # ── Analysis highlights table ─────────────────────────────────────────────
+    # -- Analysis highlights table ---------------------------------------------
     _h2_cover(document, "Analysis Highlights")
 
     # Pull headline rows from Ch1 Analysis Summary table if present
@@ -293,7 +240,7 @@ def _build_cover(document, report: CombinedReport, project_name: str) -> None:
             _bullet(document, f"Chapter {ch.number}: {ch.title}")
 
 
-    # ── Footer line ───────────────────────────────────────────────────────────
+    # -- Footer line -----------------------------------------------------------
     pf = document.add_paragraph()
     pf.alignment = WD_ALIGN_PARAGRAPH.CENTER
     rf = pf.add_run(f"Generated by DefexHunter  ·  {_fmt_dt(report.generated_at)}")
@@ -302,9 +249,9 @@ def _build_cover(document, report: CombinedReport, project_name: str) -> None:
     rf.font.color.rgb = RGBColor(128, 128, 128)
 
 
-# ─────────────────────────────────────────────────────────────────────────────
+# -----------------------------------------------------------------------------
 # Paragraph helpers
-# ─────────────────────────────────────────────────────────────────────────────
+# -----------------------------------------------------------------------------
 
 def _h1(document, text: str):
     """Heading 1 — bold, black, centered, 'Chapter N: Title' format."""
@@ -371,7 +318,7 @@ def _add_data_table(document, report_table: ReportTable) -> None:
     cols = report_table.columns
     col_count = len(cols)
 
-    # ── Header row ────────────────────────────────────────────────────────────
+    # -- Header row ------------------------------------------------------------
     table = document.add_table(rows=1, cols=col_count)
     table.style = "Table Grid"
 
@@ -386,7 +333,7 @@ def _add_data_table(document, report_table: ReportTable) -> None:
         run.font.bold  = True
         run.font.color.rgb = RGBColor(0, 0, 0)
 
-    # ── Data rows — zebra stripe ──────────────────────────────────────────────
+    # -- Data rows — zebra stripe ----------------------------------------------
     _ZEBRA = (242, 247, 255)  # very light blue-grey alternate row
     for row_idx, row_data in enumerate(report_table.rows):
         tr = table.add_row()
@@ -426,34 +373,9 @@ def _add_kv_highlight_table(document, data: dict[str, Any]) -> None:
         run_v.font.bold = True
         _shade_cell(row.cells[1], _HIGHLIGHT_HEX)
 
-
-def _add_plain_kv_table(document, data: dict[str, Any]) -> None:
-    """Simple 2-column key/value table for the single-analysis report."""
-    table = document.add_table(rows=1, cols=2)
-    table.style = "Table Grid"
-    table.rows[0].cells[0].text = "Field"
-    table.rows[0].cells[1].text = "Value"
-    _bold_row(table.rows[0])
-    from docx.shared import Pt
-    for key, value in data.items():
-        row = table.add_row()
-        row.cells[0].text = str(key)
-        row.cells[1].text = _stringify(value)
-        for cell in row.cells:
-            for para in cell.paragraphs:
-                for run in para.runs:
-                    run.font.name = "Calibri"
-                    run.font.size = Pt(10)
-
-
-def _add_report_table(document, report_table: ReportTable) -> None:
-    """Legacy single-analysis report table."""
-    _add_data_table(document, report_table)
-
-
-# ─────────────────────────────────────────────────────────────────────────────
+# -----------------------------------------------------------------------------
 # Low-level XML helpers
-# ─────────────────────────────────────────────────────────────────────────────
+# -----------------------------------------------------------------------------
 
 def _shade_cell(cell, hex_color: str) -> None:
     """Apply a background fill colour to a single table cell."""
@@ -522,9 +444,9 @@ def _add_hyperlink(paragraph, url: str, text: str) -> None:
     paragraph._p.append(hyperlink)
 
 
-# ─────────────────────────────────────────────────────────────────────────────
+# -----------------------------------------------------------------------------
 # String / format helpers
-# ─────────────────────────────────────────────────────────────────────────────
+# -----------------------------------------------------------------------------
 
 def _stringify(value: Any) -> str:
     if isinstance(value, dict):
