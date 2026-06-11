@@ -1,6 +1,6 @@
 """Formatting, aggregation, and interpretation helpers for reports."""
 
-import builtins
+import inspect
 from datetime import datetime, timezone
 from typing import Any
 
@@ -156,7 +156,7 @@ def metric_value(
     metric: str,
 ) -> float:
     metrics = lookup.get(normalize_path(str(file_path or "")), {})
-    return round(metrics.get(metric))
+    return clean_number(round(float(metrics.get(metric) or 0.0), 2))
 
 
 def defect_file_interpretation(
@@ -390,7 +390,7 @@ def format_key_factors(value: Any) -> str:
 def fl_file_interpretation(item: dict[str, Any]) -> str:
     file_path = item.get("file_path") or "This file"
     risk_level = str(item.get("risk_level") or "unknown").replace("_", " ").lower()
-    risk_score = round(item.get("risk_score"))
+    risk_score = clean_number(round(float(item.get("risk_score") or 0.0), 2))
     defect_probability = percent(item.get("defect_probability"))
     factors = format_key_factors(item.get("key_factors"))
     if factors:
@@ -846,10 +846,6 @@ def percent(value: Any) -> str:
     return f"{format_number(num * 100, 1)}%"
 
 
-def round(value: Any, digits: int = 2) -> int | float:
-    return clean_number(builtins.round(float(value or 0.0), digits))
-
-
 def string_value(value: Any) -> str:
     if isinstance(value, dict):
         return "; ".join(f"{label(str(key))}: {val}" for key, val in value.items())
@@ -865,7 +861,7 @@ def label(value: str) -> str:
 
 
 def format_number(value: float | int, digits: int = 4) -> str:
-    num = builtins.round(float(value), digits)
+    num = round(float(value), digits)
     text = f"{num:.{digits}f}".rstrip("0").rstrip(".")
     return text or "0"
 
@@ -936,6 +932,6 @@ __all__ = [
     for name, value in globals().items()
     if (
         name in {"READY_SCAN_STATUSES", "IN_PROGRESS_SCAN_STATUSES"}
-        or (not name.startswith("_") and callable(value))
+        or (not name.startswith("_") and inspect.isfunction(value))
     )
 ]

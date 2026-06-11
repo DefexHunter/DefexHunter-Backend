@@ -1,7 +1,7 @@
 """Combined report service and section assembly helpers."""
 
 import uuid
-import datetime
+from datetime import datetime, timezone
 from typing import Any
 from fastapi import HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -476,7 +476,7 @@ async def build_combined_report(
     top_fuzzy_files = [
         {
             "file_path": item.get("file_path"),
-            "risk_score": round(item.get("risk_score")),
+            "risk_score": clean_number(round(float(item.get("risk_score") or 0.0), 2)),
             "risk_level": item.get("risk_level"),
             "defect_probability": percent(item.get("defect_probability")),
             "confidence": percent(item.get("confidence")),
@@ -510,7 +510,7 @@ async def build_combined_report(
 
     total_fuzzy_files = int(fuzzy_summary.get("total_files") or len(fuzzy_file_results))
     outlier_count = int(fuzzy_summary.get("outlier_count") or 0)
-    overall_risk_score = round(fuzzy_summary.get("overall_risk_score"))
+    overall_risk_score = clean_number(round(float(fuzzy_summary.get("overall_risk_score") or 0.0), 2))
     fl_label = fl_risk_level.replace("_", " ").title()
 
     # -- overall risk classification used in the introduction -----------------
