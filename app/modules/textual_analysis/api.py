@@ -8,7 +8,7 @@ from slowapi.util import get_remote_address
 
 from app.core.config import settings
 
-from .analyzer import analyze_requirements
+from .analyzer import LLMResponseError, LLMTransientError, analyze_requirements
 from .extractor import (
     extract_text_from_csv,
     extract_text_from_docx,
@@ -75,9 +75,21 @@ async def analyze_requirements_endpoint(
 
     try:
         return await analyze_requirements(extracted_text, file.filename)
+    except LLMTransientError as exc:
+        logger.warning("Transient AI analysis error: %s", exc)
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=str(exc),
+        )
+    except LLMResponseError as exc:
+        logger.error("AI analysis response error: %s", exc)
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=str(exc),
+        )
     except Exception as exc:
-        logger.error("Analysis error: %s", exc)
+        logger.exception("Analysis error")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"AI analysis failed: {exc}",
+            detail="AI analysis failed due to an unexpected server error.",
         )

@@ -3,6 +3,7 @@
 import uuid
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, status
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.dependencies import get_db
@@ -21,7 +22,14 @@ from app.modules.projects.schemas import (
     ProjectPredictionResponse,
     ProjectRead,
     ProjectRiskAssessmentResponse,
+    ProjectFileContentResponse,
+    SectionStatusResponse,
+    LatestCommitResponse,
 )
+from app.modules.scans.schemas import ScanStatusResponse
+from app.modules.scans import repository as scan_repository
+from app.modules.fuzzy_logic import repository as fuzzy_logic_repository
+from app.modules.fuzzy_logic.models import FuzzyLogicAnalysis
 
 router = APIRouter()
 
@@ -244,6 +252,146 @@ async def analyze_project(
     )
 
 
+@router.get(
+    "/{project_id}/sca/latest",
+    response_model=ScanStatusResponse,
+    summary="Get the latest SCA scan for a project",
+)
+async def get_latest_project_sca_scan(
+    project_id: uuid.UUID,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    scan = await service.get_latest_project_scan(
+        db=db,
+        current_user=current_user,
+        project_id=project_id,
+    )
+    if scan is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="No SCA scans found for this project.",
+        )
+    return ScanStatusResponse.model_validate(scan)
+
+
+@router.get(
+    "/{project_id}/status/metrics",
+    response_model=SectionStatusResponse,
+    summary="Get the status of metrics extraction",
+)
+async def get_metrics_status_section(
+    project_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    project = await service.get_project(db, current_user, project_id)
+    counts = await repository.get_status_counts(db, project_id)
+    
+    total = counts["total"]
+    pending = counts["PENDING"]
+    
+    if total == 0:
+        return SectionStatusResponse(status="Not Started", commit_sha=None)
+    
+    if pending > 0:
+        return SectionStatusResponse(status="In Progress", commit_sha=project.last_commit_sha)
+        
+    return SectionStatusResponse(status="Ready", commit_sha=project.last_commit_sha)
+
+
+@router.get(
+    "/{project_id}/status/ml",
+    response_model=SectionStatusResponse,
+    summary="Get the status of ML predictions",
+)
+async def get_ml_status_section(
+    project_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    project = await service.get_project(db, current_user, project_id)
+    counts = await repository.get_status_counts(db, project_id)
+    
+    if counts["total"] == 0:
+        return SectionStatusResponse(status="Not Started", commit_sha=None)
+        
+    if counts["PENDING"] > 0:
+        return SectionStatusResponse(status="In Progress", commit_sha=project.last_commit_sha)
+        
+    return SectionStatusResponse(status="Ready", commit_sha=project.last_commit_sha)
+
+
+@router.get(
+    "/{project_id}/status/sca",
+    response_model=SectionStatusResponse,
+    summary="Get the status of SCA analysis",
+)
+async def get_sca_status_section(
+    project_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    await service.get_project(db, current_user, project_id)
+    scan = await scan_repository.get_latest_scan_by_project(db, project_id)
+    
+    if not scan:
+        return SectionStatusResponse(status="Not Started", commit_sha=None)
+        
+    if scan.status == "failed":
+        return SectionStatusResponse(status="Failed", commit_sha=scan.commit_sha)
+        
+    if scan.status in ["completed", "risk_ready", "llm_enriching"]:
+        return SectionStatusResponse(status="Ready", commit_sha=scan.commit_sha)
+        
+    return SectionStatusResponse(status="In Progress", commit_sha=scan.commit_sha)
+
+
+@router.get(
+    "/{project_id}/status/analysis",
+    response_model=SectionStatusResponse,
+    summary="Get the status of the final risk assessment (Fuzzy Logic)",
+)
+async def get_analysis_status_section(
+    project_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    await service.get_project(db, current_user, project_id)
+    
+    result = await db.execute(
+        select(FuzzyLogicAnalysis)
+        .where(FuzzyLogicAnalysis.project_id == project_id)
+        .order_by(FuzzyLogicAnalysis.updated_at.desc())
+        .limit(1)
+    )
+    analysis = result.scalar_one_or_none()
+    
+    if not analysis:
+        return SectionStatusResponse(status="Not Started", commit_sha=None)
+        
+    return SectionStatusResponse(status="Ready", commit_sha=analysis.commit_sha)
+
+
+@router.get(
+    "/{project_id}/latest-commit",
+    response_model=LatestCommitResponse,
+    summary="Get the latest commit on the current project's branch",
+)
+async def get_project_latest_commit(
+    project_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    project = await service.get_project(db, current_user, project_id)
+    token = service._get_github_token(current_user)
+    owner, repo = project.repo_full_name.split("/", 1)
+    
+    branch_data = await service.github_client.get_branch(token, owner, repo, project.branch)
+    return LatestCommitResponse(commit_sha=branch_data["commit"]["sha"])
+
+
+
 @router.post(
     "/{project_id}/risk-assess",
     response_model=ProjectRiskAssessmentResponse,
@@ -264,4 +412,42 @@ async def assess_project_risk(
         prediction_service=request.app.state.prediction_service,
         static_analysis_service=request.app.state.static_analysis_service,
         scan_id=scan_id,
+    )
+
+
+@router.get(
+    "/{project_id}/risk-assess",
+    response_model=ProjectRiskAssessmentResponse,
+    summary="Get the saved FL risk assessment for a project",
+)
+async def get_project_risk_assessment(
+    project_id: uuid.UUID,
+    scan_id: str | None = None,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    return await service.get_project_risk_assessment(
+        db=db,
+        current_user=current_user,
+        project_id=project_id,
+        scan_id=scan_id,
+    )
+
+
+@router.get(
+    "/{project_id}/files/{file_path:path}",
+    response_model=ProjectFileContentResponse,
+    summary="Get file contents for a project by path",
+)
+async def get_project_file(
+    project_id: uuid.UUID,
+    file_path: str,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    return await service.get_project_file_content(
+        db=db,
+        current_user=current_user,
+        project_id=project_id,
+        file_path=file_path,
     )
