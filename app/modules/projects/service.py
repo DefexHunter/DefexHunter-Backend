@@ -1,5 +1,6 @@
 """Project service layer."""
 
+import base64
 import uuid
 from dataclasses import dataclass
 from typing import Any, Callable, Protocol
@@ -11,10 +12,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.security import decrypt_github_token
 from app.modules.auth.models import User
 from app.modules.defect_prediction.service import describe_model, predict_batch
+from app.modules.fuzzy_logic import repository as fuzzy_logic_repository
 from app.modules.fuzzy_logic.schemas import FileRiskInput, RiskAssessmentRequest
 from app.modules.fuzzy_logic.service import assess_project_risk as assess_fuzzy_logic_risk
 from app.modules.metrics.models import ExtractionStatus
 from app.modules.projects import repository
+from app.modules.scans import repository as scans_repository
+from app.modules.scans.models import ScanAnalysis
 from app.modules.projects.models import Project
 from app.modules.projects.schemas import (
     AnalyzeStartedResponse,
@@ -24,6 +28,7 @@ from app.modules.projects.schemas import (
     ProjectPredictionResponse,
     ProjectRead,
     ProjectRiskAssessmentResponse,
+    ProjectFileContentResponse,
 )
 from app.modules.repositories import github_client
 
@@ -71,6 +76,7 @@ class StaticAnalysisService(Protocol):
         llm_workers: int = 6,
         branch: str | None = None,
         commit_sha: str | None = None,
+        project_id: uuid.UUID = ...,
     ) -> dict[str, Any]: ...
 
     async def get_scan_status(self, scan_id: str) -> dict[str, Any]: ...
@@ -295,6 +301,7 @@ async def start_project_analysis(
             enable_llm=True,
             branch=project.branch,
             commit_sha=project.last_commit_sha,
+            project_id=project_id,
         )
         scan_id = sca_result.get("scan_id")
     except HTTPException:
@@ -307,6 +314,16 @@ async def start_project_analysis(
     )
 
 
+async def get_latest_project_scan(
+    *,
+    db: AsyncSession,
+    current_user: User,
+    project_id: uuid.UUID,
+) -> ScanAnalysis | None:
+    await get_project(db, current_user, project_id)
+    return await scans_repository.get_latest_scan_by_project(db, project_id)
+
+
 async def assess_project_risk(
     *,
     db: AsyncSession,
@@ -317,7 +334,23 @@ async def assess_project_risk(
     static_analysis_service: StaticAnalysisService,
     scan_id: str | None = None,
 ) -> ProjectRiskAssessmentResponse:
-    await get_project(db, current_user, project_id)
+    project = await repository.get_by_id(db, project_id, current_user.id)
+    if not project:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Project not found.",
+        )
+
+    cached_analysis = await fuzzy_logic_repository.get_for_project_snapshot(
+        db,
+        project_id=project_id,
+        commit_sha=project.last_commit_sha,
+        scan_id=scan_id,
+    )
+    if cached_analysis:
+        return ProjectRiskAssessmentResponse.model_validate(
+            cached_analysis.result_json
+        )
 
     counts = await repository.get_status_counts(db, project_id)
     if counts["total"] == 0:
@@ -401,4 +434,92 @@ async def assess_project_risk(
         )
 
     result = await risk_service.assess(project_id=str(project_id), files=files)
-    return ProjectRiskAssessmentResponse.model_validate(result)
+    response = ProjectRiskAssessmentResponse.model_validate(result)
+    await fuzzy_logic_repository.upsert_for_project_snapshot(
+        db,
+        project_id=project_id,
+        commit_sha=project.last_commit_sha,
+        scan_id=scan_id,
+        file_count=len(response.file_results),
+        result_json=response.model_dump(mode="json"),
+    )
+    await db.commit()
+    return response
+
+
+async def get_project_risk_assessment(
+    *,
+    db: AsyncSession,
+    current_user: User,
+    project_id: uuid.UUID,
+    scan_id: str | None = None,
+) -> ProjectRiskAssessmentResponse:
+    project = await repository.get_by_id(db, project_id, current_user.id)
+    if not project:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Project not found.",
+        )
+
+    cached_analysis = await fuzzy_logic_repository.get_latest_for_project(
+        db,
+        project_id=project_id,
+        commit_sha=project.last_commit_sha,
+        scan_id=scan_id,
+    )
+    if not cached_analysis:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="No saved FL analysis found for this project commit.",
+        )
+
+    return ProjectRiskAssessmentResponse.model_validate(cached_analysis.result_json)
+
+
+async def get_project_file_content(
+    *,
+    db: AsyncSession,
+    current_user: User,
+    project_id: uuid.UUID,
+    file_path: str,
+) -> ProjectFileContentResponse:
+    project = await get_project(db, current_user, project_id)
+    token = _get_github_token(current_user)
+    owner, repo = project.repo_full_name.split("/", 1)
+    ref = project.last_commit_sha or project.branch
+
+    payload = await github_client.get_file_content(token, owner, repo, file_path, ref)
+    if payload.get("type") != "file":
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Requested path is not a file.",
+        )
+
+    encoding = payload.get("encoding")
+    content_base64 = payload.get("content")
+    content_text: str | None = None
+    is_binary = False
+    if content_base64 and encoding == "base64":
+        raw = base64.b64decode(content_base64)
+        try:
+            content_text = raw.decode("utf-8")
+        except UnicodeDecodeError:
+            is_binary = True
+    else:
+        content_text = None
+
+    return ProjectFileContentResponse(
+        project_id=project.id,
+        repo_full_name=project.repo_full_name,
+        path=payload.get("path") or file_path,
+        ref=ref,
+        commit_sha=project.last_commit_sha,
+        branch=project.branch,
+        sha=payload.get("sha"),
+        size=payload.get("size"),
+        encoding=encoding,
+        content=content_text,
+        content_base64=content_base64 if is_binary else None,
+        is_binary=is_binary,
+    )
+
