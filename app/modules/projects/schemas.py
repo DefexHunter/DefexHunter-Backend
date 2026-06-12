@@ -215,3 +215,33 @@ class AnalyzeStartedResponse(BaseModel):
         None,
         description="SCA scan UUID (null if SCA service was unavailable)",
     )
+
+
+class SectionStatusResponse(BaseModel):
+    status: str = Field(
+        ...,
+        description="Not Started, In Progress, Ready, or Failed",
+    )
+    commit_sha: str | None = Field(
+        None,
+        description="The commit SHA associated with this analysis section.",
+    )
+
+
+class LatestCommitResponse(BaseModel):
+    commit_sha: str
+
+
+class ProjectFileContentResponse(BaseModel):
+    project_id: uuid.UUID
+    repo_full_name: str
+    path: str
+    ref: str
+    commit_sha: str | None
+    branch: str | None
+    sha: str | None
+    size: int | None
+    encoding: str | None
+    content: str | None
+    content_base64: str | None
+    is_binary: bool
