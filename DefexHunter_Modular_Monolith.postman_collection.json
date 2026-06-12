@@ -1,0 +1,1175 @@
+{
+  "info": {
+    "_postman_id": "6c7e2fb9-5f29-42a7-93f8-65ef3648b8e8",
+    "name": "DefexHunter Modular Monolith API",
+    "description": "Postman collection covering the FastAPI modular-monolith endpoints mounted by app/main.py and app/api/router.py. Import this collection, set the collection variables, run Signup or Login to populate access_token and refresh_token, then run the authenticated folders.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{access_token}}",
+        "type": "string"
+      }
+    ]
+  },
+  "event": [
+    {
+      "listen": "test",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "pm.test('Response has an expected status code', function () {",
+          "  pm.expect(pm.response.code).to.be.oneOf([200, 201, 202, 204, 302, 400, 401, 404, 409, 413, 422, 503]);",
+          "});"
+        ]
+      }
+    }
+  ],
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "http://127.0.0.1:8000",
+      "type": "string"
+    },
+    {
+      "key": "api_v1",
+      "value": "/api/v1",
+      "type": "string"
+    },
+    {
+      "key": "username",
+      "value": "defexhunter_user",
+      "type": "string"
+    },
+    {
+      "key": "password",
+      "value": "StrongPass1!",
+      "type": "string"
+    },
+    {
+      "key": "new_password",
+      "value": "StrongerPass2!",
+      "type": "string"
+    },
+    {
+      "key": "access_token",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "refresh_token",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "user_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "github_token",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "github_access_token",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "github_oauth_code",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "github_oauth_state",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "owner",
+      "value": "octocat",
+      "type": "string"
+    },
+    {
+      "key": "repo",
+      "value": "Hello-World",
+      "type": "string"
+    },
+    {
+      "key": "repo_full_name",
+      "value": "octocat/Hello-World",
+      "type": "string"
+    },
+    {
+      "key": "branch",
+      "value": "main",
+      "type": "string"
+    },
+    {
+      "key": "commit_sha",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "project_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "scan_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "source",
+      "value": "https://github.com/octocat/Hello-World",
+      "type": "string"
+    },
+    {
+      "key": "latest_project_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "latest_project_name",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "latest_project_repo_full_name",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "latest_project_source",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "latest_project_branch",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "latest_project_commit_sha",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "language",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "profile_picture_filename",
+      "value": "example.png",
+      "type": "string"
+    },
+    {
+      "key": "requirements_file_path",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "diagram_file_path",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "diagram_name",
+      "value": "architecture",
+      "type": "string"
+    },
+    {
+      "key": "diagram_format",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "diagram_type",
+      "value": "",
+      "type": "string"
+    }
+  ],
+  "item": [
+    {
+      "name": "Health and Metadata",
+      "item": [
+        {
+          "name": "Root",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/"
+          }
+        },
+        {
+          "name": "Health Check",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/health"
+          }
+        },
+        {
+          "name": "OpenAPI JSON",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}{{api_v1}}/openapi.json"
+          }
+        },
+        {
+          "name": "Swagger UI",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/docs"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Auth",
+      "item": [
+        {
+          "name": "Signup",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 201) {",
+                  "  const json = pm.response.json();",
+                  "  pm.collectionVariables.set('access_token', json.access_token);",
+                  "  pm.collectionVariables.set('refresh_token', json.refresh_token);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"{{username}}\",\n  \"password\": \"{{password}}\"\n}"
+            },
+            "url": "{{base_url}}{{api_v1}}/auth/signup"
+          }
+        },
+        {
+          "name": "Login",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 200) {",
+                  "  const json = pm.response.json();",
+                  "  pm.collectionVariables.set('access_token', json.access_token);",
+                  "  pm.collectionVariables.set('refresh_token', json.refresh_token);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"{{username}}\",\n  \"password\": \"{{password}}\"\n}"
+            },
+            "url": "{{base_url}}{{api_v1}}/auth/login"
+          }
+        },
+        {
+          "name": "Refresh Access Token",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 200) {",
+                  "  const json = pm.response.json();",
+                  "  pm.collectionVariables.set('access_token', json.access_token);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"refresh_token\": \"{{refresh_token}}\"\n}"
+            },
+            "url": "{{base_url}}{{api_v1}}/auth/refresh"
+          }
+        },
+        {
+          "name": "Logout",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"refresh_token\": \"{{refresh_token}}\"\n}"
+            },
+            "url": "{{base_url}}{{api_v1}}/auth/logout"
+          }
+        },
+        {
+          "name": "Get Current User",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 200) {",
+                  "  const json = pm.response.json();",
+                  "  pm.collectionVariables.set('user_id', json.id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}{{api_v1}}/auth/me"
+          }
+        },
+        {
+          "name": "Update Current User",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"{{username}}\",\n  \"profile_picture_url\": null\n}"
+            },
+            "url": "{{base_url}}{{api_v1}}/auth/me"
+          }
+        },
+        {
+          "name": "Update Password",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"current_password\": \"{{password}}\",\n  \"new_password\": \"{{new_password}}\"\n}"
+            },
+            "url": "{{base_url}}{{api_v1}}/auth/me/password"
+          }
+        },
+        {
+          "name": "Upload Profile Picture",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "file",
+                  "type": "file",
+                  "src": []
+                }
+              ]
+            },
+            "url": "{{base_url}}{{api_v1}}/auth/me/profile-picture"
+          }
+        },
+        {
+          "name": "Get My Profile Picture",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}{{api_v1}}/auth/me/profile-picture"
+          }
+        },
+        {
+          "name": "Get User Profile Picture",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}{{api_v1}}/auth/users/{{user_id}}/profile-picture"
+          }
+        },
+        {
+          "name": "GitHub OAuth Redirect",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}{{api_v1}}/auth/github"
+          }
+        },
+        {
+          "name": "GitHub OAuth Callback",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}{{api_v1}}/auth/github/callback?code={{github_oauth_code}}&state={{github_oauth_state}}"
+          }
+        },
+        {
+          "name": "GitHub Connect Redirect",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}{{api_v1}}/auth/github/connect?access_token={{access_token}}"
+          }
+        },
+        {
+          "name": "GitHub Connect Callback",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}{{api_v1}}/auth/github/connect/callback?code={{github_oauth_code}}&state={{github_oauth_state}}"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Projects",
+      "item": [
+        {
+          "name": "List GitHub Repositories",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}{{api_v1}}/projects/github/repos"
+          }
+        },
+        {
+          "name": "List GitHub Branches",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}{{api_v1}}/projects/github/repos/{{owner}}/{{repo}}/branches"
+          }
+        },
+        {
+          "name": "Create Project",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 201) {",
+                  "  const json = pm.response.json();",
+                  "  pm.collectionVariables.set('project_id', json.id);",
+                  "  pm.collectionVariables.set('latest_project_id', json.id);",
+                  "  pm.collectionVariables.set('latest_project_name', json.name || '');",
+                  "  pm.collectionVariables.set('latest_project_repo_full_name', json.repo_full_name || '');",
+                  "  pm.collectionVariables.set('latest_project_branch', json.branch || '');",
+                  "  pm.collectionVariables.set('latest_project_commit_sha', json.last_commit_sha || '');",
+                  "  if (json.repo_full_name) {",
+                  "    pm.collectionVariables.set('latest_project_source', `https://github.com/${json.repo_full_name}`);",
+                  "    pm.collectionVariables.set('source', `https://github.com/${json.repo_full_name}`);",
+                  "    const parts = json.repo_full_name.split('/');",
+                  "    if (parts.length === 2) {",
+                  "      pm.collectionVariables.set('owner', parts[0]);",
+                  "      pm.collectionVariables.set('repo', parts[1]);",
+                  "    }",
+                  "  }",
+                  "  pm.collectionVariables.set('commit_sha', json.last_commit_sha || '');",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Demo Project\",\n  \"repo_full_name\": \"{{repo_full_name}}\",\n  \"branch\": \"{{branch}}\"\n}"
+            },
+            "url": "{{base_url}}{{api_v1}}/projects"
+          }
+        },
+        {
+          "name": "List Projects",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Response is an array', function () {",
+                  "  pm.expect(pm.response.json()).to.be.an('array');",
+                  "});",
+                  "",
+                  "const projects = pm.response.json();",
+                  "if (projects.length > 0) {",
+                  "  const latest = projects.slice().sort((a, b) => {",
+                  "    const aTime = new Date(a.updated_at || a.created_at || 0).getTime();",
+                  "    const bTime = new Date(b.updated_at || b.created_at || 0).getTime();",
+                  "    return bTime - aTime;",
+                  "  })[0];",
+                  "",
+                  "  pm.collectionVariables.set('project_id', latest.id);",
+                  "  pm.collectionVariables.set('latest_project_id', latest.id);",
+                  "  pm.collectionVariables.set('latest_project_name', latest.name || '');",
+                  "  pm.collectionVariables.set('latest_project_repo_full_name', latest.repo_full_name || '');",
+                  "  pm.collectionVariables.set('repo_full_name', latest.repo_full_name || pm.collectionVariables.get('repo_full_name'));",
+                  "  pm.collectionVariables.set('latest_project_branch', latest.branch || '');",
+                  "  pm.collectionVariables.set('branch', latest.branch || pm.collectionVariables.get('branch'));",
+                  "  pm.collectionVariables.set('latest_project_commit_sha', latest.last_commit_sha || '');",
+                  "  pm.collectionVariables.set('commit_sha', latest.last_commit_sha || '');",
+                  "",
+                  "  if (latest.repo_full_name) {",
+                  "    const githubSource = `https://github.com/${latest.repo_full_name}`;",
+                  "    pm.collectionVariables.set('latest_project_source', githubSource);",
+                  "    pm.collectionVariables.set('source', githubSource);",
+                  "    const parts = latest.repo_full_name.split('/');",
+                  "    if (parts.length === 2) {",
+                  "      pm.collectionVariables.set('owner', parts[0]);",
+                  "      pm.collectionVariables.set('repo', parts[1]);",
+                  "    }",
+                  "  }",
+                  "",
+                  "  console.log('Selected latest project for SCA:', latest.name, latest.repo_full_name, latest.branch);",
+                  "} else {",
+                  "  console.log('No projects found. Create a project before running SCA from latest project.');",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}{{api_v1}}/projects"
+          }
+        },
+        {
+          "name": "Get Project",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}{{api_v1}}/projects/{{project_id}}"
+          }
+        },
+        {
+          "name": "Delete Project",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": "{{base_url}}{{api_v1}}/projects/{{project_id}}"
+          }
+        },
+        {
+          "name": "Get Project Metrics",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}{{api_v1}}/projects/{{project_id}}/metrics"
+          }
+        },
+        {
+          "name": "Get Metrics Status",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}{{api_v1}}/projects/{{project_id}}/metrics/status"
+          }
+        },
+        {
+          "name": "Trigger Metrics Extraction",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{base_url}}{{api_v1}}/projects/{{project_id}}/metrics/extract"
+          }
+        },
+        {
+          "name": "Predict Project Defects",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{base_url}}{{api_v1}}/projects/{{project_id}}/predict"
+          }
+        },
+        {
+          "name": "Analyze Project Requirements",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{base_url}}{{api_v1}}/projects/{{project_id}}/requirements/analyze",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "file",
+                  "type": "file",
+                  "src": "{{requirements_file_path}}"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const json = pm.response.json();",
+                  "pm.test('Requirements result returned', () => {",
+                  "  pm.expect(json).to.have.property('file_name');",
+                  "  pm.expect(json).to.have.property('requirements');",
+                  "  pm.expect(json).to.have.property('issues');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Validate Project Diagram",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{base_url}}{{api_v1}}/projects/{{project_id}}/diagrams/validate",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "diagram_file",
+                  "type": "file",
+                  "src": "{{diagram_file_path}}"
+                },
+                {
+                  "key": "diagram_name",
+                  "value": "{{diagram_name}}",
+                  "type": "text"
+                },
+                {
+                  "key": "format",
+                  "value": "{{diagram_format}}",
+                  "type": "text"
+                },
+                {
+                  "key": "diagram_type",
+                  "value": "{{diagram_type}}",
+                  "type": "text"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const json = pm.response.json();",
+                  "pm.test('Diagram validation response returned', () => {",
+                  "  pm.expect(json).to.have.property('detection_successful');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Analyze Project",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 202) {",
+                  "  const json = pm.response.json();",
+                  "  if (json.scan_id) pm.collectionVariables.set('scan_id', json.scan_id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{base_url}}{{api_v1}}/projects/{{project_id}}/analyze"
+          }
+        },
+        {
+          "name": "Risk Assess Project",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{base_url}}{{api_v1}}/projects/{{project_id}}/risk-assess?scan_id={{scan_id}}"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Reports",
+      "item": [
+        {
+          "name": "Get Combined Report Preview",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}{{api_v1}}/reports/projects/{{project_id}}/combined"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const json = pm.response.json();",
+                  "pm.test('Combined report structure', () => {",
+                  "  pm.expect(json).to.have.property('project');",
+                  "  pm.expect(json).to.have.property('chapters');",
+                  "  pm.expect(json.chapters.length).to.be.above(0);",
+                  "  pm.expect(json).to.have.property('insights');",
+                  "  pm.expect(json).to.have.property('recommendations');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Export Combined Report - PDF",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}{{api_v1}}/reports/projects/{{project_id}}/combined/export?format=pdf"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('PDF content type', () => {",
+                  "  pm.expect(pm.response.headers.get('Content-Type')).to.include('application/pdf');",
+                  "});",
+                  "pm.test('PDF response is not empty', () => {",
+                  "  pm.expect(pm.response.text().length).to.be.above(0);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Export Combined Report - DOCX",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}{{api_v1}}/reports/projects/{{project_id}}/combined/export?format=docx"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('DOCX content type', () => {",
+                  "  pm.expect(pm.response.headers.get('Content-Type')).to.include('application/vnd.openxmlformats-officedocument.wordprocessingml.document');",
+                  "});",
+                  "pm.test('DOCX response is not empty', () => {",
+                  "  pm.expect(pm.response.text().length).to.be.above(0);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Export Combined Report - CSV",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}{{api_v1}}/reports/projects/{{project_id}}/combined/export?format=csv"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('CSV content type', () => {",
+                  "  pm.expect(pm.response.headers.get('Content-Type')).to.include('text/csv');",
+                  "});",
+                  "pm.test('CSV includes header', () => {",
+                  "  pm.expect(pm.response.text()).to.include('chapter,chapter_title,section,table,row,metric,value');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Static Code Analysis",
+      "item": [
+        {
+          "name": "Start Scan (Auto-detect Language)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const repoFullName = pm.collectionVariables.get('latest_project_repo_full_name') || pm.collectionVariables.get('repo_full_name');",
+                  "const latestSource = pm.collectionVariables.get('latest_project_source');",
+                  "if (!latestSource && repoFullName) {",
+                  "  pm.collectionVariables.set('latest_project_source', `https://github.com/${repoFullName}`);",
+                  "}",
+                  "if (!pm.collectionVariables.get('latest_project_source')) {",
+                  "  pm.collectionVariables.set('latest_project_source', pm.collectionVariables.get('source') || '');",
+                  "}",
+                  "if (!pm.collectionVariables.get('latest_project_branch')) {",
+                  "  pm.collectionVariables.set('latest_project_branch', pm.collectionVariables.get('branch') || 'main');",
+                  "}",
+                  "if (!pm.collectionVariables.get('latest_project_commit_sha')) {",
+                  "  pm.collectionVariables.set('latest_project_commit_sha', pm.collectionVariables.get('commit_sha') || '');",
+                  "}",
+                  "if (!pm.collectionVariables.get('project_id') && pm.collectionVariables.get('latest_project_id')) {",
+                  "  pm.collectionVariables.set('project_id', pm.collectionVariables.get('latest_project_id'));",
+                  "}",
+                  "console.log('SCA project:', pm.collectionVariables.get('project_id') || '(not set; create or list projects first)');",
+                  "console.log('SCA language: auto-detect');"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 202 Accepted', function () {",
+                  "  pm.response.to.have.status(202);",
+                  "});",
+                  "if (pm.response.code === 202) {",
+                  "  const json = pm.response.json();",
+                  "  pm.test('Has scan_id', function () {",
+                  "    pm.expect(json).to.have.property('scan_id');",
+                  "  });",
+                  "  pm.collectionVariables.set('scan_id', json.scan_id);",
+                  "  console.log('SCA scan started for latest project:', pm.collectionVariables.get('latest_project_name'), json.scan_id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-GitHub-Token",
+                "value": "{{github_token}}",
+                "disabled": true,
+                "description": "Optional. Enable only when you want to override the GitHub token stored on the authenticated user."
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"project_id\": \"{{project_id}}\",\n  \"enable_llm\": true,\n  \"llm_workers\": 10\n}"
+            },
+            "url": "{{base_url}}{{api_v1}}/sca/scan",
+            "description": "Starts SCA for the selected project. Matches the monolith backend flow: send project_id and scan options only; the backend resolves source, branch, and commit from the project record and auto-detects language when language is omitted."
+          }
+        },
+        {
+          "name": "Get Scan Status",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}{{api_v1}}/sca/scan/{{scan_id}}"
+          }
+        },
+        {
+          "name": "Delete Scan",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": "{{base_url}}{{api_v1}}/sca/scan/{{scan_id}}"
+          }
+        },
+        {
+          "name": "List Supported Languages",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}{{api_v1}}/sca/languages"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Defect Prediction",
+      "item": [
+        {
+          "name": "Predict Batch",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"project_id\": \"{{project_id}}\",\n  \"files\": [\n    {\n      \"file_path\": \"src/example.py\",\n      \"metrics\": {\n        \"LOC_BLANK\": 1,\n        \"BRANCH_COUNT\": 2,\n        \"LOC_CODE_AND_COMMENT\": 30,\n        \"LOC_COMMENTS\": 4,\n        \"CYCLOMATIC_COMPLEXITY\": 5,\n        \"DESIGN_COMPLEXITY\": 3,\n        \"ESSENTIAL_COMPLEXITY\": 2,\n        \"LOC_EXECUTABLE\": 24,\n        \"HALSTEAD_CONTENT\": 1.2,\n        \"HALSTEAD_DIFFICULTY\": 2.3,\n        \"HALSTEAD_EFFORT\": 10.5,\n        \"HALSTEAD_ERROR_EST\": 0.1,\n        \"HALSTEAD_LENGTH\": 20,\n        \"HALSTEAD_LEVEL\": 0.5,\n        \"HALSTEAD_PROG_TIME\": 0.7,\n        \"HALSTEAD_VOLUME\": 30.5,\n        \"NUM_OPERANDS\": 15,\n        \"NUM_OPERATORS\": 12,\n        \"NUM_UNIQUE_OPERANDS\": 8,\n        \"NUM_UNIQUE_OPERATORS\": 6,\n        \"LOC_TOTAL\": 35\n      }\n    }\n  ]\n}"
+            },
+            "url": "{{base_url}}{{api_v1}}/ml/predict"
+          }
+        },
+        {
+          "name": "Model Info",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}{{api_v1}}/ml/model/info"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Fuzzy Logic",
+      "item": [
+        {
+          "name": "Assess Risk",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"project_id\": \"{{project_id}}\",\n  \"files\": [\n    {\n      \"file_path\": \"src/example.py\",\n      \"defect_probability\": 0.72,\n      \"alert_severity\": 0.5,\n      \"security_severity\": 0.3\n    }\n  ]\n}"
+            },
+            "url": "{{base_url}}{{api_v1}}/fl/assess"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Requirements Analysis",
+      "item": [
+        {
+          "name": "Analyze Requirements Document",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "file",
+                  "type": "file",
+                  "src": []
+                }
+              ]
+            },
+            "url": "{{base_url}}{{api_v1}}/requirements/analyze"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Diagram Validation",
+      "item": [
+        {
+          "name": "Validate Diagram",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "diagram_file",
+                  "type": "file",
+                  "src": []
+                },
+                {
+                  "key": "diagram_name",
+                  "value": "example-class-diagram",
+                  "type": "text"
+                },
+                {
+                  "key": "format",
+                  "value": "plantuml",
+                  "type": "text"
+                },
+                {
+                  "key": "diagram_type",
+                  "value": "class",
+                  "type": "text"
+                }
+              ]
+            },
+            "url": "{{base_url}}{{api_v1}}/diagram-validation/validate"
+          }
+        },
+        {
+          "name": "Supported Diagram Formats",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}{{api_v1}}/diagram-validation/supported"
+          }
+        },
+        {
+          "name": "Diagram Validation Health",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}{{api_v1}}/diagram-validation/health"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Static Files",
+      "item": [
+        {
+          "name": "Get Mounted Profile Picture File",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/profile_pictures/{{profile_picture_filename}}"
+          }
+        }
+      ]
+    }
+  ]
+}
