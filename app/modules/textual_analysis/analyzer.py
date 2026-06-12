@@ -2,6 +2,8 @@
 
 import asyncio
 import json
+import logging
+import time
 from concurrent.futures import ThreadPoolExecutor
 from typing import Type
 
@@ -12,7 +14,22 @@ from app.core.config import settings
 
 from .schemas import AnalysisReport, SegmentationResponse
 
+logger = logging.getLogger("textual_analysis.analyzer")
 _executor = ThreadPoolExecutor(max_workers=settings.MAX_CONCURRENT_ANALYSES)
+_MAX_LLM_ATTEMPTS = 3
+_RETRYABLE_STATUS_CODES = {408, 429, 500, 502, 503, 504}
+
+
+class LLMAnalysisError(RuntimeError):
+    """Base error for LLM-backed requirements analysis failures."""
+
+
+class LLMTransientError(LLMAnalysisError):
+    """Provider/network failure that callers can safely retry later."""
+
+
+class LLMResponseError(LLMAnalysisError):
+    """Provider returned a response that could not be parsed or validated."""
 
 
 def _strip_json_fences(text: str) -> str:
@@ -24,19 +41,58 @@ def _strip_json_fences(text: str) -> str:
     return content
 
 
+def _status_code_from_exception(exc: Exception) -> int | None:
+    response = getattr(exc, "response", None)
+    status_code = getattr(response, "status_code", None)
+    return int(status_code) if status_code is not None else None
+
+
+def _is_transient_llm_error(exc: Exception) -> bool:
+    status_code = _status_code_from_exception(exc)
+    if status_code in _RETRYABLE_STATUS_CODES:
+        return True
+    name = exc.__class__.__name__.lower()
+    return "timeout" in name or "connect" in name or "network" in name
+
+
 def _call_llm_json(prompt: str, schema: Type[BaseModel]) -> BaseModel:
     client = InferenceClient(api_key=settings.LLM_API_KEY)
-    
-    response = client.chat_completion(
-        model=settings.LLM_MODEL,
-        messages=[{"role": "user", "content": prompt}],
-        temperature=0.2,
-        max_tokens=8000,
-    )
 
-    content = response.choices[0].message.content
-    parsed = json.loads(_strip_json_fences(content))
-    return TypeAdapter(schema).validate_python(parsed)
+    last_transient_error: Exception | None = None
+    for attempt in range(1, _MAX_LLM_ATTEMPTS + 1):
+        try:
+            response = client.chat_completion(
+                model=settings.LLM_MODEL,
+                messages=[{"role": "user", "content": prompt}],
+                temperature=0.2,
+                max_tokens=8000,
+            )
+
+            content = response.choices[0].message.content
+            parsed = json.loads(_strip_json_fences(content))
+            return TypeAdapter(schema).validate_python(parsed)
+        except (json.JSONDecodeError, ValueError) as exc:
+            raise LLMResponseError("LLM returned invalid analysis JSON.") from exc
+        except Exception as exc:
+            if not _is_transient_llm_error(exc):
+                raise
+
+            last_transient_error = exc
+            status_code = _status_code_from_exception(exc)
+            logger.warning(
+                "Transient LLM provider failure on attempt %s/%s%s: %s",
+                attempt,
+                _MAX_LLM_ATTEMPTS,
+                f" (HTTP {status_code})" if status_code else "",
+                exc,
+            )
+            if attempt < _MAX_LLM_ATTEMPTS:
+                time.sleep(2 ** (attempt - 1))
+
+    raise LLMTransientError(
+        "The AI requirements analysis provider is temporarily unavailable. "
+        "Please retry the request."
+    ) from last_transient_error
 
 
 def _sync_segment(extracted_text: str, file_name: str) -> SegmentationResponse:
