@@ -147,7 +147,7 @@ class CohesionCouplingValidator(AbstractValidator):
                         severity='high',
                         category='cohesion',
                         element=cls.name,
-                        description=f"Very low cohesion detected (LCOM={lcom:.2f})",
+                        description="Very low cohesion detected",
                         suggestion="Methods share almost no attributes. Strong candidate for splitting into multiple classes."
                     )
                 elif lcom > 0.8:
@@ -156,7 +156,7 @@ class CohesionCouplingValidator(AbstractValidator):
                         severity='medium',
                         category='cohesion',
                         element=cls.name,
-                        description=f"Low cohesion detected (LCOM={lcom:.2f})",
+                        description="Low cohesion detected",
                         suggestion="Methods don't share many attributes. Consider splitting into multiple classes."
                     )
                 elif lcom > 0.6:
@@ -164,7 +164,7 @@ class CohesionCouplingValidator(AbstractValidator):
                         severity='low',
                         category='cohesion',
                         element=cls.name,
-                        description=f"Moderate cohesion (LCOM={lcom:.2f})",
+                        description="Moderate cohesion",
                         suggestion="Consider if this class has a single, well-defined responsibility."
                     )
 
