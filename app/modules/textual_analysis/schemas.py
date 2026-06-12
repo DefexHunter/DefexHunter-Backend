@@ -27,6 +27,7 @@ class RequirementIssue(BaseModel):
         "Scope risk",
     ]
     requirement_id: str
+    evaluation_reasoning: str = Field(..., description="Chain of thought explaining why this issue exists")
     flagged_phrase: str
     severity: Literal["low", "medium", "high"]
     explanation: str
@@ -40,6 +41,7 @@ class InconsistencyIssue(BaseModel):
     phrase_a: str
     requirement_id_b: str
     phrase_b: str
+    evaluation_reasoning: str = Field(..., description="Chain of thought explaining the inconsistency")
     severity: Literal["low", "medium", "high"]
     explanation: str
     suggested_rewrite: str
