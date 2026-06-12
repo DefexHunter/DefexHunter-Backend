@@ -18,6 +18,8 @@ IN_PROGRESS_SCAN_STATUSES = {
     "analyzing",
     "parsing",
 }
+
+
 def status_summary(status_value: str, *, ready_text: str) -> str:
     if status_value == "Ready":
         return ready_text
