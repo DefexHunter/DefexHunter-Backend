@@ -914,7 +914,7 @@ async def build_combined_report(
         fuzzy_analysis.result_json if fuzzy_analysis else None
     )
 
-    # â”€â”€ Readiness gate â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+    # ── Readiness gate ───────────────────────────────────────────────────────
     not_ready: list[str] = []
     if defect_section.status != "Ready":
         not_ready.append("Defect Prediction")
@@ -936,7 +936,7 @@ async def build_combined_report(
     generated_at = datetime.now(timezone.utc)
     project_payload = _project_payload(project)
 
-    # â”€â”€ Chapter data â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+    # ── Chapter data ──────────────────────────────────────────────────────────
     defect_insights = _defect_insights(
         section=defect_section,
         probability_bands=defect_section.summary.get("probability_bands")
@@ -994,7 +994,7 @@ async def build_combined_report(
     probability_bands = defect_section.summary.get("probability_bands") \
         or _count_probability_bands(defect_section.items)
 
-    # â”€â”€ derived counts used across all chapters â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+    # ── derived counts used across all chapters ──────────────────────────────
     total_files     = defect_section.summary.get("total_files") or metric_counts.get("total", 0)
     defective_files = int(defect_section.summary.get("defective_files") or 0)
     defect_ratio    = float(defect_section.summary.get("defect_ratio") or 0.0)
@@ -1014,12 +1014,12 @@ async def build_combined_report(
     overall_risk_score = _round(fuzzy_summary.get("overall_risk_score"))
     fl_label          = fl_risk_level.replace("_", " ").title()
 
-    # â”€â”€ overall risk classification used in the introduction â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+    # ── overall risk classification used in the introduction ─────────────────
     project_risk_label = _combined_risk_label(defect_ratio, max_prob, high_sca, total_sca_issues, fl_risk_level)
 
-    # â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-    # Chapter 1 â€” Introduction
-    # â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+    # ─────────────────────────────────────────────────────────────────────────
+    # Chapter 1 — Introduction
+    # ─────────────────────────────────────────────────────────────────────────
     ch1 = ReportChapter(
         number=1,
         title="Introduction",
@@ -1035,32 +1035,32 @@ async def build_combined_report(
         ),
         bullets=[
             # Purpose
-            "Purpose â€” This report is intended for developers, QA engineers, and technical "
+            "Purpose — This report is intended for developers, QA engineers, and technical "
             "project leads who need a single, authoritative picture of code health and risk "
             "before a release or code review cycle.",
 
             # What ML defect prediction does
-            "Defect Prediction (Chapter 2) â€” A trained ensemble model (Random Forest, "
-            "XGBoost, SVM) analyses code-complexity metrics â€” cyclomatic complexity, "
-            "Halstead volume, lines of code, branch count â€” and outputs a probability "
+            "Defect Prediction (Chapter 2) — A trained ensemble model (Random Forest, "
+            "XGBoost, SVM) analyses code-complexity metrics — cyclomatic complexity, "
+            "Halstead volume, lines of code, branch count — and outputs a probability "
             "between 0 and 1 that each file contains a latent defect. Files above 50% "
             "probability are flagged as high-risk and should be prioritised for testing.",
 
             # What SCA does
-            "Static Code Analysis (Chapter 3) â€” An automated scanner (CodeQL) inspects "
+            "Static Code Analysis (Chapter 3) — An automated scanner (CodeQL) inspects "
             "every file for known bug patterns, security vulnerabilities, and code-quality "
-            "violations. Each finding is classified by severity (critical â†’ low) and mapped "
+            "violations. Each finding is classified by severity (critical → low) and mapped "
             "to a CWE category so developers can understand the nature of the risk and act "
             "on it directly.",
 
             # What fuzzy logic does
-            "Fuzzy Logic Risk Assessment (Chapter 4) â€” A fuzzy inference engine combines "
+            "Fuzzy Logic Risk Assessment (Chapter 4) — A fuzzy inference engine combines "
             "the ML defect probability and the SCA alert severity for each file into a "
-            "single composite risk score (0â€“100). This cross-analysis step surfaces files "
+            "single composite risk score (0–100). This cross-analysis step surfaces files "
             "that look risky from both directions and may be missed by either tool alone.",
 
             # How to use this report
-            "How to use this report â€” Start with Chapter 4 to see the files with the "
+            "How to use this report — Start with Chapter 4 to see the files with the "
             "highest composite risk, then consult Chapter 2 for complexity context and "
             "Chapter 3 for the specific issues that need to be fixed.",
         ],
@@ -1070,9 +1070,9 @@ async def build_combined_report(
                 columns=["field", "value"],
                 rows=_dict_table_rows(
                     {
-                        "project_name":    project_payload.get("name") or "â€”",
-                        "repository":      project_payload.get("repo_full_name") or "â€”",
-                        "branch":          project_payload.get("branch") or "â€”",
+                        "project_name":    project_payload.get("name") or "—",
+                        "repository":      project_payload.get("repo_full_name") or "—",
+                        "branch":          project_payload.get("branch") or "—",
                         "commit":          _short_commit(project_payload.get("commit_sha")),
                         "report_generated": _format_datetime(generated_at),
                         "overall_risk":    project_risk_label,
@@ -1096,7 +1096,7 @@ async def build_combined_report(
                         "analysis": "Static Code Analysis",
                         "scope": f"{len(top_issue_files)} files with issues",
                         "headline_finding": (
-                            f"{total_sca_issues} findings â€” {high_sca} high/critical, "
+                            f"{total_sca_issues} findings — {high_sca} high/critical, "
                             f"{security_count} security-related"
                         ),
                     },
@@ -1113,9 +1113,9 @@ async def build_combined_report(
         ],
     )
 
-    # â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-    # Chapter 2 â€” Defect Prediction
-    # â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+    # ─────────────────────────────────────────────────────────────────────────
+    # Chapter 2 — Defect Prediction
+    # ─────────────────────────────────────────────────────────────────────────
     overall_defect_risk = _defect_overall_risk(defect_ratio, [max_prob])
     risk_verdict = {
         "Critical": "an immediate code-quality intervention is required before release",
@@ -1130,14 +1130,14 @@ async def build_combined_report(
         summary=(
             "Defect prediction uses an ensemble of machine-learning models trained on "
             "thousands of open-source projects. Each source file is represented by "
-            "software metrics â€” including McCabe cyclomatic complexity (how many independent "
+            "software metrics — including McCabe cyclomatic complexity (how many independent "
             "code paths exist), Halstead volume (a proxy for cognitive load), total lines of "
-            "code, and branch count â€” which the model uses to estimate the probability that "
+            "code, and branch count — which the model uses to estimate the probability that "
             "the file contains a latent defect. "
             f"For this project, {total_files} files were analysed. "
             f"{defective_files} ({_percent(defect_ratio)}) are predicted defective, "
             f"with the most at-risk file reaching {_percent(max_prob)} probability. "
-            f"Based on these figures, the overall defect risk is {overall_defect_risk} â€” "
+            f"Based on these figures, the overall defect risk is {overall_defect_risk} — "
             f"{risk_verdict}."
         ),
         bullets=_build_defect_bullets(
@@ -1197,8 +1197,8 @@ async def build_combined_report(
                     rows=[
                         {
                             "module_or_directory": r.get("area") or r.get("module_or_directory") or str(r),
-                            "files_flagged": r.get("items", "â€”"),
-                            "average_defect_probability": r.get("average_score", "â€”"),
+                            "files_flagged": r.get("items", "—"),
+                            "average_defect_probability": r.get("average_score", "—"),
                         }
                         for r in top_dir_rows[:8]
                     ],
@@ -1207,9 +1207,9 @@ async def build_combined_report(
         ],
     )
 
-    # â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-    # Chapter 3 â€” Static Code Analysis
-    # â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+    # ─────────────────────────────────────────────────────────────────────────
+    # Chapter 3 — Static Code Analysis
+    # ─────────────────────────────────────────────────────────────────────────
     top_cwe = sorted(cwe_counts.items(), key=lambda kv: kv[1], reverse=True)[:5]
     top_category = sorted(category_counts.items(), key=lambda kv: kv[1], reverse=True)[:5]
 
@@ -1220,8 +1220,8 @@ async def build_combined_report(
             "Static code analysis (SCA) inspects source code without executing it, "
             "searching for known bug patterns, security vulnerabilities, and code-quality "
             "violations using a curated rule library. Unlike runtime testing, SCA can "
-            "surface entire categories of defects â€” injection flaws, unsafe API calls, "
-            "resource leaks, dead code â€” that are difficult to trigger with conventional "
+            "surface entire categories of defects — injection flaws, unsafe API calls, "
+            "resource leaks, dead code — that are difficult to trigger with conventional "
             "test suites. "
             f"The scan of this project produced {total_sca_issues} finding(s) "
             f"across {len(top_issue_files)} file(s). "
@@ -1313,9 +1313,9 @@ async def build_combined_report(
         ],
     )
 
-    # â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-    # Chapter 4 â€” Fuzzy Logic Risk Assessment
-    # â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+    # ─────────────────────────────────────────────────────────────────────────
+    # Chapter 4 — Fuzzy Logic Risk Assessment
+    # ─────────────────────────────────────────────────────────────────────────
     very_high = risk_distribution.get("very_high_risk", 0) + risk_distribution.get("very_high", 0)
     high_fl   = risk_distribution.get("high_risk", 0) + risk_distribution.get("high", 0)
 
@@ -1337,7 +1337,7 @@ async def build_combined_report(
                 if very_high + high_fl else ""
             )
             + (
-                f" {outlier_count} statistical outlier(s) were identified â€” files whose "
+                f" {outlier_count} statistical outlier(s) were identified — files whose "
                 "combined score sits far above the project average and deserve immediate "
                 "individual review."
                 if outlier_count else ""
