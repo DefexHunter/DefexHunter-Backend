@@ -222,3 +222,45 @@ async def update_scan_failed(
         )
     )
     await session.commit()
+
+
+async def clone_scan(
+    session: AsyncSession,
+    *,
+    original_scan: ScanAnalysis,
+    new_project_id: uuid.UUID,
+    user_id: uuid.UUID | None = None,
+) -> ScanAnalysis:
+    """Clones a completed or risk-ready scan's results for a new project."""
+    cloned_scan = ScanAnalysis(
+        id=uuid.uuid4(),
+        user_id=user_id or original_scan.user_id,
+        project_id=new_project_id,
+        source=original_scan.source,
+        source_type=original_scan.source_type,
+        language=original_scan.language,
+        enable_llm=original_scan.enable_llm,
+        branch=original_scan.branch,
+        commit_sha=original_scan.commit_sha,
+        status=original_scan.status,
+        progress=original_scan.progress,
+        total_issues=original_scan.total_issues,
+        statistics=original_scan.statistics,
+        fuzzy_inputs=original_scan.fuzzy_inputs,
+        issues=original_scan.issues,
+        error_message=original_scan.error_message,
+        started_at=original_scan.started_at,
+        risk_ready_at=original_scan.risk_ready_at,
+        llm_completed_at=original_scan.llm_completed_at,
+        completed_at=original_scan.completed_at,
+        cache_metadata={
+            "cache_hit": True,
+            "db_source": "cloned_scan",
+            "cloned_from_scan_id": str(original_scan.id),
+        },
+    )
+    session.add(cloned_scan)
+    await session.commit()
+    await session.refresh(cloned_scan)
+    return cloned_scan
+
