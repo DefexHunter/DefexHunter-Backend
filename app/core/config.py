@@ -112,8 +112,10 @@ class Settings(BaseSettings):
 
     # Shared SCA / static-analysis runtime settings
     GITHUB_TOKEN: str = ""
-    OLLAMA_BASE_URL: str = "http://localhost:11434"
+    OLLAMA_BASE_URL: str = "https://ollama.com"
     OLLAMA_MODEL: str = "qwen3-coder:480b-cloud"
+    OLLAMA_API_KEY: str = ""
+
     CODEQL_THREADS: int = 0
     CODEQL_RAM: int = 6144
     LLM_MAX_WORKERS: int = 10
