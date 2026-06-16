@@ -8,8 +8,10 @@ import re
 from pathlib import Path
 
 import httpx
+from ollama import AsyncClient
 
 from app.core.config import settings
+
 
 logger = logging.getLogger("sca.llm")
 
@@ -20,7 +22,6 @@ _client_lock = asyncio.Lock()
 
 async def _get_client(base_url: str):
     global _client, _client_base_url
-
     normalized_base_url = base_url.rstrip("/")
     if not normalized_base_url:
         logger.warning("OLLAMA_BASE_URL is empty - LLM enrichment will be skipped")
@@ -28,11 +29,13 @@ async def _get_client(base_url: str):
 
     async with _client_lock:
         if _client is None or _client_base_url != normalized_base_url:
-            if _client is not None:
-                await _client.aclose()
-            _client = httpx.AsyncClient(
-                base_url=normalized_base_url,
-                timeout=httpx.Timeout(30.0, connect=5.0),
+            headers = {}
+            if settings.OLLAMA_API_KEY:
+                headers["Authorization"] = f"Bearer {settings.OLLAMA_API_KEY}"
+
+            _client = AsyncClient(
+                host=normalized_base_url,
+                headers=headers,
             )
             _client_base_url = normalized_base_url
         return _client
@@ -74,21 +77,21 @@ async def get_llm_explanation(issue: dict, code: str) -> str:
 
     try:
         prompt = _build_prompt(issue, code)
-        response = await client.post(
-            "/api/chat",
-            json={
-                "model": settings.OLLAMA_MODEL,
-                "messages": [{"role": "user", "content": prompt}],
-                "stream": False,
-                "options": {
-                    "temperature": 0.3,
-                    "num_predict": settings.LLM_MAX_TOKENS,
-                },
+        response = await client.chat(
+            model=settings.OLLAMA_MODEL,
+            messages=[{"role": "user", "content": prompt}],
+            options={
+                "temperature": 0.3,
+                "num_predict": settings.LLM_MAX_TOKENS,
             },
         )
-        response.raise_for_status()
-        payload = response.json()
-        content = payload.get("message", {}).get("content", "")
+        if hasattr(response, "message") and hasattr(response.message, "content"):
+            content = response.message.content
+        elif isinstance(response, dict):
+            content = response.get("message", {}).get("content", "")
+        else:
+            content = str(response)
+
         if not content:
             return "[!] LLM service error: empty response from Ollama"
         return content
@@ -101,9 +104,9 @@ async def close_llm_client() -> None:
     global _client, _client_base_url
     async with _client_lock:
         if _client is not None:
-            await _client.aclose()
             _client = None
             _client_base_url = None
+
 
 
 def _parse_llm_response(response: str) -> dict:

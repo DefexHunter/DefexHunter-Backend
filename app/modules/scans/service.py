@@ -44,18 +44,41 @@ async def start_scan(
         branch=body.branch,
         commit_sha=body.commit_sha,
     )
-    if reusable_scan and (
-        reusable_scan.status in {"risk_ready", "llm_enriching", "completed"}
-        or is_scan_active(reusable_scan.id)
-    ):
-        if body.project_id and reusable_scan.project_id is None:
-            reusable_scan.project_id = body.project_id
-            await db.commit()
-        return ScanCreatedResponse(
-            scan_id=reusable_scan.id,
-            status=reusable_scan.status,
-            message="Matching scan already exists for this commit.",
-        )
+    if reusable_scan:
+        is_same_or_unassigned = reusable_scan.project_id == body.project_id or reusable_scan.project_id is None
+        is_completed_or_ready = reusable_scan.status in {"risk_ready", "llm_enriching", "completed"}
+        is_active = is_scan_active(reusable_scan.id)
+
+        if is_same_or_unassigned and (is_completed_or_ready or is_active):
+            if body.project_id and reusable_scan.project_id is None:
+                reusable_scan.project_id = body.project_id
+                await db.commit()
+            
+            message = (
+                "Matching scan already exists for this commit."
+                if is_completed_or_ready
+                else "Matching scan already exists and is in progress."
+            )
+            return ScanCreatedResponse(
+                scan_id=reusable_scan.id,
+                status=reusable_scan.status,
+                message=message,
+            )
+
+        elif is_completed_or_ready:
+            # Belongs to a different project -> Clone it
+            cloned_scan = await repository.clone_scan(
+                db,
+                original_scan=reusable_scan,
+                new_project_id=body.project_id,
+            )
+            return ScanCreatedResponse(
+                scan_id=cloned_scan.id,
+                status=cloned_scan.status,
+                message="Scan results loaded from cache for this commit.",
+            )
+
+
 
     scan = await repository.create_scan(
         db,
