@@ -1,1 +1,0 @@
-"""XMI parser tests"""
