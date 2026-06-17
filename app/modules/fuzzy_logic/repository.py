@@ -55,6 +55,20 @@ async def get_latest_for_project(
     return result.scalar_one_or_none()
 
 
+async def get_latest_any_for_project(
+    db: AsyncSession,
+    *,
+    project_id: uuid.UUID,
+) -> FuzzyLogicAnalysis | None:
+    result = await db.execute(
+        select(FuzzyLogicAnalysis)
+        .where(FuzzyLogicAnalysis.project_id == project_id)
+        .order_by(FuzzyLogicAnalysis.updated_at.desc())
+        .limit(1)
+    )
+    return result.scalar_one_or_none()
+
+
 async def upsert_for_project_snapshot(
     db: AsyncSession,
     *,
