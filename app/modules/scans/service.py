@@ -19,6 +19,9 @@ from app.modules.scans.schemas import (
 )
 from app.modules.static_analysis.languages import LANGUAGE_CONFIG
 
+_READY_SCAN_STATUSES = {"risk_ready", "llm_enriching", "completed"}
+_LLM_ANALYSIS_FIELDS = ("summary", "classification", "fix")
+
 
 async def start_scan(
     *,
@@ -46,14 +49,15 @@ async def start_scan(
     )
     if reusable_scan:
         is_same_or_unassigned = reusable_scan.project_id == body.project_id or reusable_scan.project_id is None
-        is_completed_or_ready = reusable_scan.status in {"risk_ready", "llm_enriching", "completed"}
+        is_completed_or_ready = reusable_scan.status in _READY_SCAN_STATUSES
         is_active = is_scan_active(reusable_scan.id)
+        has_required_llm_analysis = _has_required_llm_analysis(reusable_scan)
 
-        if is_same_or_unassigned and (is_completed_or_ready or is_active):
+        if is_same_or_unassigned and ((is_completed_or_ready and has_required_llm_analysis) or is_active):
             if body.project_id and reusable_scan.project_id is None:
                 reusable_scan.project_id = body.project_id
                 await db.commit()
-            
+
             message = (
                 "Matching scan already exists for this commit."
                 if is_completed_or_ready
@@ -65,7 +69,7 @@ async def start_scan(
                 message=message,
             )
 
-        elif is_completed_or_ready:
+        elif is_completed_or_ready and has_required_llm_analysis:
             # Belongs to a different project -> Clone it
             cloned_scan = await repository.clone_scan(
                 db,
@@ -77,8 +81,6 @@ async def start_scan(
                 status=cloned_scan.status,
                 message="Scan results loaded from cache for this commit.",
             )
-
-
 
     scan = await repository.create_scan(
         db,
@@ -107,6 +109,34 @@ async def start_scan(
         scan_id=scan.id,
         status="queued",
         message="Scan started. Poll GET /scan/{scan_id} for progress.",
+    )
+
+
+def _has_required_llm_analysis(scan: ScanAnalysis) -> bool:
+    if not scan.enable_llm:
+        return True
+    if scan.total_issues == 0 or scan.issues == []:
+        return True
+    if not isinstance(scan.issues, list):
+        return False
+
+    return all(_issue_has_required_llm_analysis(issue) for issue in scan.issues)
+
+
+def _issue_has_required_llm_analysis(issue: object) -> bool:
+    if not isinstance(issue, dict):
+        return False
+
+    analysis = issue.get("llm_analysis")
+    if not isinstance(analysis, dict):
+        return False
+
+    if not str(issue.get("code", "")).strip():
+        return True
+
+    return any(
+        str(analysis.get(field, "")).strip()
+        for field in _LLM_ANALYSIS_FIELDS
     )
 
 
