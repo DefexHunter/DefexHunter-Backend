@@ -24,6 +24,7 @@ from app.modules.dashboard.schemas import (
     DashboardProjectsResponse,
     DashboardStepStatus,
     DashboardWorkflow,
+    LatestProjectPredictionResult,
     LatestMlPredictionSummary,
 )
 
@@ -118,6 +119,57 @@ async def get_latest_ml_prediction_summary(
         defect_ratio=analysis.defect_ratio,
         generated_at=analysis.updated_at,
         predictions_available=bool((analysis.result_json or {}).get("predictions")),
+    )
+
+
+async def get_latest_project_prediction_result(
+    *,
+    db: AsyncSession,
+    current_user: User,
+    project_id: uuid.UUID,
+) -> LatestProjectPredictionResult:
+    project = await project_repository.get_by_id(db, project_id, current_user.id)
+    if project is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Project not found.",
+        )
+
+    analysis = await prediction_repository.get_latest_for_project(
+        db,
+        project_id=project.id,
+    )
+    if analysis is None:
+        return LatestProjectPredictionResult(
+            project_id=str(project.id),
+            current_commit_sha=project.last_commit_sha,
+            status="not_started",
+            summary={
+                "total_files": 0,
+                "defective_files": 0,
+                "clean_files": 0,
+                "defect_ratio": 0.0,
+            },
+        )
+
+    result_json = analysis.result_json or {}
+    predictions = result_json.get("predictions") or []
+    is_current = analysis.commit_sha == project.last_commit_sha
+    return LatestProjectPredictionResult(
+        project_id=str(project.id),
+        commit_sha=analysis.commit_sha,
+        current_commit_sha=project.last_commit_sha,
+        is_current_commit=is_current,
+        status="ready" if is_current else "stale",
+        generated_at=analysis.updated_at,
+        model_info=None,
+        predictions=predictions,
+        summary={
+            "total_files": analysis.total_files,
+            "defective_files": analysis.defective_files,
+            "clean_files": max(analysis.total_files - analysis.defective_files, 0),
+            "defect_ratio": analysis.defect_ratio,
+        },
     )
 
 
@@ -244,6 +296,7 @@ def _metrics_step(project: Project, rows: list[FileMetrics]) -> DashboardStepSta
         updated_at=max((row.created_at for row in relevant), default=None),
         progress_percent=round(((completed + len(failed)) / total) * 100) if total else 0,
         error_message="; ".join(row.error_message for row in failed if row.error_message) or None,
+        artifact_id=latest_commit,
         artifact_available=completed > 0,
     )
 
@@ -348,6 +401,11 @@ def _report_step(
     fuzzy: FuzzyLogicAnalysis | None,
 ) -> DashboardStepStatus:
     ready = all(step.status == "ready" for step in (prediction, sca, risk))
+    missing = [
+        step.label
+        for step in (prediction, sca, risk)
+        if step.status != "ready"
+    ]
     return DashboardStepStatus(
         status="ready" if ready else _first_blocking_status(prediction, sca, risk),
         label="Combined report available" if ready else "Combined report not ready",
@@ -357,6 +415,7 @@ def _report_step(
         completed_at=fuzzy.updated_at if ready and fuzzy else None,
         updated_at=fuzzy.updated_at if fuzzy else None,
         progress_percent=100 if ready else 0,
+        error_message=None if ready else "Missing report prerequisites: " + ", ".join(missing),
         artifact_available=ready,
     )
 

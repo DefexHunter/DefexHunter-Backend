@@ -5,6 +5,8 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
+from app.modules.defect_prediction.schemas import EnsembleModelInfo, FilePrediction
+
 
 WorkflowStepStatus = Literal[
     "not_started",
@@ -110,3 +112,16 @@ class LatestMlPredictionSummary(BaseModel):
     generated_at: datetime | None = None
     error_message: str | None = None
     predictions_available: bool = False
+
+
+class LatestProjectPredictionResult(BaseModel):
+    project_id: str
+    commit_sha: str | None = None
+    current_commit_sha: str | None = None
+    is_current_commit: bool = False
+    status: WorkflowStepStatus
+    generated_at: datetime | None = None
+    error_message: str | None = None
+    model_info: EnsembleModelInfo | None = None
+    predictions: list[FilePrediction] = Field(default_factory=list)
+    summary: dict[str, int | float] = Field(default_factory=dict)
