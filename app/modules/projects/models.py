@@ -77,6 +77,11 @@ class Project(Base):
         back_populates="project",
         cascade="all, delete-orphan",
     )
+    defect_prediction_analyses = relationship(
+        "DefectPredictionAnalysis",
+        back_populates="project",
+        cascade="all, delete-orphan",
+    )
     scan_analyses = relationship(
         "ScanAnalysis",
         back_populates="project",

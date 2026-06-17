@@ -2,8 +2,7 @@
 
 import uuid
 
-from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, Request, UploadFile, status
-from sqlalchemy import select
+from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, Header, HTTPException, Request, UploadFile, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.dependencies import get_db
@@ -28,18 +27,53 @@ from app.modules.projects.schemas import (
     ProjectRead,
     ProjectRiskAssessmentResponse,
     ProjectFileContentResponse,
+    ProjectScanRunRequest,
     SectionStatusResponse,
     LatestCommitResponse,
 )
-from app.modules.scans.schemas import ScanStatusResponse
-from app.modules.scans import repository as scan_repository
-from app.modules.fuzzy_logic import repository as fuzzy_logic_repository
-from app.modules.fuzzy_logic.models import FuzzyLogicAnalysis
+from app.modules.dashboard.schemas import (
+    DashboardProjectSummary,
+    LatestMlPredictionSummary,
+)
+from app.modules.dashboard import service as dashboard_service
+from app.modules.scans.schemas import ScanStatusResponse, ScanCreatedResponse, ScanRequest
+from app.modules.scans import service as scans_service
 from app.modules.textual_analysis import repository as requirements_repository
 from app.modules.textual_analysis.schemas import AnalysisReport
 from app.modules.textual_analysis.service import analyze_requirements_upload
 
 router = APIRouter()
+
+
+def _section_status_response(
+    project_id: uuid.UUID,
+    module: str,
+    step,
+) -> SectionStatusResponse:
+    display_status = {
+        "not_started": "Not Started",
+        "queued": "In Progress",
+        "running": "In Progress",
+        "ready": "Ready",
+        "failed": "Failed",
+        "stale": "Ready",
+    }[step.status]
+    return SectionStatusResponse(
+        status=display_status,
+        commit_sha=step.commit_sha,
+        project_id=project_id,
+        module=module,
+        status_code=step.status,
+        current_commit_sha=step.current_commit_sha,
+        is_current_commit=step.is_current_commit,
+        started_at=step.started_at,
+        completed_at=step.completed_at,
+        updated_at=step.updated_at,
+        progress_percent=step.progress_percent,
+        error_message=step.error_message,
+        artifact_id=step.artifact_id,
+        artifact_available=step.artifact_available,
+    )
 
 
 @router.get(
@@ -355,6 +389,49 @@ async def analyze_project(
     )
 
 
+@router.post(
+    "/{project_id}/sca/run",
+    response_model=ScanCreatedResponse,
+    status_code=status.HTTP_202_ACCEPTED,
+    summary="Run static code analysis for a project",
+)
+async def run_project_sca_scan(
+    project_id: uuid.UUID,
+    body: ProjectScanRunRequest,
+    request: Request,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+    x_github_token: str | None = Header(default=None, alias="X-GitHub-Token"),
+):
+    project = await service.get_project(db, current_user, project_id)
+    
+    # Map to the scans service ScanRequest
+    scan_req = ScanRequest(
+        source=project.repo_full_name,
+        source_type="github",
+        language=body.language,
+        enable_llm=body.enable_llm,
+        llm_workers=body.llm_workers,
+        branch=project.branch,
+        commit_sha=project.last_commit_sha,
+        project_id=project_id,
+    )
+
+    # Get github token
+    github_token = x_github_token
+    if not github_token:
+        from app.modules.auth.dependencies import inject_user_github_token
+        headers = dict(request.headers)
+        await inject_user_github_token(headers)
+        github_token = headers.get("x-github-token")
+
+    return await scans_service.start_scan(
+        db=db,
+        body=scan_req,
+        github_token=github_token,
+    )
+
+
 @router.get(
     "/{project_id}/sca/latest",
     response_model=ScanStatusResponse,
@@ -388,19 +465,46 @@ async def get_metrics_status_section(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    project = await service.get_project(db, current_user, project_id)
-    counts = await repository.get_status_counts(db, project_id)
-    
-    total = counts["total"]
-    pending = counts["PENDING"]
-    
-    if total == 0:
-        return SectionStatusResponse(status="Not Started", commit_sha=None)
-    
-    if pending > 0:
-        return SectionStatusResponse(status="In Progress", commit_sha=project.last_commit_sha)
-        
-    return SectionStatusResponse(status="Ready", commit_sha=project.last_commit_sha)
+    summary = await dashboard_service.get_project_workflow_status(
+        db=db,
+        current_user=current_user,
+        project_id=project_id,
+    )
+    return _section_status_response(project_id, "metrics", summary.workflow.steps["metrics"])
+
+
+@router.get(
+    "/{project_id}/workflow-status",
+    response_model=DashboardProjectSummary,
+    summary="Get dashboard workflow status for one project",
+)
+async def get_project_workflow_status(
+    project_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    return await dashboard_service.get_project_workflow_status(
+        db=db,
+        current_user=current_user,
+        project_id=project_id,
+    )
+
+
+@router.get(
+    "/{project_id}/ml/latest",
+    response_model=LatestMlPredictionSummary,
+    summary="Get latest saved ML prediction summary for a project",
+)
+async def get_project_latest_ml_prediction(
+    project_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    return await dashboard_service.get_latest_ml_prediction_summary(
+        db=db,
+        current_user=current_user,
+        project_id=project_id,
+    )
 
 
 @router.get(
@@ -413,16 +517,12 @@ async def get_ml_status_section(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    project = await service.get_project(db, current_user, project_id)
-    counts = await repository.get_status_counts(db, project_id)
-    
-    if counts["total"] == 0:
-        return SectionStatusResponse(status="Not Started", commit_sha=None)
-        
-    if counts["PENDING"] > 0:
-        return SectionStatusResponse(status="In Progress", commit_sha=project.last_commit_sha)
-        
-    return SectionStatusResponse(status="Ready", commit_sha=project.last_commit_sha)
+    summary = await dashboard_service.get_project_workflow_status(
+        db=db,
+        current_user=current_user,
+        project_id=project_id,
+    )
+    return _section_status_response(project_id, "ml", summary.workflow.steps["ml"])
 
 
 @router.get(
@@ -435,19 +535,12 @@ async def get_sca_status_section(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    await service.get_project(db, current_user, project_id)
-    scan = await scan_repository.get_latest_scan_by_project(db, project_id)
-    
-    if not scan:
-        return SectionStatusResponse(status="Not Started", commit_sha=None)
-        
-    if scan.status == "failed":
-        return SectionStatusResponse(status="Failed", commit_sha=scan.commit_sha)
-        
-    if scan.status in ["completed", "risk_ready", "llm_enriching"]:
-        return SectionStatusResponse(status="Ready", commit_sha=scan.commit_sha)
-        
-    return SectionStatusResponse(status="In Progress", commit_sha=scan.commit_sha)
+    summary = await dashboard_service.get_project_workflow_status(
+        db=db,
+        current_user=current_user,
+        project_id=project_id,
+    )
+    return _section_status_response(project_id, "sca", summary.workflow.steps["sca"])
 
 
 @router.get(
@@ -460,20 +553,12 @@ async def get_analysis_status_section(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    await service.get_project(db, current_user, project_id)
-    
-    result = await db.execute(
-        select(FuzzyLogicAnalysis)
-        .where(FuzzyLogicAnalysis.project_id == project_id)
-        .order_by(FuzzyLogicAnalysis.updated_at.desc())
-        .limit(1)
+    summary = await dashboard_service.get_project_workflow_status(
+        db=db,
+        current_user=current_user,
+        project_id=project_id,
     )
-    analysis = result.scalar_one_or_none()
-    
-    if not analysis:
-        return SectionStatusResponse(status="Not Started", commit_sha=None)
-        
-    return SectionStatusResponse(status="Ready", commit_sha=analysis.commit_sha)
+    return _section_status_response(project_id, "analysis", summary.workflow.steps["risk"])
 
 
 @router.get(
