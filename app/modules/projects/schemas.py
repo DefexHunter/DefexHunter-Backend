@@ -226,6 +226,33 @@ class SectionStatusResponse(BaseModel):
         None,
         description="The commit SHA associated with this analysis section.",
     )
+    project_id: uuid.UUID | None = None
+    module: str | None = Field(
+        None,
+        description="metrics, ml, sca, or analysis",
+    )
+    status_code: str | None = Field(
+        None,
+        description="not_started, queued, running, ready, failed, or stale",
+    )
+    current_commit_sha: str | None = None
+    is_current_commit: bool | None = None
+    started_at: datetime | None = None
+    completed_at: datetime | None = None
+    updated_at: datetime | None = None
+    progress_percent: int | None = Field(default=None, ge=0, le=100)
+    error_message: str | None = None
+    artifact_id: str | None = None
+    artifact_available: bool | None = None
+
+
+class ProjectScanRunRequest(BaseModel):
+    language: str | None = Field(
+        None,
+        description="Programming language (null = auto-detect)",
+    )
+    enable_llm: bool = True
+    llm_workers: int = Field(default=10, ge=1, le=50)
 
 
 class LatestCommitResponse(BaseModel):
