@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.security import decrypt_github_token
 from app.modules.auth.models import User
+from app.modules.defect_prediction import repository as prediction_repository
 from app.modules.defect_prediction.service import describe_model, predict_batch
 from app.modules.fuzzy_logic import repository as fuzzy_logic_repository
 from app.modules.fuzzy_logic.schemas import FileRiskInput, RiskAssessmentRequest
@@ -236,7 +237,7 @@ async def predict_project_defects(
     project_id: uuid.UUID,
     prediction_service: PredictionService,
 ) -> ProjectPredictionResponse:
-    await get_project(db, current_user, project_id)
+    project = await get_project(db, current_user, project_id)
 
     counts = await repository.get_status_counts(db, project_id)
     if counts["total"] == 0:
@@ -280,7 +281,15 @@ async def predict_project_defects(
             for row in completed_rows
         ],
     )
-    return ProjectPredictionResponse.model_validate(result)
+    response = ProjectPredictionResponse.model_validate(result)
+    await prediction_repository.upsert_for_project_commit(
+        db,
+        project_id=project_id,
+        commit_sha=project.last_commit_sha,
+        result_json=response.model_dump(mode="json"),
+    )
+    await db.commit()
+    return response
 
 
 async def start_project_analysis(
@@ -385,6 +394,12 @@ async def assess_project_risk(
             PredictionInput(file_path=row.file_path, metrics=row.metrics_json)
             for row in completed_rows
         ],
+    )
+    await prediction_repository.upsert_for_project_commit(
+        db,
+        project_id=project_id,
+        commit_sha=project.last_commit_sha,
+        result_json=ml_result,
     )
 
     sca_per_file: dict[str, dict[str, float]] = {}
@@ -522,4 +537,3 @@ async def get_project_file_content(
         content_base64=content_base64 if is_binary else None,
         is_binary=is_binary,
     )
-
