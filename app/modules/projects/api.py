@@ -33,6 +33,7 @@ from app.modules.projects.schemas import (
 )
 from app.modules.dashboard.schemas import (
     DashboardProjectSummary,
+    LatestProjectPredictionResult,
     LatestMlPredictionSummary,
 )
 from app.modules.dashboard import service as dashboard_service
@@ -501,6 +502,23 @@ async def get_project_latest_ml_prediction(
     current_user: User = Depends(get_current_user),
 ):
     return await dashboard_service.get_latest_ml_prediction_summary(
+        db=db,
+        current_user=current_user,
+        project_id=project_id,
+    )
+
+
+@router.get(
+    "/{project_id}/predictions/latest",
+    response_model=LatestProjectPredictionResult,
+    summary="Get latest saved ML prediction rows for a project",
+)
+async def get_project_latest_prediction_results(
+    project_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    return await dashboard_service.get_latest_project_prediction_result(
         db=db,
         current_user=current_user,
         project_id=project_id,
