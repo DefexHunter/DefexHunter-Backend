@@ -54,7 +54,7 @@ async def export_combined_report(
         prediction_service=request.app.state.prediction_service,
     )
     export_format = format.lower().strip()
-    filename = _filename(f"{report.project.get('name') or 'project'}-combined-report")
+    filename = _filename(f"{_repo_name(report.project)}-report")
 
     if export_format == "pdf":
         return Response(
@@ -83,4 +83,16 @@ async def export_combined_report(
 
 def _filename(value: str) -> str:
     normalized = re.sub(r"[^a-zA-Z0-9._-]+", "-", value.strip()).strip("-")
-    return normalized or "combined-report"
+    return normalized or "report"
+
+
+def _repo_name(project: dict) -> str:
+    repo_full_name = str(project.get("repo_full_name") or "").strip().rstrip("/")
+    if repo_full_name:
+        repo_path = re.sub(r"^https?://", "", repo_full_name)
+        repo_path = re.sub(r"^github\.com/", "", repo_path, flags=re.IGNORECASE)
+        repo_name = repo_path.split("/")[-1].removesuffix(".git").strip()
+        if repo_name:
+            return repo_name
+
+    return str(project.get("name") or "project").strip()
