@@ -1,18 +1,13 @@
 """
 JM1 Metrics Extraction Module
 
-Extracts all 21 JM1 defect-prediction metrics at both function-level and file-level
+Extracts all 35 JM1 defect-prediction metrics at both function-level and file-level
 for any programming language, using Lizard (function detection + CCN), Pygments
 (tokenization for Halstead + LOC classification), and optional CodeQL queries
 (for accurate essential/design complexity).
 
 Metrics extracted:
-    LOC_BLANK, BRANCH_COUNT, LOC_CODE_AND_COMMENT, LOC_COMMENTS,
-    CYCLOMATIC_COMPLEXITY, DESIGN_COMPLEXITY, ESSENTIAL_COMPLEXITY,
-    LOC_EXECUTABLE, HALSTEAD_CONTENT, HALSTEAD_DIFFICULTY, HALSTEAD_EFFORT,
-    HALSTEAD_ERROR_EST, HALSTEAD_LENGTH, HALSTEAD_LEVEL, HALSTEAD_PROG_TIME,
-    HALSTEAD_VOLUME, NUM_OPERANDS, NUM_OPERATORS, NUM_UNIQUE_OPERANDS,
-    NUM_UNIQUE_OPERATORS, LOC_TOTAL
+    the 35-field JM1 model contract, plus LOC_BLANK as a stored extra metric.
 
 Supports parallelized extraction via ProcessPoolExecutor (file-level) and
 ThreadPoolExecutor (per-file tool concurrency).
@@ -25,6 +20,7 @@ from .complexity_estimator import estimate_essential_complexity, estimate_design
 from .aggregator import aggregate_file_metrics, aggregate_repo_summary, merge_with_pydriller, normalize_path
 from .parallel import ParallelAnalyzer, analyze_single_file, FileResult
 from .output_formatter import format_output, write_json, print_summary
+from .contract import JM1_FEATURES, EXTRA_STORED_METRICS
 
 __all__ = [
     "extract_functions", "FunctionInfo",
@@ -34,5 +30,6 @@ __all__ = [
     "aggregate_file_metrics", "aggregate_repo_summary", "merge_with_pydriller", "normalize_path",
     "ParallelAnalyzer", "analyze_single_file", "FileResult",
     "format_output", "write_json", "print_summary",
+    "JM1_FEATURES", "EXTRA_STORED_METRICS",
 ]
 
