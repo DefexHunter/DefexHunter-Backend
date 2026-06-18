@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field
 class FileMetricsInput(BaseModel):
     file_path: str = Field(..., description="Relative path of the source file")
     metrics: dict[str, Any] = Field(
-        ..., description="JM1 metrics dict (keys are the 21 JM1 feature names)"
+        ..., description="JM1 metrics dict (keys include the 35 JM1 feature names)"
     )
 
 
@@ -46,7 +46,7 @@ class EnsembleModelInfo(BaseModel):
     rf_model_type: str
     xgb_model_type: str
     svm_model_type: str
-    feature_names: list[str] = Field(..., description="Ordered list of 21 JM1 input features")
+    feature_names: list[str] = Field(..., description="Ordered list of 35 JM1 input features")
     n_features: int
     ensemble_weights: dict[str, float]
     ensemble_path: str

@@ -21,33 +21,9 @@ from typing import Any
 
 import numpy as np
 
-logger = logging.getLogger("ml.predictor")
+from app.modules.metrics.jm1.contract import JM1_FEATURES
 
-# The 21 JM1 feature names in the exact order they were used during training.
-# Incoming metrics dicts are mapped to this order; missing keys default to 0.
-JM1_FEATURES = [
-    "LOC_BLANK",
-    "BRANCH_COUNT",
-    "LOC_CODE_AND_COMMENT",
-    "LOC_COMMENTS",
-    "CYCLOMATIC_COMPLEXITY",
-    "DESIGN_COMPLEXITY",
-    "ESSENTIAL_COMPLEXITY",
-    "LOC_EXECUTABLE",
-    "HALSTEAD_CONTENT",
-    "HALSTEAD_DIFFICULTY",
-    "HALSTEAD_EFFORT",
-    "HALSTEAD_ERROR_EST",
-    "HALSTEAD_LENGTH",
-    "HALSTEAD_LEVEL",
-    "HALSTEAD_PROG_TIME",
-    "HALSTEAD_VOLUME",
-    "NUM_OPERANDS",
-    "NUM_OPERATORS",
-    "NUM_UNIQUE_OPERANDS",
-    "NUM_UNIQUE_OPERATORS",
-    "LOC_TOTAL",
-]
+logger = logging.getLogger("ml.predictor")
 
 # Required keys inside the ensemble pickle dict
 _REQUIRED_KEYS = {"rf_model", "xgb_model", "svm_model", "best_features", "imputer", "scaler"}
@@ -101,7 +77,7 @@ def load_ensemble(ensemble_path: str) -> dict[str, Any]:
 
 
 def _build_feature_matrix(metrics_list: list[dict]) -> np.ndarray:
-    """Convert a list of JM1 metrics dicts into a (n_files, 21) float64 matrix.
+    """Convert a list of JM1 metrics dicts into a (n_files, 35) float64 matrix.
 
     Missing or None values default to 0.0.
     """

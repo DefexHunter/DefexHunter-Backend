@@ -11,6 +11,7 @@ import math
 import os
 from typing import List, Dict
 
+from .contract import EXTRA_STORED_METRICS, JM1_FEATURES, safe_div
 from .parallel import FileResult
 
 
@@ -71,15 +72,7 @@ def aggregate_repo_summary(
         }
 
     # Aggregate JM1 fields
-    jm1_fields = [
-        "LOC_BLANK", "BRANCH_COUNT", "LOC_CODE_AND_COMMENT", "LOC_COMMENTS",
-        "CYCLOMATIC_COMPLEXITY", "DESIGN_COMPLEXITY", "ESSENTIAL_COMPLEXITY",
-        "LOC_EXECUTABLE", "HALSTEAD_CONTENT", "HALSTEAD_DIFFICULTY",
-        "HALSTEAD_EFFORT", "HALSTEAD_ERROR_EST", "HALSTEAD_LENGTH",
-        "HALSTEAD_LEVEL", "HALSTEAD_PROG_TIME", "HALSTEAD_VOLUME",
-        "NUM_OPERANDS", "NUM_OPERATORS", "NUM_UNIQUE_OPERANDS",
-        "NUM_UNIQUE_OPERATORS", "LOC_TOTAL",
-    ]
+    jm1_fields = EXTRA_STORED_METRICS + JM1_FEATURES
 
     # Function-level aggregates
     func_totals = {}
@@ -208,6 +201,9 @@ def _aggregate_from_functions(filepath: str, func_metrics: List[dict]) -> dict:
     jm1_sum_fields = [
         "LOC_BLANK", "LOC_CODE_AND_COMMENT", "LOC_COMMENTS",
         "LOC_EXECUTABLE", "LOC_TOTAL", "NUM_OPERANDS", "NUM_OPERATORS",
+        "CALL_PAIRS", "CONDITION_COUNT", "DECISION_COUNT", "EDGE_COUNT",
+        "MODIFIED_CONDITION_COUNT", "MULTIPLE_CONDITION_COUNT", "NODE_COUNT",
+        "NUMBER_OF_LINES", "PARAMETER_COUNT",
     ]
 
     result = {"file_path": filepath, "num_functions": len(func_metrics)}
@@ -221,6 +217,23 @@ def _aggregate_from_functions(filepath: str, func_metrics: List[dict]) -> dict:
     result["ESSENTIAL_COMPLEXITY"] = sum(fm.get("ESSENTIAL_COMPLEXITY", 0) for fm in func_metrics)
     result["DESIGN_COMPLEXITY"] = sum(fm.get("DESIGN_COMPLEXITY", 0) for fm in func_metrics)
     result["BRANCH_COUNT"] = sum(fm.get("BRANCH_COUNT", 0) for fm in func_metrics)
+    result["CYCLOMATIC_DENSITY"] = round(
+        safe_div(result["CYCLOMATIC_COMPLEXITY"], result["LOC_EXECUTABLE"]), 6
+    )
+    result["DESIGN_DENSITY"] = round(
+        safe_div(result["DESIGN_COMPLEXITY"], result["CYCLOMATIC_COMPLEXITY"]), 6
+    )
+    result["ESSENTIAL_DENSITY"] = round(
+        safe_div(result["ESSENTIAL_COMPLEXITY"], result["CYCLOMATIC_COMPLEXITY"]), 6
+    )
+    result["MAINTENANCE_SEVERITY"] = result["ESSENTIAL_DENSITY"]
+    result["NORMALIZED_CYLOMATIC_COMPLEXITY"] = round(
+        safe_div(result["CYCLOMATIC_COMPLEXITY"], result["LOC_TOTAL"]), 6
+    )
+    result["PERCENT_COMMENTS"] = round(
+        safe_div(result["LOC_COMMENTS"] + result["LOC_CODE_AND_COMMENT"], result["LOC_TOTAL"]) * 100.0,
+        6,
+    )
 
     # Halstead: sum primitives, recompute derived
     total_N1 = sum(fm.get("NUM_OPERATORS", 0) for fm in func_metrics)

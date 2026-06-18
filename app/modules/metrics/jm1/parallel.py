@@ -26,6 +26,7 @@ from .complexity_estimator import (
     estimate_essential_complexity, estimate_design_complexity,
     compute_branch_count,
 )
+from .contract import build_jm1_contract_metrics
 
 logger = logging.getLogger(__name__)
 
@@ -65,6 +66,21 @@ class FunctionMetrics:
     NUM_UNIQUE_OPERANDS: int = 0
     NUM_UNIQUE_OPERATORS: int = 0
     LOC_TOTAL: int = 0
+    CALL_PAIRS: int = 0
+    CONDITION_COUNT: int = 0
+    CYCLOMATIC_DENSITY: float = 0.0
+    DECISION_COUNT: int = 0
+    DESIGN_DENSITY: float = 0.0
+    EDGE_COUNT: int = 0
+    ESSENTIAL_DENSITY: float = 0.0
+    MAINTENANCE_SEVERITY: float = 0.0
+    MODIFIED_CONDITION_COUNT: int = 0
+    MULTIPLE_CONDITION_COUNT: int = 0
+    NODE_COUNT: int = 0
+    NORMALIZED_CYLOMATIC_COMPLEXITY: float = 0.0
+    NUMBER_OF_LINES: int = 0
+    PARAMETER_COUNT: int = 0
+    PERCENT_COMMENTS: float = 0.0
 
     def to_dict(self) -> dict:
         return {
@@ -94,6 +110,23 @@ class FunctionMetrics:
             "NUM_UNIQUE_OPERANDS": self.NUM_UNIQUE_OPERANDS,
             "NUM_UNIQUE_OPERATORS": self.NUM_UNIQUE_OPERATORS,
             "LOC_TOTAL": self.LOC_TOTAL,
+            "CALL_PAIRS": self.CALL_PAIRS,
+            "CONDITION_COUNT": self.CONDITION_COUNT,
+            "CYCLOMATIC_DENSITY": round(self.CYCLOMATIC_DENSITY, 6),
+            "DECISION_COUNT": self.DECISION_COUNT,
+            "DESIGN_DENSITY": round(self.DESIGN_DENSITY, 6),
+            "EDGE_COUNT": self.EDGE_COUNT,
+            "ESSENTIAL_DENSITY": round(self.ESSENTIAL_DENSITY, 6),
+            "MAINTENANCE_SEVERITY": round(self.MAINTENANCE_SEVERITY, 6),
+            "MODIFIED_CONDITION_COUNT": self.MODIFIED_CONDITION_COUNT,
+            "MULTIPLE_CONDITION_COUNT": self.MULTIPLE_CONDITION_COUNT,
+            "NODE_COUNT": self.NODE_COUNT,
+            "NORMALIZED_CYLOMATIC_COMPLEXITY": round(
+                self.NORMALIZED_CYLOMATIC_COMPLEXITY, 6
+            ),
+            "NUMBER_OF_LINES": self.NUMBER_OF_LINES,
+            "PARAMETER_COUNT": self.PARAMETER_COUNT,
+            "PERCENT_COMMENTS": round(self.PERCENT_COMMENTS, 6),
         }
 
 
@@ -177,7 +210,7 @@ def analyze_single_file(filepath: str) -> FileResult:
 
     # Step 6: File-level aggregated metrics
     result.file_level_metrics = _build_file_level_metrics(
-        filepath, file_loc, file_halstead, functions, func_metrics_list
+        filepath, source, file_loc, file_halstead, functions, func_metrics_list
     )
 
     return result
@@ -188,7 +221,7 @@ def _compute_function_metrics(
     lexer,
     file_tokens: List[TokenInfo],
 ) -> FunctionMetrics:
-    """Compute all 21 JM1 metrics for a single function."""
+    """Compute the complete JM1 metric contract for a single function."""
 
     # LOC via Pygments on function source
     func_loc = classify_lines(func.source_code, lexer, func.file_path)
@@ -203,6 +236,19 @@ def _compute_function_metrics(
     ev = estimate_essential_complexity(func.source_code, lexer, ccn, func.language)
     iv = estimate_design_complexity(func.source_code, lexer, ccn, func.language)
     branch = compute_branch_count(ccn)
+
+    contract_metrics = build_jm1_contract_metrics(
+        source=func.source_code,
+        loc_code_and_comment=func_loc.loc_code_and_comment,
+        loc_comments=func_loc.loc_comments,
+        loc_executable=func_loc.loc_executable,
+        loc_total=func_loc.loc_total,
+        cyclomatic_complexity=ccn,
+        design_complexity=iv,
+        essential_complexity=ev,
+        parameter_count=func.parameter_count,
+        number_of_lines=len(func.source_code.splitlines()),
+    )
 
     return FunctionMetrics(
         function_name=func.name,
@@ -231,11 +277,27 @@ def _compute_function_metrics(
         NUM_UNIQUE_OPERANDS=func_halstead.num_unique_operands,
         NUM_UNIQUE_OPERATORS=func_halstead.num_unique_operators,
         LOC_TOTAL=func_loc.loc_total,
+        CALL_PAIRS=contract_metrics["CALL_PAIRS"],
+        CONDITION_COUNT=contract_metrics["CONDITION_COUNT"],
+        CYCLOMATIC_DENSITY=contract_metrics["CYCLOMATIC_DENSITY"],
+        DECISION_COUNT=contract_metrics["DECISION_COUNT"],
+        DESIGN_DENSITY=contract_metrics["DESIGN_DENSITY"],
+        EDGE_COUNT=contract_metrics["EDGE_COUNT"],
+        ESSENTIAL_DENSITY=contract_metrics["ESSENTIAL_DENSITY"],
+        MAINTENANCE_SEVERITY=contract_metrics["MAINTENANCE_SEVERITY"],
+        MODIFIED_CONDITION_COUNT=contract_metrics["MODIFIED_CONDITION_COUNT"],
+        MULTIPLE_CONDITION_COUNT=contract_metrics["MULTIPLE_CONDITION_COUNT"],
+        NODE_COUNT=contract_metrics["NODE_COUNT"],
+        NORMALIZED_CYLOMATIC_COMPLEXITY=contract_metrics["NORMALIZED_CYLOMATIC_COMPLEXITY"],
+        NUMBER_OF_LINES=contract_metrics["NUMBER_OF_LINES"],
+        PARAMETER_COUNT=contract_metrics["PARAMETER_COUNT"],
+        PERCENT_COMMENTS=contract_metrics["PERCENT_COMMENTS"],
     )
 
 
 def _build_file_level_metrics(
     filepath: str,
+    source: str,
     file_loc: LOCMetrics,
     file_halstead: HalsteadMetrics,
     functions: List[FunctionInfo],
@@ -246,6 +308,21 @@ def _build_file_level_metrics(
     total_ccn = sum(f.cyclomatic_complexity for f in functions)
     total_ev = sum(fm.get("ESSENTIAL_COMPLEXITY", 1) for fm in func_metrics_list) if func_metrics_list else 1
     total_iv = sum(fm.get("DESIGN_COMPLEXITY", 1) for fm in func_metrics_list) if func_metrics_list else 1
+    total_parameters = sum(f.parameter_count for f in functions)
+    number_of_lines = len(source.splitlines())
+
+    contract_metrics = build_jm1_contract_metrics(
+        source=source,
+        loc_code_and_comment=file_loc.loc_code_and_comment,
+        loc_comments=file_loc.loc_comments,
+        loc_executable=file_loc.loc_executable,
+        loc_total=file_loc.loc_total,
+        cyclomatic_complexity=total_ccn,
+        design_complexity=total_iv,
+        essential_complexity=total_ev,
+        parameter_count=total_parameters,
+        number_of_lines=number_of_lines,
+    )
 
     return {
         "file_path": filepath,
@@ -260,6 +337,7 @@ def _build_file_level_metrics(
         "LOC_EXECUTABLE": file_loc.loc_executable,
         **file_halstead.to_dict(),
         "LOC_TOTAL": file_loc.loc_total,
+        **contract_metrics,
         # Averages for file-level
         "avg_ccn_per_function": round(total_ccn / len(functions), 2) if functions else 0,
         "avg_halstead_volume_per_function": round(
