@@ -216,15 +216,20 @@ def _read_cached_analysis(issue: dict) -> dict | None:
         return None
     if not isinstance(payload, dict):
         return None
-    return {
+    analysis = {
         "summary": str(payload.get("summary", "")),
         "classification": str(payload.get("classification", "")),
         "fix": str(payload.get("fix", "")),
     }
+    if not _is_complete_analysis(analysis):
+        return None
+    return analysis
 
 
 def _write_cached_analysis(issue: dict, analysis: dict) -> None:
     if not settings.SCA_LLM_CACHE_ENABLED:
+        return
+    if not _is_complete_analysis(analysis):
         return
     path = _analysis_cache_path(issue)
     try:
@@ -232,6 +237,13 @@ def _write_cached_analysis(issue: dict, analysis: dict) -> None:
         path.write_text(json.dumps(analysis, ensure_ascii=False), encoding="utf-8")
     except Exception as exc:
         logger.debug("Could not write LLM cache entry: %s", exc)
+
+
+def _is_complete_analysis(analysis: dict) -> bool:
+    return all(
+        (text := str(analysis.get(field, "")).strip()) and not text.startswith("[!]")
+        for field in ("summary", "classification", "fix")
+    )
 
 
 async def enrich_issues_with_llm(
