@@ -134,10 +134,15 @@ def _issue_has_required_llm_analysis(issue: object) -> bool:
     if not str(issue.get("code", "")).strip():
         return True
 
-    return any(
-        str(analysis.get(field, "")).strip()
+    return all(
+        _is_successful_llm_field(analysis.get(field, ""))
         for field in _LLM_ANALYSIS_FIELDS
     )
+
+
+def _is_successful_llm_field(value: object) -> bool:
+    text = str(value).strip()
+    return bool(text) and not text.startswith("[!]")
 
 
 async def get_scan(*, db: AsyncSession, scan_id: uuid.UUID) -> ScanAnalysis | None:
