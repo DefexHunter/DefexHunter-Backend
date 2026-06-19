@@ -1,6 +1,9 @@
 """Public textual analysis service exports."""
 
+import uuid
+
 from fastapi import HTTPException, status
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 
@@ -11,6 +14,7 @@ from .extractor import (
     extract_text_from_excel,
     extract_text_from_pdf,
 )
+from . import repository
 from .schemas import AnalysisReport
 
 
@@ -50,8 +54,44 @@ async def analyze_requirements_upload(
 
     return await analyze_requirements(extracted_text, file_name)
 
+
+async def analyze_and_save_requirements_upload(
+    *,
+    db: AsyncSession,
+    project_id: uuid.UUID,
+    commit_sha: str,
+    file_name: str,
+    content: bytes,
+) -> AnalysisReport:
+    try:
+        result = await analyze_requirements_upload(
+            file_name=file_name,
+            content=content,
+        )
+    except Exception as exc:
+        await repository.save_failed(
+            db,
+            project_id=project_id,
+            commit_sha=commit_sha,
+            file_name=file_name,
+            error_message=str(getattr(exc, "detail", exc)),
+        )
+        await db.commit()
+        raise
+
+    await repository.save_success(
+        db,
+        project_id=project_id,
+        commit_sha=commit_sha,
+        file_name=file_name,
+        result_json=result.model_dump(mode="json"),
+    )
+    await db.commit()
+    return result
+
 __all__ = [
     "analyze_requirements",
+    "analyze_and_save_requirements_upload",
     "segment_requirements",
     "analyze_requirements_upload",
     "extract_text_from_csv",
