@@ -7,15 +7,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.dependencies import get_db
 from app.core.security import decrypt_github_token
-from app.modules.diagram_analysis import repository as diagram_analysis_repository
-from app.modules.diagram_analysis.api import (
-    DiagramValidationResponse,
-    validate_diagram,
-)
+from app.modules.diagram_analysis import service as diagram_analysis_service
+from app.modules.diagram_analysis.service import DiagramValidationResponse
 from app.modules.metrics import extractor as metrics_extractor
 from app.modules.auth.dependencies import get_current_user
 from app.modules.auth.models import User
-from app.modules.projects import repository, service
+from app.modules.projects import service
 from app.modules.projects.schemas import (
     AnalyzeStartedResponse,
     ExtractionStatusRead,
@@ -39,9 +36,8 @@ from app.modules.dashboard.schemas import (
 from app.modules.dashboard import service as dashboard_service
 from app.modules.scans.schemas import ScanStatusResponse, ScanCreatedResponse, ScanRequest
 from app.modules.scans import service as scans_service
-from app.modules.textual_analysis import repository as requirements_repository
 from app.modules.textual_analysis.schemas import AnalysisReport
-from app.modules.textual_analysis.service import analyze_requirements_upload
+from app.modules.textual_analysis import service as textual_analysis_service
 
 router = APIRouter()
 
@@ -175,8 +171,7 @@ async def get_project_metrics(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    await service.get_project(db, current_user, project_id)
-    return await repository.get_metrics_by_project(db, project_id)
+    return await service.get_project_metrics(db, current_user, project_id)
 
 
 @router.get(
@@ -189,15 +184,7 @@ async def get_metrics_status(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    await service.get_project(db, current_user, project_id)
-    counts = await repository.get_status_counts(db, project_id)
-    return ExtractionStatusRead(
-        project_id=project_id,
-        total=counts["total"],
-        completed=counts["COMPLETED"],
-        failed=counts["FAILED"],
-        pending=counts["PENDING"],
-    )
+    return await service.get_metrics_status(db, current_user, project_id)
 
 
 @router.post(
@@ -214,8 +201,7 @@ async def trigger_extraction(
     project = await service.get_project(db, current_user, project_id)
     token_encrypted = current_user.github_token_encrypted
 
-    await repository.delete_by_project(db, project_id)
-    await db.commit()
+    await service.clear_project_metrics(db, project_id)
 
     background_tasks.add_task(
         metrics_extractor.run_extraction,
@@ -265,32 +251,13 @@ async def analyze_project_requirements(
     project = await service.get_project(db, current_user, project_id)
     file_name = file.filename or "requirements"
     content = await file.read()
-
-    try:
-        result = await analyze_requirements_upload(
-            file_name=file_name,
-            content=content,
-        )
-    except Exception as exc:
-        await requirements_repository.save_failed(
-            db,
-            project_id=project_id,
-            commit_sha=project.last_commit_sha,
-            file_name=file_name,
-            error_message=str(getattr(exc, "detail", exc)),
-        )
-        await db.commit()
-        raise
-
-    await requirements_repository.save_success(
-        db,
+    return await textual_analysis_service.analyze_and_save_requirements_upload(
+        db=db,
         project_id=project_id,
         commit_sha=project.last_commit_sha,
         file_name=file_name,
-        result_json=result.model_dump(mode="json"),
+        content=content,
     )
-    await db.commit()
-    return result
 
 
 @router.post(
@@ -311,36 +278,16 @@ async def validate_project_diagram(
     db: AsyncSession = Depends(get_db),
 ):
     project = await service.get_project(db, current_user, project_id)
-    response = await validate_diagram(
-        diagram_file=diagram_file,
+    return await diagram_analysis_service.validate_and_save_diagram_upload(
+        db=db,
+        project_id=project_id,
+        commit_sha=project.last_commit_sha,
+        file_name=diagram_file.filename,
+        content=await diagram_file.read(),
         diagram_name=diagram_name,
         format=format,
         diagram_type=diagram_type,
     )
-    saved_name = response.diagram_name or diagram_name or diagram_file.filename or "diagram"
-
-    if response.detection_successful:
-        await diagram_analysis_repository.save_success(
-            db,
-            project_id=project_id,
-            commit_sha=project.last_commit_sha,
-            diagram_name=saved_name,
-            diagram_type=response.detected_type,
-            format=response.detected_format,
-            result_json=response.model_dump(mode="json"),
-        )
-    else:
-        await diagram_analysis_repository.save_failed(
-            db,
-            project_id=project_id,
-            commit_sha=project.last_commit_sha,
-            diagram_name=saved_name,
-            diagram_type=response.detected_type,
-            format=response.detected_format,
-            error_message=response.error or "Diagram validation failed.",
-        )
-    await db.commit()
-    return response
 
 
 @router.post(
@@ -359,8 +306,7 @@ async def analyze_project(
     project = await service.get_project(db, current_user, project_id)
     token_encrypted = current_user.github_token_encrypted
 
-    await repository.delete_by_project(db, project_id)
-    await db.commit()
+    await service.clear_project_metrics(db, project_id)
 
     background_tasks.add_task(
         metrics_extractor.run_extraction,
