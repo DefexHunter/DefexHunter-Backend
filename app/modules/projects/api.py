@@ -6,10 +6,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, Header, HTT
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.dependencies import get_db
-from app.core.security import decrypt_github_token
-from app.modules.diagram_analysis import service as diagram_analysis_service
-from app.modules.diagram_analysis.service import DiagramValidationResponse
-from app.modules.metrics import extractor as metrics_extractor
+from app.modules.diagram_analysis.schemas import DiagramValidationResponse
 from app.modules.auth.dependencies import get_current_user
 from app.modules.auth.models import User
 from app.modules.projects import service
@@ -33,11 +30,8 @@ from app.modules.dashboard.schemas import (
     LatestProjectPredictionResult,
     LatestMlPredictionSummary,
 )
-from app.modules.dashboard import service as dashboard_service
-from app.modules.scans.schemas import ScanStatusResponse, ScanCreatedResponse, ScanRequest
-from app.modules.scans import service as scans_service
+from app.modules.scans.schemas import ScanStatusResponse, ScanCreatedResponse
 from app.modules.textual_analysis.schemas import AnalysisReport
-from app.modules.textual_analysis import service as textual_analysis_service
 
 router = APIRouter()
 
@@ -109,18 +103,12 @@ async def create_project(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    token_encrypted = current_user.github_token_encrypted
-    project = await service.create_project(db, current_user, data)
-
-    background_tasks.add_task(
-        metrics_extractor.run_extraction,
-        project.id,
-        project.repo_full_name,
-        project.branch,
-        project.last_commit_sha,
-        token_encrypted,
+    return await service.create_project_and_start_metrics(
+        db=db,
+        current_user=current_user,
+        data=data,
+        background_tasks=background_tasks,
     )
-    return project
 
 
 @router.get(
@@ -198,21 +186,12 @@ async def trigger_extraction(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    project = await service.get_project(db, current_user, project_id)
-    token_encrypted = current_user.github_token_encrypted
-
-    await service.clear_project_metrics(db, project_id)
-
-    background_tasks.add_task(
-        metrics_extractor.run_extraction,
-        project.id,
-        project.repo_full_name,
-        project.branch,
-        project.last_commit_sha,
-        token_encrypted,
+    return await service.trigger_metrics_extraction(
+        db=db,
+        current_user=current_user,
+        project_id=project_id,
+        background_tasks=background_tasks,
     )
-
-    return {"message": "Metrics extraction started.", "project_id": str(project_id)}
 
 
 @router.post(
@@ -248,13 +227,12 @@ async def analyze_project_requirements(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    project = await service.get_project(db, current_user, project_id)
     file_name = file.filename or "requirements"
     content = await file.read()
-    return await textual_analysis_service.analyze_and_save_requirements_upload(
+    return await service.analyze_project_requirements(
         db=db,
+        current_user=current_user,
         project_id=project_id,
-        commit_sha=project.last_commit_sha,
         file_name=file_name,
         content=content,
     )
@@ -277,11 +255,10 @@ async def validate_project_diagram(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    project = await service.get_project(db, current_user, project_id)
-    return await diagram_analysis_service.validate_and_save_diagram_upload(
+    return await service.validate_project_diagram(
         db=db,
+        current_user=current_user,
         project_id=project_id,
-        commit_sha=project.last_commit_sha,
         file_name=diagram_file.filename,
         content=await diagram_file.read(),
         diagram_name=diagram_name,
@@ -303,36 +280,12 @@ async def analyze_project(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    project = await service.get_project(db, current_user, project_id)
-    token_encrypted = current_user.github_token_encrypted
-
-    await service.clear_project_metrics(db, project_id)
-
-    background_tasks.add_task(
-        metrics_extractor.run_extraction,
-        project.id,
-        project.repo_full_name,
-        project.branch,
-        project.last_commit_sha,
-        token_encrypted,
-    )
-
-    github_token: str | None = None
-    if token_encrypted:
-        try:
-            github_token = decrypt_github_token(token_encrypted)
-        except Exception:
-            raise HTTPException(
-                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                detail="Stored GitHub token is invalid. Please reconnect your GitHub account.",
-            )
-
-    return await service.start_project_analysis(
+    return await service.analyze_project_with_background(
         db=db,
         current_user=current_user,
         project_id=project_id,
+        background_tasks=background_tasks,
         static_analysis_service=request.app.state.static_analysis_service,
-        github_token=github_token,
     )
 
 
@@ -350,32 +303,12 @@ async def run_project_sca_scan(
     db: AsyncSession = Depends(get_db),
     x_github_token: str | None = Header(default=None, alias="X-GitHub-Token"),
 ):
-    project = await service.get_project(db, current_user, project_id)
-    
-    # Map to the scans service ScanRequest
-    scan_req = ScanRequest(
-        source=project.repo_full_name,
-        source_type="github",
-        language=body.language,
-        enable_llm=body.enable_llm,
-        llm_workers=body.llm_workers,
-        branch=project.branch,
-        commit_sha=project.last_commit_sha,
-        project_id=project_id,
-    )
-
-    # Get github token
-    github_token = x_github_token
-    if not github_token:
-        from app.modules.auth.dependencies import inject_user_github_token
-        headers = dict(request.headers)
-        await inject_user_github_token(headers)
-        github_token = headers.get("x-github-token")
-
-    return await scans_service.start_scan(
+    return await service.run_project_sca_scan(
         db=db,
-        body=scan_req,
-        github_token=github_token,
+        current_user=current_user,
+        project_id=project_id,
+        body=body,
+        github_token=x_github_token,
     )
 
 
@@ -412,7 +345,7 @@ async def get_metrics_status_section(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    summary = await dashboard_service.get_project_workflow_status(
+    summary = await service.get_project_workflow_status(
         db=db,
         current_user=current_user,
         project_id=project_id,
@@ -430,7 +363,7 @@ async def get_project_workflow_status(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    return await dashboard_service.get_project_workflow_status(
+    return await service.get_project_workflow_status(
         db=db,
         current_user=current_user,
         project_id=project_id,
@@ -447,7 +380,7 @@ async def get_project_latest_ml_prediction(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    return await dashboard_service.get_latest_ml_prediction_summary(
+    return await service.get_latest_ml_prediction_summary(
         db=db,
         current_user=current_user,
         project_id=project_id,
@@ -464,7 +397,7 @@ async def get_project_latest_prediction_results(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    return await dashboard_service.get_latest_project_prediction_result(
+    return await service.get_latest_project_prediction_result(
         db=db,
         current_user=current_user,
         project_id=project_id,
@@ -481,7 +414,7 @@ async def get_ml_status_section(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    summary = await dashboard_service.get_project_workflow_status(
+    summary = await service.get_project_workflow_status(
         db=db,
         current_user=current_user,
         project_id=project_id,
@@ -499,7 +432,7 @@ async def get_sca_status_section(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    summary = await dashboard_service.get_project_workflow_status(
+    summary = await service.get_project_workflow_status(
         db=db,
         current_user=current_user,
         project_id=project_id,
@@ -517,7 +450,7 @@ async def get_analysis_status_section(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    summary = await dashboard_service.get_project_workflow_status(
+    summary = await service.get_project_workflow_status(
         db=db,
         current_user=current_user,
         project_id=project_id,
@@ -535,12 +468,11 @@ async def get_project_latest_commit(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    project = await service.get_project(db, current_user, project_id)
-    token = service._get_github_token(current_user)
-    owner, repo = project.repo_full_name.split("/", 1)
-    
-    branch_data = await service.github_client.get_branch(token, owner, repo, project.branch)
-    return LatestCommitResponse(commit_sha=branch_data["commit"]["sha"])
+    return await service.get_latest_commit(
+        db=db,
+        current_user=current_user,
+        project_id=project_id,
+    )
 
 
 

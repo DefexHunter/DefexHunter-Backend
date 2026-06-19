@@ -2,13 +2,12 @@
 
 import uuid
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
+from fastapi import APIRouter, Depends, Header, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.dependencies import get_db
-from app.modules.auth.dependencies import get_current_user, inject_user_github_token
+from app.modules.auth.dependencies import get_current_user
 from app.modules.auth.models import User
-from app.modules.projects import service as project_service
 from app.modules.scans import service
 from app.modules.scans.schemas import (
     LanguageListResponse,
@@ -27,27 +26,15 @@ router = APIRouter()
 )
 async def start_scan(
     body: ScanRequest,
-    request: Request,
     x_github_token: str | None = Header(default=None, alias="X-GitHub-Token"),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    project = await project_service.get_project(db, current_user, body.project_id)
-    body.source = project.repo_full_name
-    body.branch = project.branch
-    body.commit_sha = project.last_commit_sha
-    body.source_type = "github"
-
-    github_token = x_github_token
-    if github_token is None:
-        headers = dict(request.headers)
-        await inject_user_github_token(headers)
-        github_token = headers.get("x-github-token")
-
-    return await service.start_scan(
+    return await service.start_project_scan(
         db=db,
         body=body,
-        github_token=github_token,
+        current_user=current_user,
+        github_token=x_github_token,
     )
 
 
