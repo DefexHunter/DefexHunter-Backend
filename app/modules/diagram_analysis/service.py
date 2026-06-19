@@ -1,16 +1,297 @@
 """App-owned diagram analysis services."""
 
 import re
+import uuid
 import xml.etree.ElementTree as ET
+from datetime import datetime
 from typing import Optional
 
-import numpy as np
-import skfuzzy as fuzz
-from skfuzzy import control as ctrl
+from pydantic import BaseModel
+from sqlalchemy.ext.asyncio import AsyncSession
 
-from .models import DiagramFormat, DiagramType
+from . import repository
+from .models import (
+    DiagramFormat,
+    DiagramType,
+    MetricsResponse,
+    ValidationSummary,
+    ViolationResponse,
+)
 from .parsers.parser_factory import ParserFactory
 from .validators.validator_factory import ValidatorFactory
+
+
+class DiagramValidationResponse(BaseModel):
+    detected_format: Optional[str] = None
+    detected_type: Optional[str] = None
+    detection_method: str
+    detection_successful: bool
+    validation_id: Optional[str] = None
+    diagram_name: Optional[str] = None
+    timestamp: Optional[datetime] = None
+    summary: Optional[ValidationSummary] = None
+    violations: Optional[list[ViolationResponse]] = None
+    metrics: Optional[MetricsResponse] = None
+    error: Optional[str] = None
+    suggestion: Optional[str] = None
+
+
+_validation_engine = None
+_defect_scorer = None
+_format_detector = None
+_type_detector = None
+
+
+def get_validation_engine():
+    global _validation_engine
+    if _validation_engine is None:
+        _validation_engine = ValidationEngine()
+    return _validation_engine
+
+
+def get_defect_scorer():
+    global _defect_scorer
+    if _defect_scorer is None:
+        _defect_scorer = DefectScorer()
+    return _defect_scorer
+
+
+def get_format_detector():
+    global _format_detector
+    if _format_detector is None:
+        _format_detector = FormatDetector()
+    return _format_detector
+
+
+def get_type_detector():
+    global _type_detector
+    if _type_detector is None:
+        _type_detector = DiagramTypeDetector()
+    return _type_detector
+
+
+async def validate_diagram_upload(
+    *,
+    file_name: str | None,
+    content: bytes,
+    diagram_name: str | None = "diagram",
+    format: str | None = None,
+    diagram_type: str | None = None,
+) -> DiagramValidationResponse:
+    detected_format = None
+    detected_type = None
+    detection_method = "manual" if (format or diagram_type) else "auto"
+
+    try:
+        if not file_name:
+            return DiagramValidationResponse(
+                detected_format=None,
+                detected_type=None,
+                detection_method=detection_method,
+                detection_successful=False,
+                error="No file name provided",
+                suggestion="Upload a valid .txt file containing diagram text",
+            )
+
+        if not file_name.lower().endswith(".txt"):
+            return DiagramValidationResponse(
+                detected_format=None,
+                detected_type=None,
+                detection_method=detection_method,
+                detection_successful=False,
+                error=f"Invalid file type '{file_name}'",
+                suggestion="Please upload a .txt file containing diagram text",
+            )
+
+        try:
+            diagram_content = content.decode("utf-8", errors="strict").strip()
+        except UnicodeDecodeError:
+            return DiagramValidationResponse(
+                detected_format=None,
+                detected_type=None,
+                detection_method=detection_method,
+                detection_successful=False,
+                error="File decode error",
+                suggestion="Upload a UTF-8 encoded .txt file",
+            )
+
+        if len(diagram_content) < 10:
+            return DiagramValidationResponse(
+                detected_format=None,
+                detected_type=None,
+                detection_method=detection_method,
+                detection_successful=False,
+                error="Diagram content too short",
+                suggestion="Ensure uploaded text has at least 10 characters",
+            )
+
+        if len(diagram_content) > 100000:
+            return DiagramValidationResponse(
+                detected_format=None,
+                detected_type=None,
+                detection_method=detection_method,
+                detection_successful=False,
+                error="Diagram content too large",
+                suggestion="Limit uploaded diagram content to 100000 characters",
+            )
+
+        format_detector = get_format_detector()
+        type_detector = get_type_detector()
+        validation_engine = get_validation_engine()
+        defect_scorer = get_defect_scorer()
+
+        if format:
+            detected_format = format.lower().strip()
+            valid_formats = [DiagramFormat.PLANTUML.value, DiagramFormat.MERMAID.value, DiagramFormat.XMI.value]
+            if detected_format not in valid_formats:
+                return DiagramValidationResponse(
+                    detected_format=detected_format,
+                    detected_type=None,
+                    detection_method="manual",
+                    detection_successful=False,
+                    error=f"Invalid format '{detected_format}'",
+                    suggestion=f"Valid formats: {', '.join(valid_formats)}",
+                )
+        else:
+            detected_format = format_detector.detect_format(diagram_content)
+            if not detected_format:
+                return DiagramValidationResponse(
+                    detected_format=None,
+                    detected_type=None,
+                    detection_method="auto",
+                    detection_successful=False,
+                    error="Could not auto-detect diagram format",
+                    suggestion="Please specify 'format' manually: 'plantuml', 'mermaid', or 'xmi'",
+                )
+
+        if diagram_type:
+            detected_type = diagram_type.lower().strip()
+            valid_types = [
+                DiagramType.CLASS.value,
+                DiagramType.SEQUENCE.value,
+                DiagramType.ACTIVITY.value,
+                DiagramType.USECASE.value,
+            ]
+            if detected_type not in valid_types:
+                return DiagramValidationResponse(
+                    detected_format=detected_format,
+                    detected_type=detected_type,
+                    detection_method="manual",
+                    detection_successful=False,
+                    error=f"Invalid diagram type '{detected_type}'",
+                    suggestion=f"Valid types: {', '.join(valid_types)}",
+                )
+        else:
+            detected_type = type_detector.detect_type(diagram_content, detected_format)
+            if not detected_type:
+                return DiagramValidationResponse(
+                    detected_format=detected_format,
+                    detected_type=None,
+                    detection_method="auto" if not format else "partial",
+                    detection_successful=False,
+                    error="Could not auto-detect diagram type",
+                    suggestion="Please specify 'diagram_type' manually: 'class', 'sequence', 'activity', or 'usecase'",
+                )
+
+        result = validation_engine.validate(
+            content=diagram_content,
+            diagram_type=detected_type,
+            format=detected_format,
+        )
+
+        diagram = result["diagram"]
+        violations = result["violations"]
+        score_data = defect_scorer.calculate_score(violations)
+
+        metrics = MetricsResponse(complexity_score=0.0)
+        if detected_type == DiagramType.CLASS.value:
+            metrics = MetricsResponse(**defect_scorer.calculate_complexity(diagram))
+
+        summary = ValidationSummary(
+            total_violations=len(violations),
+            high=score_data["severity_counts"]["high"],
+            medium=score_data["severity_counts"]["medium"],
+            low=score_data["severity_counts"]["low"],
+            defect_score=float(score_data["total_score"]),
+        )
+
+        violation_responses = [
+            ViolationResponse(
+                id=item["id"],
+                severity=item["severity"],
+                category=item.get("category", "general"),
+                element=item["element"],
+                description=item.get("message", item.get("description", "")),
+                suggestion=item.get("suggestion", item.get("recommendation")),
+            )
+            for item in violations
+        ]
+
+        return DiagramValidationResponse(
+            detected_format=detected_format,
+            detected_type=detected_type,
+            detection_method=detection_method,
+            detection_successful=True,
+            validation_id=str(uuid.uuid4()),
+            diagram_name=(diagram_name or file_name),
+            timestamp=datetime.now(),
+            summary=summary,
+            violations=violation_responses,
+            metrics=metrics,
+        )
+    except Exception as exc:
+        return DiagramValidationResponse(
+            detected_format=detected_format,
+            detected_type=detected_type,
+            detection_method=detection_method,
+            detection_successful=False,
+            error=f"Validation error: {exc}",
+            suggestion="Check uploaded file content and diagram syntax for the specified format",
+        )
+
+
+async def validate_and_save_diagram_upload(
+    *,
+    db: AsyncSession,
+    project_id: uuid.UUID,
+    commit_sha: str,
+    file_name: str | None,
+    content: bytes,
+    diagram_name: str | None,
+    format: str | None,
+    diagram_type: str | None,
+) -> DiagramValidationResponse:
+    response = await validate_diagram_upload(
+        file_name=file_name,
+        content=content,
+        diagram_name=diagram_name,
+        format=format,
+        diagram_type=diagram_type,
+    )
+    saved_name = response.diagram_name or diagram_name or file_name or "diagram"
+
+    if response.detection_successful:
+        await repository.save_success(
+            db,
+            project_id=project_id,
+            commit_sha=commit_sha,
+            diagram_name=saved_name,
+            diagram_type=response.detected_type,
+            format=response.detected_format,
+            result_json=response.model_dump(mode="json"),
+        )
+    else:
+        await repository.save_failed(
+            db,
+            project_id=project_id,
+            commit_sha=commit_sha,
+            diagram_name=saved_name,
+            diagram_type=response.detected_type,
+            format=response.detected_format,
+            error_message=response.error or "Diagram validation failed.",
+        )
+    await db.commit()
+    return response
 
 
 class FormatDetector:
@@ -218,100 +499,3 @@ class DefectScorer:
             "avg_methods_per_class": round(avg_methods_per_class, 2),
             "complexity_score": round(complexity_score, 2),
         }
-
-
-class FuzzyRiskClassifier:
-    def __init__(self):
-        self._setup_fuzzy_system()
-
-    def _setup_fuzzy_system(self):
-        self.defect_score = ctrl.Antecedent(np.arange(0, 101, 1), "defect_score")
-        self.complexity = ctrl.Antecedent(np.arange(0, 101, 1), "complexity")
-        self.risk = ctrl.Consequent(np.arange(0, 101, 1), "risk")
-
-        self.defect_score["low"] = fuzz.trimf(self.defect_score.universe, [0, 0, 15])
-        self.defect_score["medium"] = fuzz.trimf(self.defect_score.universe, [10, 25, 40])
-        self.defect_score["high"] = fuzz.trimf(self.defect_score.universe, [35, 100, 100])
-
-        self.complexity["low"] = fuzz.trimf(self.complexity.universe, [0, 0, 20])
-        self.complexity["medium"] = fuzz.trimf(self.complexity.universe, [15, 35, 55])
-        self.complexity["high"] = fuzz.trimf(self.complexity.universe, [50, 100, 100])
-
-        self.risk["low"] = fuzz.trimf(self.risk.universe, [0, 0, 35])
-        self.risk["medium"] = fuzz.trimf(self.risk.universe, [25, 50, 75])
-        self.risk["high"] = fuzz.trimf(self.risk.universe, [65, 100, 100])
-
-        self.rules = [
-            ctrl.Rule(self.defect_score["low"] & self.complexity["low"], self.risk["low"]),
-            ctrl.Rule(self.defect_score["low"] & self.complexity["medium"], self.risk["low"]),
-            ctrl.Rule(self.defect_score["low"] & self.complexity["high"], self.risk["medium"]),
-            ctrl.Rule(self.defect_score["medium"] & self.complexity["low"], self.risk["low"]),
-            ctrl.Rule(self.defect_score["medium"] & self.complexity["medium"], self.risk["medium"]),
-            ctrl.Rule(self.defect_score["medium"] & self.complexity["high"], self.risk["high"]),
-            ctrl.Rule(self.defect_score["high"] & self.complexity["low"], self.risk["medium"]),
-            ctrl.Rule(self.defect_score["high"] & self.complexity["medium"], self.risk["high"]),
-            ctrl.Rule(self.defect_score["high"] & self.complexity["high"], self.risk["high"]),
-        ]
-        self.risk_ctrl = ctrl.ControlSystem(self.rules)
-        self.risk_simulator = ctrl.ControlSystemSimulation(self.risk_ctrl)
-
-    def classify_risk(self, defect_score: float, complexity_score: float) -> dict:
-        defect_score_normalized = min(defect_score, 100)
-        complexity_score_normalized = min(complexity_score, 100)
-
-        self.risk_simulator.input["defect_score"] = defect_score_normalized
-        self.risk_simulator.input["complexity"] = complexity_score_normalized
-
-        try:
-            self.risk_simulator.compute()
-            risk_value = self.risk_simulator.output["risk"]
-        except Exception:
-            risk_value = (defect_score_normalized + complexity_score_normalized) / 2
-
-        if risk_value < 35:
-            risk_level = "LOW"
-            confidence = 0.85
-        elif risk_value < 65:
-            risk_level = "MEDIUM"
-            confidence = 0.80
-        else:
-            risk_level = "HIGH"
-            confidence = 0.90
-
-        return {
-            "risk_level": risk_level,
-            "risk_score": round(risk_value, 2),
-            "confidence": confidence,
-            "reasoning": self._generate_reasoning(
-                defect_score_normalized,
-                complexity_score_normalized,
-                risk_level,
-            ),
-        }
-
-    def _generate_reasoning(self, defect_score: float, complexity: float, risk_level: str) -> str:
-        if defect_score < 15:
-            defect_level = "low defect score"
-        elif defect_score < 35:
-            defect_level = "moderate defect score"
-        else:
-            defect_level = "high defect score"
-
-        if complexity < 20:
-            complexity_level = "low complexity"
-        elif complexity < 50:
-            complexity_level = "moderate complexity"
-        else:
-            complexity_level = "high complexity"
-
-        reasoning = (
-            f"Risk classified as {risk_level} based on {defect_level} ({defect_score:.1f}) "
-            f"and {complexity_level} ({complexity:.1f}). "
-        )
-        if risk_level == "HIGH":
-            reasoning += "Immediate attention required. Review violations and refactor design."
-        elif risk_level == "MEDIUM":
-            reasoning += "Moderate risk detected. Consider addressing major violations."
-        else:
-            reasoning += "Diagram quality is acceptable. Minor improvements recommended."
-        return reasoning

@@ -24,12 +24,6 @@ class DiagramType(str, Enum):
     USECASE = "usecase"
 
 
-class RiskLevel(str, Enum):
-    LOW = "low"
-    MEDIUM = "medium"
-    HIGH = "high"
-
-
 class ValidationRequest(BaseModel):
     diagram_content: str = Field(..., description="Diagram content")
     diagram_name: str = Field(..., description="Name of the diagram file")
@@ -52,9 +46,6 @@ class ValidationSummary(BaseModel):
     medium: int
     low: int
     defect_score: float
-    risk_level: RiskLevel
-    risk_score: float
-    confidence: float
 
 
 class MetricsResponse(BaseModel):
