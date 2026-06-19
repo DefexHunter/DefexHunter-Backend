@@ -13,7 +13,7 @@ from app.core.oauth_state import generate_state, validate_state
 from app.core.security import JWTError, decode_token
 from app.modules.auth.dependencies import get_current_user
 from app.modules.auth import github_service
-from app.modules.auth import repository, service
+from app.modules.auth import service as auth_service
 from app.modules.auth.models import User
 from app.modules.auth.schemas import (
     AccessTokenResponse,
@@ -41,7 +41,7 @@ async def signup(
     data: SignupRequest,
     db: AsyncSession = Depends(get_db),
 ):
-    tokens, _user = await service.signup(db, data)
+    tokens, _user = await auth_service.signup(db, data)
     return tokens
 
 
@@ -79,7 +79,7 @@ async def github_callback(
         extra = validate_state(state, expected_extra_prefix="")
         if extra.startswith("connect:"):
             return _error_redirect("Invalid state for this flow.")
-        tokens, _user = await service.signup_or_login_github(db, code)
+        tokens, _user = await auth_service.signup_or_login_github(db, code)
     except Exception as exc:
         return _error_redirect(str(exc))
 
@@ -120,20 +120,10 @@ async def github_connect(
             detail="Invalid token payload.",
         )
 
-    current_user = await repository.get_by_id(db, uuid.UUID(user_id_str))
-    if not current_user:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="User not found.",
-        )
-    if current_user.github_id is not None:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="A GitHub account is already linked to your profile.",
-        )
-
-    state = generate_state(extra=f"connect:{current_user.id}")
-    url = github_service.get_github_connect_url(state=state)
+    url = await auth_service.get_github_connect_url_for_user(
+        db,
+        uuid.UUID(user_id_str),
+    )
     return RedirectResponse(url=url, status_code=status.HTTP_302_FOUND)
 
 
@@ -163,11 +153,7 @@ async def github_connect_callback(
         if not user_id_str:
             return _error_redirect("Invalid connect state payload.")
 
-        current_user = await repository.get_by_id(db, uuid.UUID(user_id_str))
-        if not current_user:
-            return _error_redirect("User not found.")
-
-        await service.connect_github(db, current_user, code)
+        await auth_service.connect_github_by_user_id(db, uuid.UUID(user_id_str), code)
     except HTTPException as exc:
         return _error_redirect(exc.detail)
     except Exception as exc:
@@ -186,7 +172,7 @@ async def login(
     data: LoginRequest,
     db: AsyncSession = Depends(get_db),
 ):
-    tokens, _user = await service.login(db, data)
+    tokens, _user = await auth_service.login(db, data)
     return tokens
 
 
@@ -199,7 +185,7 @@ async def refresh_token(
     body: RefreshRequest,
     db: AsyncSession = Depends(get_db),
 ):
-    new_access = await service.refresh_access_token(db, body.refresh_token)
+    new_access = await auth_service.refresh_access_token(db, body.refresh_token)
     return AccessTokenResponse(access_token=new_access)
 
 
@@ -212,7 +198,7 @@ async def logout(
     body: LogoutRequest,
     db: AsyncSession = Depends(get_db),
 ):
-    await service.logout(db, body.refresh_token)
+    await auth_service.logout(db, body.refresh_token)
     return AuthMessage(detail="Successfully logged out.")
 
 
@@ -235,7 +221,7 @@ async def update_me(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    return await service.update_profile(db, current_user, update_data)
+    return await auth_service.update_profile(db, current_user, update_data)
 
 
 @router.put(
@@ -248,7 +234,7 @@ async def update_my_password(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    return await service.update_password(db, current_user, passwords)
+    return await auth_service.update_password(db, current_user, passwords)
 
 
 @router.post(
@@ -261,7 +247,7 @@ async def upload_profile_picture(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    return await service.upload_profile_picture(db, current_user, file)
+    return await auth_service.upload_profile_picture(db, current_user, file)
 
 
 @router.get(
@@ -272,7 +258,7 @@ async def upload_profile_picture(
 async def get_my_profile_picture(
     current_user: User = Depends(get_current_user),
 ):
-    path, mime = service.resolve_profile_picture_path(current_user)
+    path, mime = auth_service.resolve_profile_picture_path(current_user)
     return FileResponse(path, media_type=mime)
 
 
@@ -285,11 +271,5 @@ async def get_user_profile_picture(
     user_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
 ):
-    user = await repository.get_by_id(db, user_id)
-    if not user:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="User not found.",
-        )
-    path, mime = service.resolve_profile_picture_path(user)
+    path, mime = await auth_service.get_profile_picture_path_by_user_id(db, user_id)
     return FileResponse(path, media_type=mime)

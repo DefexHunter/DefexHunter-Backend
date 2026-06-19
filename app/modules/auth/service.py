@@ -10,6 +10,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
+from app.core.oauth_state import generate_state
 from app.core.security import (
     JWTError,
     create_access_token,
@@ -168,6 +169,34 @@ async def connect_github(db: AsyncSession, current_user: User, code: str) -> Use
     await db.commit()
     await db.refresh(updated_user)
     return UserRead.model_validate(updated_user)
+
+
+async def get_github_connect_url_for_user(
+    db: AsyncSession,
+    user_id: uuid.UUID,
+) -> str:
+    user = await _get_user_by_id(
+        db,
+        user_id,
+        not_found_status=status.HTTP_401_UNAUTHORIZED,
+    )
+    if user.github_id is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="A GitHub account is already linked to your profile.",
+        )
+
+    state = generate_state(extra=f"connect:{user.id}")
+    return github_service.get_github_connect_url(state=state)
+
+
+async def connect_github_by_user_id(
+    db: AsyncSession,
+    user_id: uuid.UUID,
+    code: str,
+) -> UserRead:
+    user = await _get_user_by_id(db, user_id)
+    return await connect_github(db, user, code)
 
 
 async def login(db: AsyncSession, data: LoginRequest) -> tuple[TokenResponse, UserRead]:
@@ -349,3 +378,26 @@ async def update_password(
             "Please log in again."
         )
     )
+
+
+async def get_profile_picture_path_by_user_id(
+    db: AsyncSession,
+    user_id: uuid.UUID,
+) -> tuple[Path, str | None]:
+    user = await _get_user_by_id(db, user_id)
+    return resolve_profile_picture_path(user)
+
+
+async def _get_user_by_id(
+    db: AsyncSession,
+    user_id: uuid.UUID,
+    *,
+    not_found_status: int = status.HTTP_404_NOT_FOUND,
+) -> User:
+    user = await repository.get_by_id(db, user_id)
+    if not user:
+        raise HTTPException(
+            status_code=not_found_status,
+            detail="User not found.",
+        )
+    return user
