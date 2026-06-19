@@ -16,6 +16,7 @@ from app.core.security import (
     create_access_token,
     create_refresh_token,
     decode_token,
+    decrypt_github_token,
     encrypt_github_token,
     hash_password,
     verify_password,
@@ -59,6 +60,11 @@ def _validate_username(username: str) -> None:
                 "letters, digits, underscores, and hyphens."
             ),
         )
+
+
+def get_github_auth_url() -> str:
+    state = generate_state()
+    return github_service.get_github_auth_url(state=state)
 
 
 async def _issue_tokens(db: AsyncSession, user: User) -> TokenResponse:
@@ -190,6 +196,34 @@ async def get_github_connect_url_for_user(
     return github_service.get_github_connect_url(state=state)
 
 
+async def get_github_connect_url_for_access_token(
+    db: AsyncSession,
+    access_token: str,
+) -> str:
+    try:
+        payload = decode_token(access_token)
+    except JWTError:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid or expired access token.",
+        )
+
+    if payload.get("type") != "access":
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid token type.",
+        )
+
+    user_id_str = payload.get("sub", "")
+    if not user_id_str:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid token payload.",
+        )
+
+    return await get_github_connect_url_for_user(db, uuid.UUID(user_id_str))
+
+
 async def connect_github_by_user_id(
     db: AsyncSession,
     user_id: uuid.UUID,
@@ -197,6 +231,12 @@ async def connect_github_by_user_id(
 ) -> UserRead:
     user = await _get_user_by_id(db, user_id)
     return await connect_github(db, user, code)
+
+
+def get_optional_github_token(user: User) -> str | None:
+    if not user.github_token_encrypted:
+        return None
+    return decrypt_github_token(user.github_token_encrypted)
 
 
 async def login(db: AsyncSession, data: LoginRequest) -> tuple[TokenResponse, UserRead]:

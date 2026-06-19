@@ -9,10 +9,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.core.dependencies import get_db
-from app.core.oauth_state import generate_state, validate_state
-from app.core.security import JWTError, decode_token
+from app.core.oauth_state import validate_state
 from app.modules.auth.dependencies import get_current_user
-from app.modules.auth import github_service
 from app.modules.auth import service as auth_service
 from app.modules.auth.models import User
 from app.modules.auth.schemas import (
@@ -50,8 +48,7 @@ async def signup(
     summary="Redirect to GitHub OAuth",
 )
 async def github_login():
-    state = generate_state()
-    url = github_service.get_github_auth_url(state=state)
+    url = auth_service.get_github_auth_url()
     return RedirectResponse(url=url, status_code=status.HTTP_302_FOUND)
 
 
@@ -99,31 +96,7 @@ async def github_connect(
     access_token: str,
     db: AsyncSession = Depends(get_db),
 ):
-    try:
-        payload = decode_token(access_token)
-    except JWTError:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid or expired access token.",
-        )
-
-    if payload.get("type") != "access":
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid token type.",
-        )
-
-    user_id_str = payload.get("sub", "")
-    if not user_id_str:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid token payload.",
-        )
-
-    url = await auth_service.get_github_connect_url_for_user(
-        db,
-        uuid.UUID(user_id_str),
-    )
+    url = await auth_service.get_github_connect_url_for_access_token(db, access_token)
     return RedirectResponse(url=url, status_code=status.HTTP_302_FOUND)
 
 
