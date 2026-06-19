@@ -3,18 +3,17 @@
 import uuid
 from datetime import datetime, timezone
 
-from fastapi import HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.auth.models import User
-from app.modules.defect_prediction import repository as prediction_repository
+from app.modules.defect_prediction import service as prediction_service
 from app.modules.defect_prediction.models import DefectPredictionAnalysis
-from app.modules.fuzzy_logic import repository as fuzzy_repository
+from app.modules.fuzzy_logic import service as fuzzy_service
 from app.modules.fuzzy_logic.models import FuzzyLogicAnalysis
 from app.modules.metrics.models import ExtractionStatus, FileMetrics
-from app.modules.projects import repository as project_repository
+from app.modules.projects import service as project_service
 from app.modules.projects.models import Project
-from app.modules.scans import repository as scan_repository
+from app.modules.scans import service as scan_service
 from app.modules.scans.models import ScanAnalysis
 from app.modules.dashboard.schemas import (
     DashboardAnalysisSummary,
@@ -53,7 +52,7 @@ async def list_dashboard_projects(
     db: AsyncSession,
     current_user: User,
 ) -> DashboardProjectsResponse:
-    projects = await project_repository.list_by_user(db, current_user.id)
+    projects = await project_service.list_project_models(db, current_user)
     summaries = [
         await build_project_summary(db=db, current_user=current_user, project=project)
         for project in projects
@@ -74,12 +73,7 @@ async def get_project_workflow_status(
     current_user: User,
     project_id: uuid.UUID,
 ) -> DashboardProjectSummary:
-    project = await project_repository.get_by_id(db, project_id, current_user.id)
-    if project is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Project not found.",
-        )
+    project = await project_service.get_project_model(db, current_user, project_id)
     return await build_project_summary(db=db, current_user=current_user, project=project)
 
 
@@ -89,14 +83,9 @@ async def get_latest_ml_prediction_summary(
     current_user: User,
     project_id: uuid.UUID,
 ) -> LatestMlPredictionSummary:
-    project = await project_repository.get_by_id(db, project_id, current_user.id)
-    if project is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Project not found.",
-        )
+    project = await project_service.get_project_model(db, current_user, project_id)
 
-    analysis = await prediction_repository.get_latest_for_project(
+    analysis = await prediction_service.get_latest_for_project(
         db,
         project_id=project.id,
     )
@@ -128,14 +117,9 @@ async def get_latest_project_prediction_result(
     current_user: User,
     project_id: uuid.UUID,
 ) -> LatestProjectPredictionResult:
-    project = await project_repository.get_by_id(db, project_id, current_user.id)
-    if project is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Project not found.",
-        )
+    project = await project_service.get_project_model(db, current_user, project_id)
 
-    analysis = await prediction_repository.get_latest_for_project(
+    analysis = await prediction_service.get_latest_for_project(
         db,
         project_id=project.id,
     )
@@ -179,24 +163,24 @@ async def build_project_summary(
     current_user: User,
     project: Project,
 ) -> DashboardProjectSummary:
-    metrics_rows = await project_repository.get_metrics_by_project(db, project.id)
-    prediction = await prediction_repository.get_latest_for_project(db, project_id=project.id)
-    latest_scan = await scan_repository.get_latest_scan_by_project(db, project.id)
-    current_scan = await scan_repository.get_latest_scan_by_project_statuses(
+    metrics_rows = await project_service.get_project_metric_rows(db, current_user, project.id)
+    prediction = await prediction_service.get_latest_for_project(db, project_id=project.id)
+    latest_scan = await scan_service.get_latest_scan_by_project(db, project.id)
+    current_scan = await scan_service.get_latest_scan_by_project_statuses(
         db,
         project.id,
         READY_SCAN_STATUSES,
         commit_sha=project.last_commit_sha,
     )
     report_scan = current_scan or latest_scan
-    fuzzy = await fuzzy_repository.get_latest_for_project(
+    fuzzy = await fuzzy_service.get_latest_for_project(
         db,
         project_id=project.id,
         commit_sha=project.last_commit_sha,
         scan_id=str(report_scan.id) if report_scan else None,
     )
     if fuzzy is None:
-        fuzzy = await fuzzy_repository.get_latest_any_for_project(
+        fuzzy = await fuzzy_service.get_latest_any_for_project(
             db,
             project_id=project.id,
         )
@@ -375,7 +359,7 @@ def _risk_step(
     commit_current = analysis.commit_sha == project.last_commit_sha
     scan_current = (
         scan is None
-        or analysis.scan_cache_key == fuzzy_repository.scan_cache_key(str(scan.id))
+        or analysis.scan_cache_key == fuzzy_service.scan_cache_key(str(scan.id))
     )
     is_current = commit_current and scan_current
     return DashboardStepStatus(
