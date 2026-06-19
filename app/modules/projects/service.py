@@ -23,6 +23,8 @@ from app.modules.scans.models import ScanAnalysis
 from app.modules.projects.models import Project
 from app.modules.projects.schemas import (
     AnalyzeStartedResponse,
+    ExtractionStatusRead,
+    FileMetricsRead,
     GitHubBranchRead,
     GitHubRepoRead,
     ProjectCreate,
@@ -227,6 +229,37 @@ async def delete_project(db: AsyncSession, user: User, project_id: uuid.UUID) ->
             detail="Project not found.",
         )
     await repository.delete_project(db, project)
+    await db.commit()
+
+
+async def get_project_metrics(
+    db: AsyncSession,
+    user: User,
+    project_id: uuid.UUID,
+) -> list[FileMetricsRead]:
+    await get_project(db, user, project_id)
+    rows = await repository.get_metrics_by_project(db, project_id)
+    return [FileMetricsRead.model_validate(row) for row in rows]
+
+
+async def get_metrics_status(
+    db: AsyncSession,
+    user: User,
+    project_id: uuid.UUID,
+) -> ExtractionStatusRead:
+    await get_project(db, user, project_id)
+    counts = await repository.get_status_counts(db, project_id)
+    return ExtractionStatusRead(
+        project_id=project_id,
+        total=counts["total"],
+        completed=counts["COMPLETED"],
+        failed=counts["FAILED"],
+        pending=counts["PENDING"],
+    )
+
+
+async def clear_project_metrics(db: AsyncSession, project_id: uuid.UUID) -> None:
+    await repository.delete_by_project(db, project_id)
     await db.commit()
 
 
