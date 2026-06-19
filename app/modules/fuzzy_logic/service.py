@@ -1,7 +1,13 @@
 """Fuzzy risk service logic."""
 
+import uuid
+
+from sqlalchemy.ext.asyncio import AsyncSession
+
 from .engine import FuzzyRiskEngine
 from .explanation import ExplanationGenerator
+from . import repository
+from .models import FuzzyLogicAnalysis
 from .schemas import (
     FileRiskResult,
     OutlierInfo,
@@ -53,4 +59,65 @@ def assess_project_risk(body: RiskAssessmentRequest) -> RiskAssessmentResponse:
             for result in file_results
         ],
         project_summary=ProjectRiskSummary(**project_summary),
+    )
+
+
+def scan_cache_key(scan_id: str | None) -> str:
+    return repository.scan_cache_key(scan_id)
+
+
+async def get_for_project_snapshot(
+    db: AsyncSession,
+    *,
+    project_id: uuid.UUID,
+    commit_sha: str,
+    scan_id: str | None,
+) -> FuzzyLogicAnalysis | None:
+    return await repository.get_for_project_snapshot(
+        db,
+        project_id=project_id,
+        commit_sha=commit_sha,
+        scan_id=scan_id,
+    )
+
+
+async def get_latest_for_project(
+    db: AsyncSession,
+    *,
+    project_id: uuid.UUID,
+    commit_sha: str,
+    scan_id: str | None = None,
+) -> FuzzyLogicAnalysis | None:
+    return await repository.get_latest_for_project(
+        db,
+        project_id=project_id,
+        commit_sha=commit_sha,
+        scan_id=scan_id,
+    )
+
+
+async def get_latest_any_for_project(
+    db: AsyncSession,
+    *,
+    project_id: uuid.UUID,
+) -> FuzzyLogicAnalysis | None:
+    return await repository.get_latest_any_for_project(db, project_id=project_id)
+
+
+async def upsert_for_project_snapshot(
+    db: AsyncSession,
+    *,
+    project_id: uuid.UUID,
+    commit_sha: str,
+    scan_id: str | None,
+    file_count: int,
+    result_json: dict,
+) -> FuzzyLogicAnalysis:
+    return await repository.upsert_for_project_snapshot(
+        db,
+        project_id=project_id,
+        commit_sha=commit_sha,
+        scan_id=scan_id,
+        file_count=file_count,
+        result_json=result_json,
     )
