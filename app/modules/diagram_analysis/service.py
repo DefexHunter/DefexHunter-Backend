@@ -6,7 +6,6 @@ import xml.etree.ElementTree as ET
 from datetime import datetime
 from typing import Optional
 
-from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from . import repository
@@ -18,22 +17,8 @@ from .models import (
     ViolationResponse,
 )
 from .parsers.parser_factory import ParserFactory
+from .schemas import DiagramValidationResponse
 from .validators.validator_factory import ValidatorFactory
-
-
-class DiagramValidationResponse(BaseModel):
-    detected_format: Optional[str] = None
-    detected_type: Optional[str] = None
-    detection_method: str
-    detection_successful: bool
-    validation_id: Optional[str] = None
-    diagram_name: Optional[str] = None
-    timestamp: Optional[datetime] = None
-    summary: Optional[ValidationSummary] = None
-    violations: Optional[list[ViolationResponse]] = None
-    metrics: Optional[MetricsResponse] = None
-    error: Optional[str] = None
-    suggestion: Optional[str] = None
 
 
 _validation_engine = None

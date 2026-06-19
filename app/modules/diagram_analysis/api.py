@@ -8,8 +8,8 @@ from pydantic import BaseModel
 from app.core.config import settings
 
 from .parsers.parser_factory import ParserFactory
+from .schemas import DiagramValidationResponse
 from .service import (
-    DiagramValidationResponse,
     validate_diagram_upload,
 )
 
