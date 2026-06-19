@@ -11,15 +11,21 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.security import decrypt_github_token
 from app.modules.auth.models import User
-from app.modules.defect_prediction import repository as prediction_repository
+from app.modules.defect_prediction import service as prediction_service_module
 from app.modules.defect_prediction.service import describe_model, predict_batch
-from app.modules.fuzzy_logic import repository as fuzzy_logic_repository
 from app.modules.fuzzy_logic.schemas import FileRiskInput, RiskAssessmentRequest
+from app.modules.fuzzy_logic import service as fuzzy_logic_service
+from app.modules.textual_analysis import service as textual_analysis_service
+from app.modules.diagram_analysis import service as diagram_analysis_service
 from app.modules.fuzzy_logic.service import assess_project_risk as assess_fuzzy_logic_risk
+from app.modules.dashboard import service as dashboard_service
+from app.modules.auth import service as auth_service
+from app.modules.scans import service as scans_service
+from app.modules.scans.schemas import ScanRequest
 from app.modules.metrics.models import ExtractionStatus
 from app.modules.projects import repository
-from app.modules.scans import repository as scans_repository
 from app.modules.scans.models import ScanAnalysis
+
 from app.modules.projects.models import Project
 from app.modules.projects.schemas import (
     AnalyzeStartedResponse,
@@ -31,9 +37,10 @@ from app.modules.projects.schemas import (
     ProjectPredictionResponse,
     ProjectRead,
     ProjectRiskAssessmentResponse,
-    ProjectFileContentResponse,
+    ProjectFileContentResponse, LatestCommitResponse,
 )
 from app.modules.repositories import github_client
+from app.modules.metrics import service as metrics_service
 
 
 @dataclass(slots=True)
@@ -52,9 +59,9 @@ class RiskInput:
 
 class PredictionService(Protocol):
     async def predict_batch(
-        self,
-        project_id: str | None,
-        files: list[PredictionInput],
+            self,
+            project_id: str | None,
+            files: list[PredictionInput],
     ) -> dict[str, Any]: ...
 
     async def get_model_info(self) -> dict[str, Any]:
@@ -63,23 +70,23 @@ class PredictionService(Protocol):
 
 class RiskService(Protocol):
     async def assess(
-        self,
-        project_id: str | None,
-        files: list[RiskInput],
+            self,
+            project_id: str | None,
+            files: list[RiskInput],
     ) -> dict[str, Any]: ...
 
 
 class StaticAnalysisService(Protocol):
     async def start_scan(
-        self,
-        repo_full_name: str,
-        github_token: str | None = None,
-        language: str | None = None,
-        enable_llm: bool = True,
-        llm_workers: int = 6,
-        branch: str | None = None,
-        commit_sha: str | None = None,
-        project_id: uuid.UUID = ...,
+            self,
+            repo_full_name: str,
+            github_token: str | None = None,
+            language: str | None = None,
+            enable_llm: bool = True,
+            llm_workers: int = 6,
+            branch: str | None = None,
+            commit_sha: str | None = None,
+            project_id: uuid.UUID = ...,
     ) -> dict[str, Any]: ...
 
     async def get_scan_status(self, scan_id: str) -> dict[str, Any]: ...
@@ -90,9 +97,9 @@ class InProcessPredictionAdapter(PredictionService):
         self._bundle_getter = bundle_getter
 
     async def predict_batch(
-        self,
-        project_id: str | None,
-        files: list[PredictionInput],
+            self,
+            project_id: str | None,
+            files: list[PredictionInput],
     ) -> dict[str, Any]:
         bundle = self._bundle_getter()
         if bundle is None:
@@ -120,9 +127,9 @@ class InProcessPredictionAdapter(PredictionService):
 
 class InProcessRiskAdapter(RiskService):
     async def assess(
-        self,
-        project_id: str | None,
-        files: list[RiskInput],
+            self,
+            project_id: str | None,
+            files: list[RiskInput],
     ) -> dict[str, Any]:
         response = assess_fuzzy_logic_risk(
             RiskAssessmentRequest(
@@ -176,9 +183,9 @@ async def list_github_branches(user: User, owner: str, repo: str) -> list[GitHub
 
 
 async def create_project(
-    db: AsyncSession,
-    user: User,
-    data: ProjectCreate,
+        db: AsyncSession,
+        user: User,
+        data: ProjectCreate,
 ) -> ProjectRead:
     token = _get_github_token(user)
     owner, repo = data.repo_full_name.split("/", 1)
@@ -206,18 +213,43 @@ async def create_project(
     return ProjectRead.model_validate(project)
 
 
+async def create_project_and_start_metrics(
+        *,
+        db: AsyncSession,
+        current_user: User,
+        data: ProjectCreate,
+        background_tasks: Any,
+) -> ProjectRead:
+    project = await create_project(db, current_user, data)
+    _schedule_metrics_extraction(background_tasks, project, current_user.github_token_encrypted)
+    return project
+
+
 async def list_projects(db: AsyncSession, user: User) -> list[ProjectRead]:
     projects = await repository.list_by_user(db, user.id)
     return [ProjectRead.model_validate(project) for project in projects]
 
 
-async def get_project(db: AsyncSession, user: User, project_id: uuid.UUID) -> ProjectRead:
+async def list_project_models(db: AsyncSession, user: User) -> list[Project]:
+    return await repository.list_by_user(db, user.id)
+
+
+async def get_project_model(
+        db: AsyncSession,
+        user: User,
+        project_id: uuid.UUID,
+) -> Project:
     project = await repository.get_by_id(db, project_id, user.id)
     if not project:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Project not found.",
         )
+    return project
+
+
+async def get_project(db: AsyncSession, user: User, project_id: uuid.UUID) -> ProjectRead:
+    project = await get_project_model(db, user, project_id)
     return ProjectRead.model_validate(project)
 
 
@@ -233,19 +265,37 @@ async def delete_project(db: AsyncSession, user: User, project_id: uuid.UUID) ->
 
 
 async def get_project_metrics(
-    db: AsyncSession,
-    user: User,
-    project_id: uuid.UUID,
+        db: AsyncSession,
+        user: User,
+        project_id: uuid.UUID,
 ) -> list[FileMetricsRead]:
     await get_project(db, user, project_id)
     rows = await repository.get_metrics_by_project(db, project_id)
     return [FileMetricsRead.model_validate(row) for row in rows]
 
 
+async def get_project_metric_rows(
+        db: AsyncSession,
+        user: User,
+        project_id: uuid.UUID,
+) -> list:
+    await get_project(db, user, project_id)
+    return await repository.get_metrics_by_project(db, project_id)
+
+
+async def get_project_metric_counts(
+        db: AsyncSession,
+        user: User,
+        project_id: uuid.UUID,
+) -> dict[str, int]:
+    await get_project(db, user, project_id)
+    return await repository.get_status_counts(db, project_id)
+
+
 async def get_metrics_status(
-    db: AsyncSession,
-    user: User,
-    project_id: uuid.UUID,
+        db: AsyncSession,
+        user: User,
+        project_id: uuid.UUID,
 ) -> ExtractionStatusRead:
     await get_project(db, user, project_id)
     counts = await repository.get_status_counts(db, project_id)
@@ -263,12 +313,82 @@ async def clear_project_metrics(db: AsyncSession, project_id: uuid.UUID) -> None
     await db.commit()
 
 
+def _schedule_metrics_extraction(
+        background_tasks: Any,
+        project: ProjectRead,
+        token_encrypted: str | None,
+) -> None:
+    background_tasks.add_task(
+        metrics_service.run_extraction,
+        project.id,
+        project.repo_full_name,
+        project.branch,
+        project.last_commit_sha,
+        token_encrypted,
+    )
+
+
+async def trigger_metrics_extraction(
+        *,
+        db: AsyncSession,
+        current_user: User,
+        project_id: uuid.UUID,
+        background_tasks: Any,
+) -> dict[str, str]:
+    project = await get_project(db, current_user, project_id)
+    await clear_project_metrics(db, project_id)
+    _schedule_metrics_extraction(background_tasks, project, current_user.github_token_encrypted)
+    return {"message": "Metrics extraction started.", "project_id": str(project_id)}
+
+
+async def analyze_project_requirements(
+        *,
+        db: AsyncSession,
+        current_user: User,
+        project_id: uuid.UUID,
+        file_name: str,
+        content: bytes,
+):
+    project = await get_project(db, current_user, project_id)
+    return await textual_analysis_service.analyze_and_save_requirements_upload(
+        db=db,
+        project_id=project_id,
+        commit_sha=project.last_commit_sha,
+        file_name=file_name,
+        content=content,
+    )
+
+
+async def validate_project_diagram(
+        *,
+        db: AsyncSession,
+        current_user: User,
+        project_id: uuid.UUID,
+        file_name: str | None,
+        content: bytes,
+        diagram_name: str | None,
+        format: str | None,
+        diagram_type: str | None,
+):
+    project = await get_project(db, current_user, project_id)
+    return await diagram_analysis_service.validate_and_save_diagram_upload(
+        db=db,
+        project_id=project_id,
+        commit_sha=project.last_commit_sha,
+        file_name=file_name,
+        content=content,
+        diagram_name=diagram_name,
+        format=format,
+        diagram_type=diagram_type,
+    )
+
+
 async def predict_project_defects(
-    *,
-    db: AsyncSession,
-    current_user: User,
-    project_id: uuid.UUID,
-    prediction_service: PredictionService,
+        *,
+        db: AsyncSession,
+        current_user: User,
+        project_id: uuid.UUID,
+        prediction_service: PredictionService,
 ) -> ProjectPredictionResponse:
     project = await get_project(db, current_user, project_id)
 
@@ -315,7 +435,7 @@ async def predict_project_defects(
         ],
     )
     response = ProjectPredictionResponse.model_validate(result)
-    await prediction_repository.upsert_for_project_commit(
+    await prediction_service_module.upsert_for_project_commit(
         db,
         project_id=project_id,
         commit_sha=project.last_commit_sha,
@@ -326,12 +446,12 @@ async def predict_project_defects(
 
 
 async def start_project_analysis(
-    *,
-    db: AsyncSession,
-    current_user: User,
-    project_id: uuid.UUID,
-    static_analysis_service: StaticAnalysisService,
-    github_token: str | None,
+        *,
+        db: AsyncSession,
+        current_user: User,
+        project_id: uuid.UUID,
+        static_analysis_service: StaticAnalysisService,
+        github_token: str | None,
 ) -> AnalyzeStartedResponse:
     project = await get_project(db, current_user, project_id)
     scan_id: str | None = None
@@ -356,25 +476,82 @@ async def start_project_analysis(
     )
 
 
+async def analyze_project_with_background(
+        *,
+        db: AsyncSession,
+        current_user: User,
+        project_id: uuid.UUID,
+        background_tasks: Any,
+        static_analysis_service: StaticAnalysisService,
+) -> AnalyzeStartedResponse:
+    project = await get_project(db, current_user, project_id)
+    await clear_project_metrics(db, project_id)
+    _schedule_metrics_extraction(background_tasks, project, current_user.github_token_encrypted)
+
+    github_token: str | None = None
+    if current_user.github_token_encrypted:
+        try:
+            github_token = decrypt_github_token(current_user.github_token_encrypted)
+        except Exception:
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail="Stored GitHub token is invalid. Please reconnect your GitHub account.",
+            )
+
+    return await start_project_analysis(
+        db=db,
+        current_user=current_user,
+        project_id=project_id,
+        static_analysis_service=static_analysis_service,
+        github_token=github_token,
+    )
+
+
+async def run_project_sca_scan(
+        *,
+        db: AsyncSession,
+        current_user: User,
+        project_id: uuid.UUID,
+        body,
+        github_token: str | None,
+):
+    project = await get_project(db, current_user, project_id)
+    resolved_github_token = github_token or auth_service.get_optional_github_token(current_user)
+    return await scans_service.start_scan(
+        db=db,
+        body=ScanRequest(
+            source=project.repo_full_name,
+            source_type="github",
+            language=body.language,
+            enable_llm=body.enable_llm,
+            llm_workers=body.llm_workers,
+            branch=project.branch,
+            commit_sha=project.last_commit_sha,
+            project_id=project_id,
+        ),
+        github_token=resolved_github_token,
+    )
+
+
 async def get_latest_project_scan(
-    *,
-    db: AsyncSession,
-    current_user: User,
-    project_id: uuid.UUID,
+        *,
+        db: AsyncSession,
+        current_user: User,
+        project_id: uuid.UUID,
 ) -> ScanAnalysis | None:
     await get_project(db, current_user, project_id)
-    return await scans_repository.get_latest_scan_by_project(db, project_id)
+    return await scans_service.get_latest_scan_by_project(db, project_id)
 
 
 async def assess_project_risk(
-    *,
-    db: AsyncSession,
-    current_user: User,
-    project_id: uuid.UUID,
-    risk_service: RiskService,
-    prediction_service: PredictionService,
-    static_analysis_service: StaticAnalysisService,
-    scan_id: str | None = None,
+        *,
+        db: AsyncSession,
+        current_user: User,
+        project_id: uuid.UUID,
+        risk_service: RiskService,
+        prediction_service: PredictionService,
+        static_analysis_service: StaticAnalysisService,
+        scan_id: str | None = None,
 ) -> ProjectRiskAssessmentResponse:
     project = await repository.get_by_id(db, project_id, current_user.id)
     if not project:
@@ -383,7 +560,7 @@ async def assess_project_risk(
             detail="Project not found.",
         )
 
-    cached_analysis = await fuzzy_logic_repository.get_for_project_snapshot(
+    cached_analysis = await fuzzy_logic_service.get_for_project_snapshot(
         db,
         project_id=project_id,
         commit_sha=project.last_commit_sha,
@@ -428,7 +605,7 @@ async def assess_project_risk(
             for row in completed_rows
         ],
     )
-    await prediction_repository.upsert_for_project_commit(
+    await prediction_service_module.upsert_for_project_commit(
         db,
         project_id=project_id,
         commit_sha=project.last_commit_sha,
@@ -483,7 +660,7 @@ async def assess_project_risk(
 
     result = await risk_service.assess(project_id=str(project_id), files=files)
     response = ProjectRiskAssessmentResponse.model_validate(result)
-    await fuzzy_logic_repository.upsert_for_project_snapshot(
+    await fuzzy_logic_service.upsert_for_project_snapshot(
         db,
         project_id=project_id,
         commit_sha=project.last_commit_sha,
@@ -496,11 +673,11 @@ async def assess_project_risk(
 
 
 async def get_project_risk_assessment(
-    *,
-    db: AsyncSession,
-    current_user: User,
-    project_id: uuid.UUID,
-    scan_id: str | None = None,
+        *,
+        db: AsyncSession,
+        current_user: User,
+        project_id: uuid.UUID,
+        scan_id: str | None = None,
 ) -> ProjectRiskAssessmentResponse:
     project = await repository.get_by_id(db, project_id, current_user.id)
     if not project:
@@ -509,7 +686,7 @@ async def get_project_risk_assessment(
             detail="Project not found.",
         )
 
-    cached_analysis = await fuzzy_logic_repository.get_latest_for_project(
+    cached_analysis = await fuzzy_logic_service.get_latest_for_project(
         db,
         project_id=project_id,
         commit_sha=project.last_commit_sha,
@@ -524,12 +701,64 @@ async def get_project_risk_assessment(
     return ProjectRiskAssessmentResponse.model_validate(cached_analysis.result_json)
 
 
+async def get_project_workflow_status(
+        *,
+        db: AsyncSession,
+        current_user: User,
+        project_id: uuid.UUID,
+):
+    return await dashboard_service.get_project_workflow_status(
+        db=db,
+        current_user=current_user,
+        project_id=project_id,
+    )
+
+
+async def get_latest_ml_prediction_summary(
+        *,
+        db: AsyncSession,
+        current_user: User,
+        project_id: uuid.UUID,
+):
+    return await dashboard_service.get_latest_ml_prediction_summary(
+        db=db,
+        current_user=current_user,
+        project_id=project_id,
+    )
+
+
+async def get_latest_project_prediction_result(
+        *,
+        db: AsyncSession,
+        current_user: User,
+        project_id: uuid.UUID,
+):
+    return await dashboard_service.get_latest_project_prediction_result(
+        db=db,
+        current_user=current_user,
+        project_id=project_id,
+    )
+
+
+async def get_latest_commit(
+        *,
+        db: AsyncSession,
+        current_user: User,
+        project_id: uuid.UUID,
+) -> LatestCommitResponse:
+    project = await get_project(db, current_user, project_id)
+    token = _get_github_token(current_user)
+    owner, repo = project.repo_full_name.split("/", 1)
+    branch_data = await github_client.get_branch(token, owner, repo, project.branch)
+    return LatestCommitResponse(commit_sha=branch_data["commit"]["sha"])
+
+
 async def get_project_file_content(
-    *,
-    db: AsyncSession,
-    current_user: User,
-    project_id: uuid.UUID,
-    file_path: str,
+        *,
+        db: AsyncSession,
+        current_user: User,
+        project_id: uuid.UUID,
+        file_path: str,
 ) -> ProjectFileContentResponse:
     project = await get_project(db, current_user, project_id)
     token = _get_github_token(current_user)

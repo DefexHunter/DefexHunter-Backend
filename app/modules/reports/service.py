@@ -7,10 +7,10 @@ from fastapi import HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.auth.models import User
-from app.modules.fuzzy_logic import repository as fuzzy_logic_repository
+from app.modules.fuzzy_logic import service as fuzzy_logic_service
 from app.modules.metrics.models import ExtractionStatus, FileMetrics
-from app.modules.projects import repository as project_repository
 from app.modules.projects.models import Project
+from app.modules.projects import service as project_service
 from app.modules.projects.service import PredictionInput, PredictionService
 from app.modules.reports.schemas import (
     CombinedReport,
@@ -19,7 +19,7 @@ from app.modules.reports.schemas import (
     ReportSection
 )
 from app.modules.reports.utils import *
-from app.modules.scans import repository as scan_repository
+from app.modules.scans import service as scan_service
 
 
 def _build_metrics_section(
@@ -334,7 +334,7 @@ def _executive_summary(sections: dict[str, ReportSection]) -> dict[str, Any]:
 
 
 async def _get_report_scan(db: AsyncSession, project: Project) -> Any | None:
-    ready_scan = await scan_repository.get_latest_scan_by_project_statuses(
+    ready_scan = await scan_service.get_latest_scan_by_project_statuses(
         db,
         project.id,
         READY_SCAN_STATUSES,
@@ -342,7 +342,7 @@ async def _get_report_scan(db: AsyncSession, project: Project) -> Any | None:
     )
     if ready_scan:
         return ready_scan
-    return await scan_repository.get_latest_scan_by_project(db, project.id)
+    return await scan_service.get_latest_scan_by_project(db, project.id)
 
 
 def _ensure_required_sections_ready(
@@ -389,17 +389,12 @@ async def build_combined_report(
     complete before this function returns. Raises HTTP 409 with a clear message
     listing every missing or failed analysis.
     """
-    project = await project_repository.get_by_id(db, project_id, current_user.id)
-    if not project:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Project not found.",
-        )
+    project = await project_service.get_project_model(db, current_user, project_id)
 
-    metrics_rows = await project_repository.get_metrics_by_project(db, project_id)
-    metric_counts = await project_repository.get_status_counts(db, project_id)
+    metrics_rows = await project_service.get_project_metric_rows(db, current_user, project_id)
+    metric_counts = await project_service.get_project_metric_counts(db, current_user, project_id)
     latest_scan = await _get_report_scan(db, project)
-    fuzzy_analysis = await fuzzy_logic_repository.get_latest_for_project(
+    fuzzy_analysis = await fuzzy_logic_service.get_latest_for_project(
         db,
         project_id=project_id,
         commit_sha=project.last_commit_sha,

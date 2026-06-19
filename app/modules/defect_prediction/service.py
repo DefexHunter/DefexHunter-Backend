@@ -1,9 +1,14 @@
 """Defect prediction service logic."""
 
 from pathlib import Path
+import uuid
 from typing import Any
 
+from sqlalchemy.ext.asyncio import AsyncSession
+
 from app.core.config import settings
+from . import repository
+from .models import DefectPredictionAnalysis
 from .predictor import JM1_FEATURES, ensemble_predict, load_ensemble
 from .schemas import EnsembleModelInfo, PredictionResponse
 
@@ -84,4 +89,27 @@ def describe_model(bundle: dict[str, Any] | None) -> EnsembleModelInfo:
         ensemble_weights=_weights_dict(weights),
         ensemble_path=resolve_ensemble_path(),
         status="loaded",
+    )
+
+
+async def get_latest_for_project(
+    db: AsyncSession,
+    *,
+    project_id: uuid.UUID,
+) -> DefectPredictionAnalysis | None:
+    return await repository.get_latest_for_project(db, project_id=project_id)
+
+
+async def upsert_for_project_commit(
+    db: AsyncSession,
+    *,
+    project_id: uuid.UUID,
+    commit_sha: str,
+    result_json: dict,
+) -> DefectPredictionAnalysis:
+    return await repository.upsert_for_project_commit(
+        db,
+        project_id=project_id,
+        commit_sha=commit_sha,
+        result_json=result_json,
     )

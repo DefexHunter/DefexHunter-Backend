@@ -7,6 +7,9 @@ from fastapi import HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.session import SessionLocal
+from app.modules.auth import service as auth_service
+from app.modules.auth.models import User
+from app.modules.projects import service as project_service
 from app.modules.scans import repository
 from app.modules.scans.models import ScanAnalysis
 from app.modules.scans.pipeline import cancel_scan, is_scan_active, launch_scan
@@ -112,6 +115,26 @@ async def start_scan(
     )
 
 
+async def start_project_scan(
+    *,
+    db: AsyncSession,
+    body: ScanRequest,
+    current_user: User,
+    github_token: str | None = None,
+) -> ScanCreatedResponse:
+    project = await project_service.get_project(db, current_user, body.project_id)
+    body.source = project.repo_full_name
+    body.branch = project.branch
+    body.commit_sha = project.last_commit_sha
+    body.source_type = "github"
+
+    return await start_scan(
+        db=db,
+        body=body,
+        github_token=github_token or auth_service.get_optional_github_token(current_user),
+    )
+
+
 def _has_required_llm_analysis(scan: ScanAnalysis) -> bool:
     if not scan.enable_llm:
         return True
@@ -147,6 +170,28 @@ def _is_successful_llm_field(value: object) -> bool:
 
 async def get_scan(*, db: AsyncSession, scan_id: uuid.UUID) -> ScanAnalysis | None:
     return await repository.get_scan(db, scan_id)
+
+
+async def get_latest_scan_by_project(
+    db: AsyncSession,
+    project_id: uuid.UUID,
+) -> ScanAnalysis | None:
+    return await repository.get_latest_scan_by_project(db, project_id)
+
+
+async def get_latest_scan_by_project_statuses(
+    db: AsyncSession,
+    project_id: uuid.UUID,
+    statuses: set[str],
+    *,
+    commit_sha: str | None = None,
+) -> ScanAnalysis | None:
+    return await repository.get_latest_scan_by_project_statuses(
+        db,
+        project_id,
+        statuses,
+        commit_sha=commit_sha,
+    )
 
 
 async def delete_scan(
