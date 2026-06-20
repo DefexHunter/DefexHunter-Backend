@@ -100,24 +100,3 @@ class RefreshToken(Base):
     def __repr__(self) -> str:
         return f"<RefreshToken user_id={self.user_id} revoked={self.revoked}>"
 
-
-class EmailVerification(Base):
-    __tablename__ = "email_verifications"
-
-    email: Mapped[str] = mapped_column(String(320), primary_key=True, nullable=False)
-    otp_hash: Mapped[str] = mapped_column(String(64), nullable=False)
-    first_name: Mapped[str | None] = mapped_column(String(100), nullable=True)
-    last_name: Mapped[str | None] = mapped_column(String(100), nullable=True)
-    password_hash: Mapped[str] = mapped_column(String(128), nullable=False)
-    expires_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True),
-        nullable=False,
-    )
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True),
-        default=lambda: datetime.now(timezone.utc),
-        nullable=False,
-    )
-
-    def __repr__(self) -> str:
-        return f"<EmailVerification email={self.email} expires_at={self.expires_at}>"

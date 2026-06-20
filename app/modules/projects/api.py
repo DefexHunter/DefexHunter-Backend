@@ -216,7 +216,7 @@ async def predict_defects(
 @router.post(
     "/{project_id}/requirements/analyze",
     response_model=AnalysisReport,
-    summary="Analyze and save the current requirements document for a project",
+    summary="Analyze the current requirements document for a project",
 )
 async def analyze_project_requirements(
     project_id: uuid.UUID,
@@ -241,7 +241,7 @@ async def analyze_project_requirements(
 @router.post(
     "/{project_id}/diagrams/validate",
     response_model=DiagramValidationResponse,
-    summary="Validate and save a diagram analysis for a project",
+    summary="Validate a diagram for a project",
 )
 async def validate_project_diagram(
     project_id: uuid.UUID,
