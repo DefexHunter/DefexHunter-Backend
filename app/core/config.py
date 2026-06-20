@@ -86,12 +86,6 @@ class Settings(BaseSettings):
         return (float(values[0]), float(values[1]), float(values[2]))
 
     # Requirements / textual analysis
-    LLM_API_KEY: str = Field(
-        default="",
-        validation_alias=AliasChoices("HUGGINGFACE_API_KEY", "GEMINI_API_KEY", "LLM_API_KEY"),
-    )
-    LLM_BASE_URL: str = "https://generativelanguage.googleapis.com"
-    LLM_MODEL: str = "Qwen/Qwen2.5-72B-Instruct"
     MAX_FILE_SIZE_MB: int = 25
     MAX_CONCURRENT_ANALYSES: int = 10
     RATE_LIMIT: str = "10/minute"
