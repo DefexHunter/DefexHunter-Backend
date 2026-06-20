@@ -22,6 +22,67 @@ class SupportedFormatsResponse(BaseModel):
     combinations: list[dict]
 
 
+def _determine_status_code_from_error(error_message: str) -> int:
+    """
+    Determine appropriate HTTP status code based on error message.
+    
+    Returns:
+        - 422: File/encoding issues
+        - 400: Format/type/syntax issues  
+        - 500: System errors
+    """
+    error_lower = error_message.lower()
+    
+    # 422 Unprocessable Entity - File/encoding issues
+    if any(keyword in error_lower for keyword in [
+        "file type", "file name", "decode", "encoding",
+        "too short", "too large", "utf-8"
+    ]):
+        return status.HTTP_422_UNPROCESSABLE_ENTITY
+    
+    # 400 Bad Request - Format/type/syntax issues
+    elif any(keyword in error_lower for keyword in [
+        "invalid format", "invalid diagram type", "invalid", "syntax",
+        "could not", "auto-detect", "unsupported", "parse", "failed"
+    ]):
+        return status.HTTP_400_BAD_REQUEST
+    
+    # 500 Internal Server Error - System errors
+    elif any(keyword in error_lower for keyword in [
+        "unexpected", "system error", "internal"
+    ]):
+        return status.HTTP_500_INTERNAL_SERVER_ERROR
+    
+    # Default to 400 Bad Request
+    return status.HTTP_400_BAD_REQUEST
+
+
+def _raise_validation_error(result: DiagramValidationResponse) -> None:
+    """
+    Raise HTTPException with appropriate status code based on validation result.
+    
+    Args:
+        result: DiagramValidationResponse with detection_successful=False
+        
+    Raises:
+        HTTPException: With status code 400, 422, or 500
+    """
+    error_msg = result.error or "Validation failed"
+    status_code = _determine_status_code_from_error(error_msg)
+    
+    raise HTTPException(
+        status_code=status_code,
+        detail={
+            "detected_format": result.detected_format,
+            "detected_type": result.detected_type,
+            "detection_method": result.detection_method,
+            "detection_successful": False,
+            "error": result.error,
+            "suggestion": result.suggestion,
+        }
+    )
+
+
 @router.post(
     "/validate",
     response_model=DiagramValidationResponse,
@@ -60,43 +121,7 @@ async def validate_diagram(
     
     # If validation failed, raise HTTPException with appropriate status code
     if not result.detection_successful:
-        # Determine appropriate status code based on error type
-        status_code = status.HTTP_400_BAD_REQUEST  # Default
-        
-        error_msg = result.error or ""
-        error_lower = error_msg.lower()
-        
-        # 422 Unprocessable Entity - File/encoding issues
-        if any(keyword in error_lower for keyword in [
-            "file type", "file name", "decode", "encoding",
-            "too short", "too large", "utf-8"
-        ]):
-            status_code = status.HTTP_422_UNPROCESSABLE_ENTITY
-        
-        # 400 Bad Request - Format/type/syntax issues
-        elif any(keyword in error_lower for keyword in [
-            "invalid format", "invalid diagram type", "invalid", "syntax",
-            "could not", "auto-detect", "unsupported", "parse", "failed"
-        ]):
-            status_code = status.HTTP_400_BAD_REQUEST
-        
-        # 500 Internal Server Error - System errors
-        elif any(keyword in error_lower for keyword in [
-            "unexpected", "system error", "internal"
-        ]):
-            status_code = status.HTTP_500_INTERNAL_SERVER_ERROR
-        
-        raise HTTPException(
-            status_code=status_code,
-            detail={
-                "detected_format": result.detected_format,
-                "detected_type": result.detected_type,
-                "detection_method": result.detection_method,
-                "detection_successful": False,
-                "error": result.error,
-                "suggestion": result.suggestion,
-            }
-        )
+        _raise_validation_error(result)
     
     # Success - return 200 with validation results
     return result

@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.dependencies import get_db
 from app.modules.diagram_analysis.schemas import DiagramValidationResponse
+from app.modules.diagram_analysis.api import _raise_validation_error
 from app.modules.auth.dependencies import get_current_user
 from app.modules.auth.models import User
 from app.modules.projects import service
@@ -270,7 +271,7 @@ async def validate_project_diagram(
     - 422: File type, encoding, or size issues
     - 500: Unexpected system errors
     """
-    return await service.validate_project_diagram(
+    result = await service.validate_project_diagram(
         db=db,
         current_user=current_user,
         project_id=project_id,
@@ -280,6 +281,13 @@ async def validate_project_diagram(
         format=format,
         diagram_type=diagram_type,
     )
+    
+    # If validation failed, raise HTTPException with appropriate status code
+    if not result.detection_successful:
+        _raise_validation_error(result)
+    
+    # Success - return 200 with validation results
+    return result
 
 
 @router.post(
