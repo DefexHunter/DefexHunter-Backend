@@ -341,7 +341,12 @@ class FormatDetector:
             # Limit XML parsing to reasonable size to prevent issues
             if len(content) > 500000:  # 500KB limit for XML parsing
                 return False
-            
+
+            # Basic protection against XML entity expansion (billion laughs)
+            content_lower = content.lower()
+            if "<!doctype" in content_lower or "<!entity" in content_lower:
+                return False
+
             root = ET.fromstring(content)
             namespaces = ["xmi", "uml", "XMI", "UML"]
             return any(ns in root.tag or any(ns in key for key in root.attrib.keys()) for ns in namespaces)
@@ -460,9 +465,13 @@ class DiagramTypeDetector:
             # Limit XML parsing to reasonable size
             if len(content) > 500000:  # 500KB limit
                 return None
-                
-            ET.fromstring(content)
+
+            # Basic protection against XML entity expansion (billion laughs)
             content_lower = content.lower()
+            if "<!doctype" in content_lower or "<!entity" in content_lower:
+                return None
+
+            ET.fromstring(content)
             if "uml:class" in content_lower or "packagedelement" in content_lower:
                 return DiagramType.CLASS.value
             if "uml:interaction" in content_lower or "message" in content_lower:
