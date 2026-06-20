@@ -31,8 +31,19 @@ class DiagramValidationResponse(BaseModel):
     suggestion: Optional[str] = None
 
 
+class DiagramValidationErrorResponse(BaseModel):
+    """Error response for diagram validation failures"""
+    detected_format: Optional[str] = None
+    detected_type: Optional[str] = None
+    detection_method: str
+    detection_successful: bool = False
+    error: str
+    suggestion: Optional[str] = None
+
+
 __all__ = [
     "DiagramValidationResponse",
+    "DiagramValidationErrorResponse",
     "DiagramFormat",
     "DiagramType",
     "MetricsResponse",
