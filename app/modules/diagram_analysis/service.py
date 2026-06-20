@@ -8,7 +8,6 @@ from typing import Optional
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from . import repository
 from .models import (
     DiagramFormat,
     DiagramType,
@@ -246,37 +245,14 @@ async def validate_and_save_diagram_upload(
     format: str | None,
     diagram_type: str | None,
 ) -> DiagramValidationResponse:
-    response = await validate_diagram_upload(
+    _ = (db, project_id, commit_sha)
+    return await validate_diagram_upload(
         file_name=file_name,
         content=content,
         diagram_name=diagram_name,
         format=format,
         diagram_type=diagram_type,
     )
-    saved_name = response.diagram_name or diagram_name or file_name or "diagram"
-
-    if response.detection_successful:
-        await repository.save_success(
-            db,
-            project_id=project_id,
-            commit_sha=commit_sha,
-            diagram_name=saved_name,
-            diagram_type=response.detected_type,
-            format=response.detected_format,
-            result_json=response.model_dump(mode="json"),
-        )
-    else:
-        await repository.save_failed(
-            db,
-            project_id=project_id,
-            commit_sha=commit_sha,
-            diagram_name=saved_name,
-            diagram_type=response.detected_type,
-            format=response.detected_format,
-            error_message=response.error or "Diagram validation failed.",
-        )
-    await db.commit()
-    return response
 
 
 class FormatDetector:
