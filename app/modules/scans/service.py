@@ -40,6 +40,11 @@ async def start_scan(
                 f"Supported: {list(LANGUAGE_CONFIG.keys())}"
             ),
         )
+    if body.build_mode == "manual" and not body.build_command:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="build_command is required when build_mode is manual.",
+        )
 
     reusable_scan = await repository.get_reusable_scan(
         db,
@@ -106,6 +111,8 @@ async def start_scan(
         github_token=github_token,
         branch=body.branch,
         commit_sha=body.commit_sha,
+        build_mode=body.build_mode,
+        build_command=body.build_command,
     )
 
     return ScanCreatedResponse(
@@ -236,6 +243,8 @@ class InProcessStaticAnalysisAdapter:
         llm_workers: int = 6,
         branch: str | None = None,
         commit_sha: str | None = None,
+        build_mode: str = "auto",
+        build_command: str | None = None,
         project_id: uuid.UUID = ...,
     ) -> dict:
         async with self._session_factory() as db:
@@ -249,6 +258,8 @@ class InProcessStaticAnalysisAdapter:
                     llm_workers=llm_workers,
                     branch=branch,
                     commit_sha=commit_sha,
+                    build_mode=build_mode,
+                    build_command=build_command,
                     project_id=project_id,
                 ),
                 github_token=github_token,

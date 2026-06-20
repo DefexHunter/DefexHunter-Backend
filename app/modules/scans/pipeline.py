@@ -147,12 +147,20 @@ async def _run_codeql_command(
             stderr=asyncio.subprocess.PIPE,
         )
         _active_tasks[scan_id] = (_active_tasks[scan_id][0], process)
-        _, stderr = await process.communicate()
+        stdout, stderr = await process.communicate()
 
     if process.returncode != 0:
+        output = "\n".join(
+            part.strip()
+            for part in (
+                stdout.decode(errors="replace"),
+                stderr.decode(errors="replace"),
+            )
+            if part.strip()
+        )
         raise RuntimeError(
             f"{failure_label} failed (exit {process.returncode}): "
-            f"{stderr.decode(errors='replace')[:2000]}"
+            f"{output[:4000]}"
         )
 
 
@@ -166,20 +174,33 @@ async def _resolve_codeql_db(
     github_token: str | None,
     branch: str | None,
     commit_sha: str | None,
+    build_mode: str,
+    build_command: str | None,
     metadata: dict,
 ) -> tuple[Path, str | None]:
     if not commit_sha:
         db_path = _scan_db_path(scan_id)
-        await _create_codeql_db(scan_id, language, workspace, db_path)
+        await _create_codeql_db(
+            scan_id,
+            language,
+            workspace,
+            db_path,
+            build_mode=build_mode,
+            build_command=build_command,
+            metadata=metadata,
+        )
         metadata["db_source"] = "uncached_local_create"
         return db_path, None
 
+    cache_build_mode = _cache_build_mode(language, build_mode, build_command)
     cache_key = db_cache_key(
         source=source,
         source_type=source_type,
         language=language,
         branch=branch,
         commit_sha=commit_sha,
+        build_mode=cache_build_mode,
+        build_command=build_command if cache_build_mode == "manual" else None,
     )
     db_path = _cached_db_path(cache_key)
 
@@ -202,7 +223,15 @@ async def _resolve_codeql_db(
         metadata["db_source"] = "github_download"
         return db_path, cache_key
 
-    await _create_codeql_db(scan_id, language, workspace, db_path)
+    await _create_codeql_db(
+        scan_id,
+        language,
+        workspace,
+        db_path,
+        build_mode=build_mode,
+        build_command=build_command,
+        metadata=metadata,
+    )
     metadata["db_source"] = "local_create"
     return db_path, cache_key
 
@@ -212,16 +241,131 @@ async def _create_codeql_db(
     language: str,
     workspace: Path,
     db_path: Path,
+    build_mode: str,
+    build_command: str | None,
+    metadata: dict,
 ) -> None:
     await _update_status(scan_id, "db_creating", "Creating CodeQL database...")
-    if db_path.exists():
-        await asyncio.to_thread(shutil.rmtree, str(db_path), True)
-    db_path.parent.mkdir(parents=True, exist_ok=True)
-    await _run_codeql_command(
-        scan_id,
-        build_create_command(language, workspace, db_path),
-        "CodeQL database creation",
+    failures: list[str] = []
+    for candidate_mode, candidate_command in _build_mode_attempts(
+        language,
+        workspace,
+        build_mode,
+        build_command,
+    ):
+        if db_path.exists():
+            await asyncio.to_thread(shutil.rmtree, str(db_path), True)
+        db_path.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            await _run_codeql_command(
+                scan_id,
+                build_create_command(
+                    language,
+                    workspace,
+                    db_path,
+                    build_mode=candidate_mode,
+                    build_command=candidate_command,
+                ),
+                f"CodeQL database creation ({candidate_mode})",
+            )
+            metadata["build_mode"] = candidate_mode
+            if candidate_command:
+                metadata["build_command_source"] = (
+                    "request" if build_command else "detected"
+                )
+            return
+        except RuntimeError as exc:
+            failures.append(str(exc))
+            logger.warning(
+                "CodeQL database creation failed for scan %s with build mode %s",
+                scan_id,
+                candidate_mode,
+            )
+
+    raise RuntimeError("\n\n".join(failures))
+
+
+def _cache_build_mode(
+    language: str,
+    requested_mode: str,
+    build_command: str | None,
+) -> str:
+    if requested_mode == "manual" or build_command:
+        return "manual"
+    if requested_mode != "auto":
+        return requested_mode
+    candidates = _build_mode_candidates(language, requested_mode, build_command)
+    return "auto:" + ",".join(candidates)
+
+
+def _build_mode_candidates(
+    language: str,
+    requested_mode: str,
+    build_command: str | None,
+) -> list[str]:
+    if requested_mode == "manual" or build_command:
+        return ["manual"]
+    if requested_mode != "auto":
+        return [requested_mode]
+    config = LANGUAGE_CONFIG[language]
+    return list(config.get("fallback_build_modes") or [config["default_build_mode"]])
+
+
+def _build_mode_attempts(
+    language: str,
+    workspace: Path,
+    requested_mode: str,
+    build_command: str | None,
+) -> list[tuple[str, str | None]]:
+    if requested_mode == "manual" or build_command:
+        return [("manual", build_command)]
+
+    attempts: list[tuple[str, str | None]] = []
+    detected_command = _detect_build_command(language, workspace)
+    if requested_mode == "auto" and detected_command:
+        attempts.append(("manual", detected_command))
+
+    attempts.extend(
+        (candidate, None)
+        for candidate in _build_mode_candidates(language, requested_mode, build_command)
     )
+
+    deduplicated: list[tuple[str, str | None]] = []
+    seen: set[tuple[str, str | None]] = set()
+    for attempt in attempts:
+        if attempt not in seen:
+            deduplicated.append(attempt)
+            seen.add(attempt)
+    return deduplicated
+
+
+def _detect_build_command(language: str, workspace: Path) -> str | None:
+    if language == "cpp":
+        if (workspace / "CMakeLists.txt").exists():
+            return "cmake -S . -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build --parallel $(nproc)"
+        if any((workspace / name).exists() for name in ("Makefile", "makefile", "GNUmakefile")):
+            return "make -j$(nproc)"
+    if language == "java":
+        if (workspace / "mvnw").exists():
+            return "sh ./mvnw -B -DskipTests package"
+        if (workspace / "pom.xml").exists():
+            return "mvn -B -DskipTests package"
+        if (workspace / "gradlew").exists():
+            return "sh ./gradlew build -x test --no-daemon"
+        if any((workspace / name).exists() for name in ("build.gradle", "build.gradle.kts")):
+            return "gradle build -x test --no-daemon"
+    if language == "csharp":
+        solution = next(workspace.glob("*.sln"), None)
+        if solution is not None:
+            return f"dotnet build {solution.name}"
+        project = next(workspace.glob("*.csproj"), None)
+        if project is not None:
+            return f"dotnet build {project.name}"
+    if language == "go" and (workspace / "go.mod").exists():
+        return "go build ./..."
+    if language == "swift" and (workspace / "Package.swift").exists():
+        return "swift build"
+    return None
 
 
 async def _run_or_reuse_analysis(
@@ -445,6 +589,8 @@ async def _run_pipeline(
     github_token: str | None,
     branch: str | None,
     commit_sha: str | None,
+    build_mode: str,
+    build_command: str | None,
 ) -> None:
     workspace = _scan_workspace(scan_id)
     sarif_path = _scan_sarif_path(scan_id)
@@ -516,6 +662,8 @@ async def _run_pipeline(
             github_token=source_token,
             branch=branch,
             commit_sha=commit_sha,
+            build_mode=build_mode,
+            build_command=build_command,
             metadata=cache_metadata,
         )
         _record_timing(timings, "db_resolving_or_creating", started)
@@ -606,6 +754,8 @@ def launch_scan(
     github_token: str | None = None,
     branch: str | None = None,
     commit_sha: str | None = None,
+    build_mode: str = "auto",
+    build_command: str | None = None,
 ) -> None:
     task = asyncio.create_task(
         _run_pipeline(
@@ -618,6 +768,8 @@ def launch_scan(
             github_token,
             branch,
             commit_sha,
+            build_mode,
+            build_command,
         ),
         name=f"sca-scan-{scan_id}",
     )
