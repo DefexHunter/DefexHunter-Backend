@@ -63,11 +63,19 @@ WORKDIR /app
 
 # Runtime system deps only
 RUN apt-get update && apt-get install -y --no-install-recommends \
+    build-essential \
     ca-certificates \
+    cmake \
     curl \
+    default-jdk \
     git \
+    golang-go \
     libgomp1 \
     libpq5 \
+    make \
+    maven \
+    ninja-build \
+    pkg-config \
     unzip \
     && rm -rf /var/lib/apt/lists/*
 

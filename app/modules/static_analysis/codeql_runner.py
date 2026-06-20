@@ -15,6 +15,8 @@ from app.modules.static_analysis.languages import LANGUAGE_CONFIG
 
 logger = logging.getLogger("sca.codeql")
 
+CODEQL_BUILD_MODES = {"auto", "none", "autobuild", "manual"}
+
 
 def ensure_cache_dirs() -> None:
     """Create persistent directories used by the SCA runtime."""
@@ -29,8 +31,20 @@ def ensure_cache_dirs() -> None:
     _ensure_default_codeql_config()
 
 
-def build_create_command(language: str, workspace: Path, db_path: Path) -> list[str]:
+def build_create_command(
+    language: str,
+    workspace: Path,
+    db_path: Path,
+    *,
+    build_mode: str,
+    build_command: str | None = None,
+) -> list[str]:
     """Build the offline-safe CodeQL database-create command."""
+    if build_mode not in CODEQL_BUILD_MODES - {"auto"}:
+        raise ValueError(f"Unsupported CodeQL build mode: {build_mode}")
+    if build_mode == "manual" and not build_command:
+        raise ValueError("Manual CodeQL build mode requires a build command.")
+
     config = LANGUAGE_CONFIG[language]
     cmd = [
         "codeql",
@@ -45,8 +59,10 @@ def build_create_command(language: str, workspace: Path, db_path: Path) -> list[
         f"--ram={settings.CODEQL_RAM}",
         f"--common-caches={settings.SCA_COMMON_CACHE_DIR}",
     ]
-    if config.get("buildless", False):
+    if build_mode == "none" and config.get("supports_build_mode_none", False):
         cmd.append("--build-mode=none")
+    elif build_mode == "manual":
+        cmd.extend(["--command", build_command or ""])
     config_path = Path(settings.SCA_CODEQL_CONFIG_PATH)
     if config_path.exists():
         cmd.append(f"--codescanning-config={config_path}")
@@ -237,6 +253,8 @@ def db_cache_key(
     language: str,
     branch: str | None,
     commit_sha: str | None,
+    build_mode: str,
+    build_command: str | None = None,
 ) -> str:
     return _hash_payload(
         {
@@ -246,7 +264,8 @@ def db_cache_key(
             "branch": branch or "",
             "commit_sha": commit_sha or "",
             "codeql_version": codeql_version(),
-            "build_mode": "none" if LANGUAGE_CONFIG[language].get("buildless", False) else "default",
+            "build_mode": build_mode,
+            "build_command_hash": _hash_text(build_command) if build_command else "",
             "query_pack_fingerprint": query_pack_fingerprint(),
         }
     )
@@ -267,6 +286,10 @@ def result_cache_key(db_key: str, language: str) -> str:
 def _hash_payload(payload: dict[str, Any]) -> str:
     encoded = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()
     return hashlib.sha256(encoded).hexdigest()
+
+
+def _hash_text(value: str) -> str:
+    return hashlib.sha256(value.encode()).hexdigest()[:16]
 
 
 def is_valid_codeql_db(path: Path) -> bool:

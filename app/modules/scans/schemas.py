@@ -16,6 +16,14 @@ class ScanRequest(BaseModel):
         None,
         description="Programming language (null = auto-detect)",
     )
+    build_mode: Literal["auto", "none", "autobuild", "manual"] = Field(
+        "auto",
+        description="CodeQL build strategy. Use manual with build_command for compiled projects.",
+    )
+    build_command: str | None = Field(
+        None,
+        description="Build command used when build_mode is manual.",
+    )
     enable_llm: bool = True
     llm_workers: int = Field(default=settings.LLM_MAX_WORKERS, ge=1, le=50)
     branch: str | None = Field(
