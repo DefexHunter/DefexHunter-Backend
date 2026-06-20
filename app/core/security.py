@@ -70,23 +70,6 @@ def hash_token(token: str) -> str:
 
 
 # ---------------------------------------------------------------------------
-# OTP helpers
-# ---------------------------------------------------------------------------
-
-import secrets
-
-
-def generate_otp() -> str:
-    """Return a cryptographically random 6-digit OTP string."""
-    return f"{secrets.randbelow(1_000_000):06d}"
-
-
-def hash_otp(otp: str) -> str:
-    """SHA-256 hex digest of the OTP — store this, never the raw code."""
-    return sha256(otp.encode()).hexdigest()
-
-
-# ---------------------------------------------------------------------------
 # Fernet encryption for GitHub tokens
 # ---------------------------------------------------------------------------
 
@@ -112,4 +95,3 @@ def encrypt_github_token(plain_token: str) -> str:
 
 def decrypt_github_token(encrypted_token: str) -> str:
     return _fernet().decrypt(encrypted_token.encode()).decode()
-
