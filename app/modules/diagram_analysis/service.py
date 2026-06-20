@@ -460,9 +460,13 @@ class DiagramTypeDetector:
             # Limit XML parsing to reasonable size
             if len(content) > 500000:  # 500KB limit
                 return None
-                
-            ET.fromstring(content)
+
+            # Basic protection against XML entity expansion (billion laughs)
             content_lower = content.lower()
+            if "<!doctype" in content_lower or "<!entity" in content_lower:
+                return None
+
+            ET.fromstring(content)
             if "uml:class" in content_lower or "packagedelement" in content_lower:
                 return DiagramType.CLASS.value
             if "uml:interaction" in content_lower or "message" in content_lower:
