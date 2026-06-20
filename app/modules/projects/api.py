@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.dependencies import get_db
 from app.modules.diagram_analysis.schemas import DiagramValidationResponse
+from app.modules.diagram_analysis.api import _raise_validation_error
 from app.modules.auth.dependencies import get_current_user
 from app.modules.auth.models import User
 from app.modules.projects import service
@@ -241,6 +242,12 @@ async def analyze_project_requirements(
 @router.post(
     "/{project_id}/diagrams/validate",
     response_model=DiagramValidationResponse,
+    responses={
+        200: {"description": "Diagram validated successfully"},
+        400: {"description": "Bad request - invalid format, type, or syntax error"},
+        422: {"description": "Unprocessable entity - file type, encoding, or size issue"},
+        500: {"description": "Internal server error"},
+    },
     summary="Validate a diagram for a project",
 )
 async def validate_project_diagram(
@@ -255,7 +262,16 @@ async def validate_project_diagram(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    return await service.validate_project_diagram(
+    """
+    Validate a diagram for a project.
+    
+    This endpoint now returns proper HTTP status codes:
+    - 200: Validation successful
+    - 400: Invalid format/type or syntax errors
+    - 422: File type, encoding, or size issues
+    - 500: Unexpected system errors
+    """
+    result = await service.validate_project_diagram(
         db=db,
         current_user=current_user,
         project_id=project_id,
@@ -265,6 +281,13 @@ async def validate_project_diagram(
         format=format,
         diagram_type=diagram_type,
     )
+    
+    # If validation failed, raise HTTPException with appropriate status code
+    if not result.detection_successful:
+        _raise_validation_error(result)
+    
+    # Success - return 200 with validation results
+    return result
 
 
 @router.post(

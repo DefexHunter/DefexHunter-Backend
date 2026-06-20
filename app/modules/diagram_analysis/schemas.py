@@ -31,8 +31,25 @@ class DiagramValidationResponse(BaseModel):
     suggestion: Optional[str] = None
 
 
+class DiagramValidationErrorDetail(BaseModel):
+    """Error detail for diagram validation failures"""
+    detected_format: Optional[str] = None
+    detected_type: Optional[str] = None
+    detection_method: str
+    detection_successful: bool = False
+    error: str
+    suggestion: Optional[str] = None
+
+
+class DiagramValidationErrorResponse(BaseModel):
+    """Error response for diagram validation failures (FastAPI HTTPException format)"""
+    detail: DiagramValidationErrorDetail
+
+
 __all__ = [
     "DiagramValidationResponse",
+    "DiagramValidationErrorDetail",
+    "DiagramValidationErrorResponse",
     "DiagramFormat",
     "DiagramType",
     "MetricsResponse",
