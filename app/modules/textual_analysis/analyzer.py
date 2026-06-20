@@ -7,7 +7,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from typing import Type
 
-from huggingface_hub import InferenceClient
+from ollama import Client
 from pydantic import BaseModel, TypeAdapter
 
 from app.core.config import settings
@@ -34,10 +34,19 @@ class LLMResponseError(LLMAnalysisError):
 
 def _strip_json_fences(text: str) -> str:
     content = text.strip()
+    content = content.replace("/no_think", "").strip()
+    content = content.replace("<think></think>", "").strip()
+    if "<think>" in content and "</think>" in content:
+        before, _, tail = content.partition("</think>")
+        content = tail.strip()
     if content.startswith("```"):
         content = content.split("```", 2)[1].strip()
         if content.lower().startswith("json"):
             content = content[4:].strip()
+    first_brace = content.find("{")
+    last_brace = content.rfind("}")
+    if first_brace != -1 and last_brace != -1 and last_brace > first_brace:
+        content = content[first_brace:last_brace + 1]
     return content
 
 
@@ -56,19 +65,39 @@ def _is_transient_llm_error(exc: Exception) -> bool:
 
 
 def _call_llm_json(prompt: str, schema: Type[BaseModel]) -> BaseModel:
-    client = InferenceClient(api_key=settings.LLM_API_KEY)
+    if not settings.OLLAMA_BASE_URL:
+        raise LLMTransientError("OLLAMA_BASE_URL is not configured.")
+    if not settings.OLLAMA_MODEL:
+        raise LLMTransientError("OLLAMA_MODEL is not configured.")
+
+    headers = {}
+    if settings.OLLAMA_API_KEY:
+        headers["Authorization"] = f"Bearer {settings.OLLAMA_API_KEY}"
+
+    client = Client(
+        host=settings.OLLAMA_BASE_URL.rstrip("/"),
+        headers=headers,
+    )
 
     last_transient_error: Exception | None = None
     for attempt in range(1, _MAX_LLM_ATTEMPTS + 1):
         try:
-            response = client.chat_completion(
-                model=settings.LLM_MODEL,
+            response = client.chat(
+                model=settings.OLLAMA_MODEL,
                 messages=[{"role": "user", "content": prompt}],
-                temperature=0.2,
-                max_tokens=8000,
+                options={
+                    "temperature": 0.2,
+                    "num_predict": 8000,
+                },
             )
 
-            content = response.choices[0].message.content
+            if hasattr(response, "message") and hasattr(response.message, "content"):
+                content = response.message.content
+            elif isinstance(response, dict):
+                content = response.get("message", {}).get("content", "")
+            else:
+                content = str(response)
+
             parsed = json.loads(_strip_json_fences(content))
             return TypeAdapter(schema).validate_python(parsed)
         except (json.JSONDecodeError, ValueError) as exc:
