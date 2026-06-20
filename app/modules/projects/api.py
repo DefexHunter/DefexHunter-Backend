@@ -241,6 +241,12 @@ async def analyze_project_requirements(
 @router.post(
     "/{project_id}/diagrams/validate",
     response_model=DiagramValidationResponse,
+    responses={
+        200: {"description": "Diagram validated successfully"},
+        400: {"description": "Bad request - invalid format, type, or syntax error"},
+        422: {"description": "Unprocessable entity - file type, encoding, or size issue"},
+        500: {"description": "Internal server error"},
+    },
     summary="Validate a diagram for a project",
 )
 async def validate_project_diagram(
@@ -255,6 +261,15 @@ async def validate_project_diagram(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
+    """
+    Validate a diagram for a project.
+    
+    This endpoint now returns proper HTTP status codes:
+    - 200: Validation successful
+    - 400: Invalid format/type or syntax errors
+    - 422: File type, encoding, or size issues
+    - 500: Unexpected system errors
+    """
     return await service.validate_project_diagram(
         db=db,
         current_user=current_user,
