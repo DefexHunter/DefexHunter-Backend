@@ -40,20 +40,6 @@ class Settings(BaseSettings):
         validation_alias=AliasChoices("FERNET_KEY", "ENCRYPTION_KEY"),
     )
 
-    # Email / SMTP  (used for OTP delivery)
-    MAIL_USERNAME: str = ""
-    MAIL_PASSWORD: str = ""
-    MAIL_FROM: str = ""
-    MAIL_PORT: int = 587
-    MAIL_SERVER: str = ""
-    MAIL_FROM_NAME: str = "DefexHunter"
-    MAIL_STARTTLS: bool = True
-    MAIL_SSL_TLS: bool = False
-
-    # OTP
-    OTP_EXPIRE_MINUTES: int = 10  # how long a signup OTP is valid
-
-
     # CORS
     BACKEND_CORS_ORIGINS: List[str] = []
 
@@ -100,12 +86,6 @@ class Settings(BaseSettings):
         return (float(values[0]), float(values[1]), float(values[2]))
 
     # Requirements / textual analysis
-    LLM_API_KEY: str = Field(
-        default="",
-        validation_alias=AliasChoices("HUGGINGFACE_API_KEY", "GEMINI_API_KEY", "LLM_API_KEY"),
-    )
-    LLM_BASE_URL: str = "https://generativelanguage.googleapis.com"
-    LLM_MODEL: str = "Qwen/Qwen2.5-72B-Instruct"
     MAX_FILE_SIZE_MB: int = 25
     MAX_CONCURRENT_ANALYSES: int = 10
     RATE_LIMIT: str = "10/minute"
