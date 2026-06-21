@@ -250,9 +250,6 @@ def _five_number_stats(values: list[float]) -> dict[str, float] | None:
     Returns ``None`` when the IQR is effectively zero (degenerate
     distribution — all files have the same score for this variable).
     """
-    if not values:
-        return None
-
     arr = np.array(values, dtype=float)
     q1 = float(np.percentile(arr, 25))
     q3 = float(np.percentile(arr, 75))
