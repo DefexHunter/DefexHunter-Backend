@@ -70,6 +70,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     default-jdk \
     git \
     golang-go \
+    gpg \
+    libicu-dev \
     libgomp1 \
     libpq5 \
     make \
@@ -78,6 +80,18 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     pkg-config \
     unzip \
     && rm -rf /var/lib/apt/lists/*
+
+# C# CodeQL database creation needs a working dotnet SDK. The CodeQL C# autobuild
+# tooling also depends on ICU at runtime, installed above via libicu-dev.
+RUN set -eux; \
+    . /etc/os-release; \
+    curl -fsSL "https://packages.microsoft.com/config/debian/${VERSION_ID}/packages-microsoft-prod.deb" -o /tmp/packages-microsoft-prod.deb; \
+    dpkg -i /tmp/packages-microsoft-prod.deb; \
+    rm /tmp/packages-microsoft-prod.deb; \
+    apt-get update; \
+    apt-get install -y --no-install-recommends dotnet-sdk-8.0; \
+    rm -rf /var/lib/apt/lists/*; \
+    dotnet --info
 
 # Copy installed packages from builder
 COPY --from=builder /install /usr/local
