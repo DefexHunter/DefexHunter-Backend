@@ -293,4 +293,19 @@ def _hash_text(value: str) -> str:
 
 
 def is_valid_codeql_db(path: Path) -> bool:
-    return path.is_dir() and (path / "codeql-database.yml").exists()
+    if not (path.is_dir() and (path / "codeql-database.yml").exists()):
+        return False
+
+    # A database must be finalized before we can query it.
+    # The CodeQL CLI/Action marks database extraction in-progress with 'inProgress: ...'
+    # in the codeql-database.yml metadata file.
+    import re
+    try:
+        yml_content = (path / "codeql-database.yml").read_text(encoding="utf-8")
+        if re.search(r"^\s*inProgress\s*:", yml_content, re.MULTILINE):
+            logger.warning("CodeQL database at %s exists but is not finalized (inProgress tag found).", path)
+            return False
+        return True
+    except Exception as exc:
+        logger.warning("Failed to read/parse codeql-database.yml at %s: %s", path, exc)
+        return False
