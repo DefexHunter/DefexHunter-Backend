@@ -3,6 +3,7 @@
 import os
 from collections import defaultdict
 from pathlib import Path
+from urllib.parse import unquote
 from typing import Any
 
 from app.modules.static_analysis.languages import LANGUAGE_CONFIG
@@ -96,6 +97,7 @@ def _extract_code(
     context_lines: int = 3,
     _cache: dict | None = None,
 ) -> str:
+    file_path = Path(unquote(file_path))
     lines = _get_file_lines(file_path, workspace, _cache)
     if not lines:
         return ""
