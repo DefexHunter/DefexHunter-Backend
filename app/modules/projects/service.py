@@ -4,7 +4,7 @@ import base64
 import uuid
 from dataclasses import dataclass
 from typing import Any, Callable, Protocol
-
+import asyncio
 from fastapi import HTTPException, status
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -17,7 +17,7 @@ from app.modules.fuzzy_logic.schemas import FileRiskInput, RiskAssessmentRequest
 from app.modules.fuzzy_logic import service as fuzzy_logic_service
 from app.modules.textual_analysis import service as textual_analysis_service
 from app.modules.diagram_analysis import service as diagram_analysis_service
-from app.modules.fuzzy_logic.service import assess_project_risk as assess_fuzzy_logic_risk
+from app.modules.fuzzy_logic.service import assess_project_risk_async as assess_fuzzy_logic_risk
 from app.modules.dashboard import service as dashboard_service
 from app.modules.auth import service as auth_service
 from app.modules.scans import service as scans_service
@@ -131,7 +131,7 @@ class InProcessRiskAdapter(RiskService):
             project_id: str | None,
             files: list[RiskInput],
     ) -> dict[str, Any]:
-        response = assess_fuzzy_logic_risk(
+        response = await assess_fuzzy_logic_risk(
             RiskAssessmentRequest(
                 project_id=project_id,
                 files=[
