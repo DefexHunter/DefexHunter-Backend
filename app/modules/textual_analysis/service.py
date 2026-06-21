@@ -14,7 +14,6 @@ from .extractor import (
     extract_text_from_excel,
     extract_text_from_pdf,
 )
-from . import repository
 from .schemas import AnalysisReport
 
 
@@ -63,31 +62,11 @@ async def analyze_and_save_requirements_upload(
     file_name: str,
     content: bytes,
 ) -> AnalysisReport:
-    try:
-        result = await analyze_requirements_upload(
-            file_name=file_name,
-            content=content,
-        )
-    except Exception as exc:
-        await repository.save_failed(
-            db,
-            project_id=project_id,
-            commit_sha=commit_sha,
-            file_name=file_name,
-            error_message=str(getattr(exc, "detail", exc)),
-        )
-        await db.commit()
-        raise
-
-    await repository.save_success(
-        db,
-        project_id=project_id,
-        commit_sha=commit_sha,
+    _ = (db, project_id, commit_sha)
+    return await analyze_requirements_upload(
         file_name=file_name,
-        result_json=result.model_dump(mode="json"),
+        content=content,
     )
-    await db.commit()
-    return result
 
 __all__ = [
     "analyze_requirements",

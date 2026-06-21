@@ -8,7 +8,6 @@ from typing import Optional
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from . import repository
 from .models import (
     DiagramFormat,
     DiagramType,
@@ -178,19 +177,61 @@ async def validate_diagram_upload(
                     suggestion="Please specify 'diagram_type' manually: 'class', 'sequence', 'activity', or 'usecase'",
                 )
 
-        result = validation_engine.validate(
-            content=diagram_content,
-            diagram_type=detected_type,
-            format=detected_format,
-        )
+        # Validate and parse diagram
+        try:
+            result = validation_engine.validate(
+                content=diagram_content,
+                diagram_type=detected_type,
+                format=detected_format,
+            )
+        except ValueError as e:
+            # Parser or validation setup errors with specific messages
+            error_message = str(e)
+            
+            # Provide helpful suggestions based on error type
+            suggestion = "Check your diagram syntax for errors"
+            if "syntax" in error_message.lower():
+                suggestion = f"Review {detected_format} syntax for {detected_type} diagrams"
+            elif "unsupported" in error_message.lower():
+                suggestion = f"The combination of {detected_type} and {detected_format} may not be supported"
+            elif "line" in error_message.lower():
+                suggestion = "Check the specific line mentioned in the error"
+            
+            return DiagramValidationResponse(
+                detected_format=detected_format,
+                detected_type=detected_type,
+                detection_method=detection_method,
+                detection_successful=False,
+                error=error_message,
+                suggestion=suggestion,
+            )
+        except Exception as e:
+            # Unexpected parsing/validation errors
+            return DiagramValidationResponse(
+                detected_format=detected_format,
+                detected_type=detected_type,
+                detection_method=detection_method,
+                detection_successful=False,
+                error=f"Unexpected error during diagram parsing: {str(e)}",
+                suggestion=f"Verify your {detected_format} {detected_type} diagram syntax is correct",
+            )
 
         diagram = result["diagram"]
         violations = result["violations"]
-        score_data = defect_scorer.calculate_score(violations)
+        
+        # Calculate defect score with error handling
+        try:
+            score_data = defect_scorer.calculate_score(violations)
+        except Exception:
+            # Fallback to safe defaults if scoring fails
+            score_data = {
+                "total_score": 0,
+                "severity_counts": {"high": 0, "medium": 0, "low": 0},
+                "violation_types": {}
+            }
 
-        metrics = MetricsResponse(complexity_score=0.0)
-        if detected_type == DiagramType.CLASS.value:
-            metrics = MetricsResponse(**defect_scorer.calculate_complexity(diagram))
+        # Calculate metrics based on diagram type with error handling
+        metrics = defect_scorer.calculate_metrics(diagram, detected_type)
 
         summary = ValidationSummary(
             total_violations=len(violations),
@@ -224,14 +265,36 @@ async def validate_diagram_upload(
             violations=violation_responses,
             metrics=metrics,
         )
-    except Exception as exc:
+    except UnicodeDecodeError as e:
         return DiagramValidationResponse(
             detected_format=detected_format,
             detected_type=detected_type,
             detection_method=detection_method,
             detection_successful=False,
-            error=f"Validation error: {exc}",
-            suggestion="Check uploaded file content and diagram syntax for the specified format",
+            error="File encoding error",
+            suggestion="Ensure the file is UTF-8 encoded text",
+        )
+    except ValueError as e:
+        # Validation or parsing specific errors
+        error_msg = str(e)
+        return DiagramValidationResponse(
+            detected_format=detected_format,
+            detected_type=detected_type,
+            detection_method=detection_method,
+            detection_successful=False,
+            error=error_msg,
+            suggestion="Check your diagram syntax and structure",
+        )
+    except Exception as exc:
+        # Truly unexpected errors - last resort
+        error_msg = f"Unexpected system error: {type(exc).__name__}"
+        return DiagramValidationResponse(
+            detected_format=detected_format,
+            detected_type=detected_type,
+            detection_method=detection_method,
+            detection_successful=False,
+            error=error_msg,
+            suggestion="Please try again or contact support if the issue persists",
         )
 
 
@@ -246,37 +309,14 @@ async def validate_and_save_diagram_upload(
     format: str | None,
     diagram_type: str | None,
 ) -> DiagramValidationResponse:
-    response = await validate_diagram_upload(
+    _ = (db, project_id, commit_sha)
+    return await validate_diagram_upload(
         file_name=file_name,
         content=content,
         diagram_name=diagram_name,
         format=format,
         diagram_type=diagram_type,
     )
-    saved_name = response.diagram_name or diagram_name or file_name or "diagram"
-
-    if response.detection_successful:
-        await repository.save_success(
-            db,
-            project_id=project_id,
-            commit_sha=commit_sha,
-            diagram_name=saved_name,
-            diagram_type=response.detected_type,
-            format=response.detected_format,
-            result_json=response.model_dump(mode="json"),
-        )
-    else:
-        await repository.save_failed(
-            db,
-            project_id=project_id,
-            commit_sha=commit_sha,
-            diagram_name=saved_name,
-            diagram_type=response.detected_type,
-            format=response.detected_format,
-            error_message=response.error or "Diagram validation failed.",
-        )
-    await db.commit()
-    return response
 
 
 class FormatDetector:
@@ -293,13 +333,28 @@ class FormatDetector:
 
     @staticmethod
     def _is_xmi(content: str) -> bool:
+        """Check if content is XMI format with safe XML parsing"""
         try:
             if not content.startswith("<?xml") and not content.startswith("<xmi:") and not content.startswith("<uml:"):
                 return False
+            
+            # Limit XML parsing to reasonable size to prevent issues
+            if len(content) > 500000:  # 500KB limit for XML parsing
+                return False
+
+            # Basic protection against XML entity expansion (billion laughs)
+            content_lower = content.lower()
+            if "<!doctype" in content_lower or "<!entity" in content_lower:
+                return False
+
             root = ET.fromstring(content)
             namespaces = ["xmi", "uml", "XMI", "UML"]
             return any(ns in root.tag or any(ns in key for key in root.attrib.keys()) for ns in namespaces)
-        except ET.ParseError:
+        except (ET.ParseError, UnicodeDecodeError, MemoryError):
+            # XML parsing failed - not valid XMI
+            return False
+        except Exception:
+            # Any other unexpected error - assume not XMI
             return False
 
     @staticmethod
@@ -405,9 +460,18 @@ class DiagramTypeDetector:
 
     @staticmethod
     def _detect_xmi_type(content: str) -> Optional[str]:
+        """Detect diagram type from XMI content with safe parsing"""
         try:
-            ET.fromstring(content)
+            # Limit XML parsing to reasonable size
+            if len(content) > 500000:  # 500KB limit
+                return None
+
+            # Basic protection against XML entity expansion (billion laughs)
             content_lower = content.lower()
+            if "<!doctype" in content_lower or "<!entity" in content_lower:
+                return None
+
+            ET.fromstring(content)
             if "uml:class" in content_lower or "packagedelement" in content_lower:
                 return DiagramType.CLASS.value
             if "uml:interaction" in content_lower or "message" in content_lower:
@@ -416,7 +480,11 @@ class DiagramTypeDetector:
                 return DiagramType.ACTIVITY.value
             if "uml:usecase" in content_lower or "actor" in content_lower:
                 return DiagramType.USECASE.value
-        except ET.ParseError:
+        except (ET.ParseError, UnicodeDecodeError, MemoryError):
+            # XML parsing failed
+            return None
+        except Exception:
+            # Any other error
             return None
         return None
 
@@ -427,14 +495,75 @@ class ValidationEngine:
         self.validator_factory = ValidatorFactory()
 
     def validate(self, content: str, diagram_type: str, format: str = "plantuml") -> dict:
-        parser = self.parser_factory.create_parser(diagram_type, format)
-        diagram = parser.parse(content)
-        validators = self.validator_factory.create_validators(diagram_type)
+        """
+        Validate diagram content and return diagram object with violations.
+        
+        Raises:
+            ValueError: If parser creation fails or diagram cannot be parsed
+            Exception: For unexpected errors during validation
+        """
+        # Create parser with error handling
+        try:
+            parser = self.parser_factory.create_parser(diagram_type, format)
+        except ValueError as e:
+            raise ValueError(
+                f"Unsupported diagram combination: {diagram_type} with {format} format. "
+                f"Error: {str(e)}"
+            )
+        except Exception as e:
+            raise ValueError(f"Failed to create parser: {str(e)}")
 
+        # Parse diagram with enhanced error handling
+        try:
+            diagram = parser.parse(content)
+        except ValueError as e:
+            # Parser-specific errors (already have good messages)
+            error_msg = str(e)
+            if "Failed to parse" in error_msg:
+                raise ValueError(error_msg)
+            else:
+                raise ValueError(f"Invalid {diagram_type} diagram syntax: {error_msg}")
+        except Exception as e:
+            # Catch Lark and other parsing errors
+            error_type = type(e).__name__
+            error_msg = str(e)
+            
+            # Try to extract line/column info if available
+            line_info = ""
+            if hasattr(e, 'line') and hasattr(e, 'column'):
+                line_info = f" at line {e.line}, column {e.column}"
+            
+            raise ValueError(
+                f"Failed to parse {diagram_type} diagram ({format} format){line_info}. "
+                f"Error: {error_msg}"
+            )
+
+        # Create validators
+        try:
+            validators = self.validator_factory.create_validators(diagram_type)
+        except Exception as e:
+            # If validator creation fails, log but continue with empty violations
+            validators = []
+
+        # Run validators with isolation (one failure doesn't stop others)
         all_violations = []
         for validator in validators:
-            all_violations.extend(validator.validate(diagram))
+            try:
+                violations = validator.validate(diagram)
+                all_violations.extend(violations)
+            except Exception as e:
+                # Log validator failure but continue with others
+                validator_name = validator.__class__.__name__
+                # Add a violation to inform user about validator failure
+                all_violations.append({
+                    "severity": "low",
+                    "category": "system",
+                    "element": "validation",
+                    "description": f"Validator '{validator_name}' encountered an error and was skipped",
+                    "suggestion": "This may result in some quality checks being missed"
+                })
 
+        # Assign IDs to violations
         for idx, violation in enumerate(all_violations, 1):
             violation["id"] = idx
 
@@ -445,42 +574,199 @@ class DefectScorer:
     SEVERITY_WEIGHTS = {"high": 3, "medium": 2, "low": 1}
 
     def calculate_score(self, violations: list[dict]) -> dict:
-        total_score = 0
-        severity_counts = {"high": 0, "medium": 0, "low": 0}
-        violation_types: dict[str, int] = {}
+        """Calculate defect score from violations with error handling"""
+        try:
+            total_score = 0
+            severity_counts = {"high": 0, "medium": 0, "low": 0}
+            violation_types: dict[str, int] = {}
 
-        for violation in violations:
-            severity = violation.get("severity", "low")
-            violation_type = violation.get("category") or violation.get("type", "unknown")
-            total_score += self.SEVERITY_WEIGHTS.get(severity, 1)
-            if severity in severity_counts:
-                severity_counts[severity] += 1
-            violation_types[violation_type] = violation_types.get(violation_type, 0) + 1
+            for violation in violations:
+                severity = violation.get("severity", "low")
+                violation_type = violation.get("category") or violation.get("type", "unknown")
+                total_score += self.SEVERITY_WEIGHTS.get(severity, 1)
+                if severity in severity_counts:
+                    severity_counts[severity] += 1
+                violation_types[violation_type] = violation_types.get(violation_type, 0) + 1
 
-        return {
-            "total_score": total_score,
-            "severity_counts": severity_counts,
-            "violation_types": violation_types,
-        }
+            return {
+                "total_score": total_score,
+                "severity_counts": severity_counts,
+                "violation_types": violation_types,
+            }
+        except Exception:
+            # Return safe defaults if scoring fails
+            return {
+                "total_score": 0,
+                "severity_counts": {"high": 0, "medium": 0, "low": 0},
+                "violation_types": {},
+            }
+
+    def calculate_metrics(self, diagram, diagram_type: str) -> MetricsResponse:
+        """
+        Calculate metrics based on diagram type.
+        Returns MetricsResponse with zeros if calculation fails.
+        """
+        try:
+            if diagram_type == DiagramType.CLASS.value:
+                return MetricsResponse(**self._calculate_class_metrics(diagram))
+            elif diagram_type == DiagramType.ACTIVITY.value:
+                return MetricsResponse(**self._calculate_activity_metrics(diagram))
+            elif diagram_type == DiagramType.SEQUENCE.value:
+                return MetricsResponse(**self._calculate_sequence_metrics(diagram))
+            elif diagram_type == DiagramType.USECASE.value:
+                return MetricsResponse(**self._calculate_usecase_metrics(diagram))
+            else:
+                return MetricsResponse(complexity_score=0.0)
+        except Exception as e:
+            # If metrics calculation fails, return zeros rather than crashing
+            return MetricsResponse(complexity_score=0.0)
+
+    def _calculate_class_metrics(self, diagram) -> dict:
+        """Calculate metrics for class diagrams with error handling"""
+        try:
+            total_classes = len(getattr(diagram, "classes", []))
+            total_relationships = len(getattr(diagram, "relationships", []))
+            total_attributes = sum(len(getattr(item, "attributes", [])) for item in getattr(diagram, "classes", []))
+            total_methods = sum(len(getattr(item, "methods", [])) for item in getattr(diagram, "classes", []))
+            avg_methods_per_class = total_methods / total_classes if total_classes > 0 else 0
+            complexity_score = (
+                total_classes
+                + (total_relationships * 0.5)
+                + (total_methods * 0.1)
+                + (total_attributes * 0.05)
+            )
+
+            return {
+                "total_classes": total_classes,
+                "total_relationships": total_relationships,
+                "total_attributes": total_attributes,
+                "total_methods": total_methods,
+                "avg_methods_per_class": round(avg_methods_per_class, 2),
+                "complexity_score": round(complexity_score, 2),
+            }
+        except Exception:
+            # Return safe defaults if calculation fails
+            return {
+                "total_classes": 0,
+                "total_relationships": 0,
+                "total_attributes": 0,
+                "total_methods": 0,
+                "avg_methods_per_class": 0.0,
+                "complexity_score": 0.0,
+            }
+
+    def _calculate_activity_metrics(self, diagram) -> dict:
+        """Calculate metrics for activity diagrams with error handling"""
+        try:
+            from .diagram_defs.activity_diagram_schema import NodeType
+            
+            nodes = getattr(diagram, "nodes", [])
+            flows = getattr(diagram, "flows", [])
+            
+            total_nodes = len(nodes)
+            total_actions = sum(1 for n in nodes if getattr(n, "node_type", None) == NodeType.ACTION)
+            total_decisions = sum(1 for n in nodes if getattr(n, "node_type", None) == NodeType.DECISION)
+            total_forks = sum(1 for n in nodes if getattr(n, "node_type", None) == NodeType.FORK)
+            total_joins = sum(1 for n in nodes if getattr(n, "node_type", None) == NodeType.JOIN)
+            
+            # Calculate cyclomatic complexity: M = E - N + 2P
+            # E = edges (flows), N = nodes, P = connected components (typically 1)
+            # Simplified: M = number of decision points + 1
+            cyclomatic_complexity = total_decisions + 1
+            
+            # Complexity score based on structure
+            complexity_score = (
+                total_actions * 1.0
+                + total_decisions * 2.0
+                + total_forks * 1.5
+                + total_joins * 1.5
+                + len(flows) * 0.5
+            )
+
+            return {
+                "total_nodes": total_nodes,
+                "total_actions": total_actions,
+                "total_decisions": total_decisions,
+                "total_forks": total_forks,
+                "total_joins": total_joins,
+                "cyclomatic_complexity": cyclomatic_complexity,
+                "complexity_score": round(complexity_score, 2),
+            }
+        except Exception:
+            # Return safe defaults if calculation fails
+            return {
+                "total_nodes": 0,
+                "total_actions": 0,
+                "total_decisions": 0,
+                "total_forks": 0,
+                "total_joins": 0,
+                "cyclomatic_complexity": 0,
+                "complexity_score": 0.0,
+            }
+
+    def _calculate_sequence_metrics(self, diagram) -> dict:
+        """Calculate metrics for sequence diagrams with error handling"""
+        try:
+            participants = getattr(diagram, "participants", [])
+            messages = getattr(diagram, "messages", [])
+            activations = getattr(diagram, "activations", [])
+            fragments = getattr(diagram, "fragments", [])
+            
+            total_participants = len(participants)
+            total_messages = len(messages)
+            total_activations = len(activations)
+            total_fragments = len(fragments)
+            
+            # Complexity based on interactions
+            complexity_score = (
+                total_participants * 1.0
+                + total_messages * 0.5
+                + total_fragments * 2.0
+                + total_activations * 0.3
+            )
+
+            return {
+                "total_nodes": total_participants,
+                "complexity_score": round(complexity_score, 2),
+            }
+        except Exception:
+            # Return safe defaults if calculation fails
+            return {
+                "total_nodes": 0,
+                "complexity_score": 0.0,
+            }
+
+    def _calculate_usecase_metrics(self, diagram) -> dict:
+        """Calculate metrics for use case diagrams with error handling"""
+        try:
+            actors = getattr(diagram, "actors", [])
+            use_cases = getattr(diagram, "use_cases", [])
+            relationships = getattr(diagram, "relationships", [])
+            
+            total_actors = len(actors)
+            total_use_cases = len(use_cases)
+            total_relationships = len(relationships)
+            
+            # Complexity based on interactions
+            complexity_score = (
+                total_actors * 1.0
+                + total_use_cases * 2.0
+                + total_relationships * 0.5
+            )
+
+            return {
+                "total_actors": total_actors,
+                "total_use_cases": total_use_cases,
+                "complexity_score": round(complexity_score, 2),
+            }
+        except Exception:
+            # Return safe defaults if calculation fails
+            return {
+                "total_actors": 0,
+                "total_use_cases": 0,
+                "complexity_score": 0.0,
+            }
 
     def calculate_complexity(self, diagram) -> dict:
-        total_classes = len(getattr(diagram, "classes", []))
-        total_relationships = len(getattr(diagram, "relationships", []))
-        total_attributes = sum(len(getattr(item, "attributes", [])) for item in getattr(diagram, "classes", []))
-        total_methods = sum(len(getattr(item, "methods", [])) for item in getattr(diagram, "classes", []))
-        avg_methods_per_class = total_methods / total_classes if total_classes > 0 else 0
-        complexity_score = (
-            total_classes
-            + (total_relationships * 0.5)
-            + (total_methods * 0.1)
-            + (total_attributes * 0.05)
-        )
-
-        return {
-            "total_classes": total_classes,
-            "total_relationships": total_relationships,
-            "total_attributes": total_attributes,
-            "total_methods": total_methods,
-            "avg_methods_per_class": round(avg_methods_per_class, 2),
-            "complexity_score": round(complexity_score, 2),
-        }
+        """Legacy method for backward compatibility - use calculate_metrics instead"""
+        return self._calculate_class_metrics(diagram)
