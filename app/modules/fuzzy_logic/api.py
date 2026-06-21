@@ -3,7 +3,7 @@
 from fastapi import APIRouter
 
 from app.modules.fuzzy_logic.schemas import RiskAssessmentRequest, RiskAssessmentResponse
-from app.modules.fuzzy_logic.service import assess_project_risk
+from app.modules.fuzzy_logic.service import assess_project_risk_async
 
 router = APIRouter()
 
@@ -14,4 +14,4 @@ router = APIRouter()
     summary="Assess risk for a batch of files using fuzzy logic",
 )
 async def assess_risk(body: RiskAssessmentRequest) -> RiskAssessmentResponse:
-    return assess_project_risk(body)
+    return await assess_project_risk_async(body)

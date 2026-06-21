@@ -1,5 +1,6 @@
 """Fuzzy risk service logic."""
 
+import asyncio
 import uuid
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -60,6 +61,12 @@ def assess_project_risk(body: RiskAssessmentRequest) -> RiskAssessmentResponse:
         ],
         project_summary=ProjectRiskSummary(**project_summary),
     )
+
+
+async def assess_project_risk_async(
+    body: RiskAssessmentRequest,
+) -> RiskAssessmentResponse:
+    return await asyncio.to_thread(assess_project_risk, body)
 
 
 def scan_cache_key(scan_id: str | None) -> str:
