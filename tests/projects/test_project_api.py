@@ -9,8 +9,8 @@ async def test_project_predict_reads_real_metrics_and_model(
     auth_headers,
     jm1_metrics,
 ):
-    from services.project.models.file_metrics import ExtractionStatus, FileMetrics
-    from services.project.models.project import Project
+    from app.modules.metrics.models import ExtractionStatus, FileMetrics
+    from app.modules.projects.models import Project
 
     async with session_factory() as session:
         project = Project(
@@ -53,7 +53,7 @@ async def test_project_predict_returns_404_when_metrics_are_missing(
     seeded_user,
     auth_headers,
 ):
-    from services.project.models.project import Project
+    from app.modules.projects.models import Project
 
     async with session_factory() as session:
         project = Project(
@@ -83,8 +83,8 @@ async def test_project_risk_assess_runs_in_process_prediction_and_fl(
     auth_headers,
     jm1_metrics,
 ):
-    from services.project.models.file_metrics import ExtractionStatus, FileMetrics
-    from services.project.models.project import Project
+    from app.modules.metrics.models import ExtractionStatus, FileMetrics
+    from app.modules.projects.models import Project
 
     async with session_factory() as session:
         project = Project(

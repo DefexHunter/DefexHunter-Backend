@@ -3,9 +3,11 @@
 import mimetypes
 import re
 import uuid
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from fastapi import HTTPException, UploadFile, status
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -22,7 +24,7 @@ from app.core.security import (
     verify_password,
 )
 from app.modules.auth import github_service, repository
-from app.modules.auth.models import User, UserRole
+from app.modules.auth.models import OAuthExchangeCode, User, UserRole
 from app.modules.auth.schemas import (
     AuthMessage,
     LoginRequest,
@@ -62,9 +64,11 @@ def _validate_username(username: str) -> None:
         )
 
 
-def get_github_auth_url() -> str:
+def get_github_auth_url_and_state() -> tuple[str, str]:
     state = generate_state()
-    return github_service.get_github_auth_url(state=state)
+    url = github_service.get_github_auth_url(state=state)
+    return url, state
+
 
 
 async def _issue_tokens(db: AsyncSession, user: User) -> TokenResponse:
@@ -200,6 +204,27 @@ async def get_github_connect_url_for_user(
     return github_service.get_github_connect_url(state=state)
 
 
+async def get_github_connect_url_and_state_for_user(
+    db: AsyncSession,
+    user_id: uuid.UUID,
+) -> tuple[str, str]:
+    user = await _get_user_by_id(
+        db,
+        user_id,
+        not_found_status=status.HTTP_401_UNAUTHORIZED,
+    )
+    if user.github_id is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="A GitHub account is already linked to your profile.",
+        )
+
+    state = generate_state(extra=f"connect:{user.id}")
+    url = github_service.get_github_connect_url(state=state)
+    return url, state
+
+
+
 async def get_github_connect_url_for_access_token(
     db: AsyncSession,
     access_token: str,
@@ -241,6 +266,65 @@ def get_optional_github_token(user: User) -> str | None:
     if not user.github_token_encrypted:
         return None
     return decrypt_github_token(user.github_token_encrypted)
+
+
+async def create_exchange_code(
+    db: AsyncSession,
+    access_token: str,
+    refresh_token: str,
+) -> str:
+    code = uuid.uuid4()
+    expires_at = datetime.now(timezone.utc) + timedelta(minutes=1)
+
+    exchange_code_obj = OAuthExchangeCode(
+        code=code,
+        access_token=access_token,
+        refresh_token=refresh_token,
+        expires_at=expires_at,
+    )
+    db.add(exchange_code_obj)
+    await db.commit()
+    return str(code)
+
+
+async def exchange_temp_code(db: AsyncSession, code_str: str) -> TokenResponse:
+    try:
+        code_uuid = uuid.UUID(code_str)
+    except ValueError:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid exchange code format.",
+        )
+
+    result = await db.execute(
+        select(OAuthExchangeCode).where(OAuthExchangeCode.code == code_uuid)
+    )
+    exchange_code_obj = result.scalar_one_or_none()
+
+    if not exchange_code_obj:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Exchange code not found or already used.",
+        )
+
+    if datetime.now(timezone.utc) > exchange_code_obj.expires_at:
+        await db.delete(exchange_code_obj)
+        await db.commit()
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Exchange code has expired.",
+        )
+
+    tokens = TokenResponse(
+        access_token=exchange_code_obj.access_token,
+        refresh_token=exchange_code_obj.refresh_token,
+    )
+
+    await db.delete(exchange_code_obj)
+    await db.commit()
+
+    return tokens
+
 
 
 async def login(db: AsyncSession, data: LoginRequest) -> tuple[TokenResponse, UserRead]:

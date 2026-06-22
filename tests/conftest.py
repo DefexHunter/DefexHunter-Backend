@@ -82,6 +82,14 @@ def _configure_environment(test_database_url: str) -> None:
     os.environ.setdefault("LLM_API_KEY", "test-key")
 
 
+@pytest.fixture(scope="session")
+def event_loop():
+    import asyncio
+    loop = asyncio.get_event_loop_policy().new_event_loop()
+    yield loop
+    loop.close()
+
+
 @pytest_asyncio.fixture(scope="session")
 async def app_context():
     base_url = _base_database_url()
@@ -89,6 +97,16 @@ async def app_context():
     _configure_environment(test_database_url)
 
     import app.db.metadata  # noqa: F401
+    from sqlalchemy.pool import NullPool
+    from sqlalchemy.ext.asyncio import create_async_engine
+    from app.db import session as db_session
+
+    db_session.engine = create_async_engine(
+        test_database_url,
+        poolclass=NullPool,
+    )
+    db_session.SessionLocal.configure(bind=db_session.engine)
+
     from app.db.session import Base, SessionLocal, engine
     from app.main import create_application
 
@@ -119,12 +137,13 @@ async def clean_database(app_context):
         await session.execute(
             text(
                 "TRUNCATE TABLE "
-                "file_metrics, projects, refresh_tokens, email_verifications, users "
+                "file_metrics, projects, refresh_tokens, users "
                 "RESTART IDENTITY CASCADE"
             )
         )
         await session.commit()
     yield
+
 
 
 @pytest_asyncio.fixture
@@ -174,7 +193,7 @@ def jm1_metrics():
 @pytest_asyncio.fixture
 async def seeded_user(session_factory):
     from app.core.security import hash_password
-    from services.auth.models.user import User, UserRole
+    from app.modules.auth.models import User, UserRole
 
     async with session_factory() as session:
         user = User(
