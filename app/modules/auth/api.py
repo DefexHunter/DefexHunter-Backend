@@ -16,6 +16,7 @@ from app.modules.auth.models import User
 from app.modules.auth.schemas import (
     AccessTokenResponse,
     AuthMessage,
+    GitHubAuthUrlResponse,
     LoginRequest,
     LogoutRequest,
     PasswordUpdate,
@@ -93,11 +94,24 @@ async def github_callback(
     summary="Connect GitHub to an existing account",
 )
 async def github_connect(
-    access_token: str,
+    current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    url = await auth_service.get_github_connect_url_for_access_token(db, access_token)
+    url = await auth_service.get_github_connect_url_for_user(db, current_user.id)
     return RedirectResponse(url=url, status_code=status.HTTP_302_FOUND)
+
+
+@router.post(
+    "/github/connect/authorize",
+    response_model=GitHubAuthUrlResponse,
+    summary="Create a GitHub connect authorization URL",
+)
+async def github_connect_authorize(
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    url = await auth_service.get_github_connect_url_for_user(db, current_user.id)
+    return GitHubAuthUrlResponse(authorization_url=url)
 
 
 @router.get(
