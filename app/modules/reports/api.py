@@ -10,30 +10,9 @@ from app.modules.auth.models import User
 from app.modules.reports.csv_exporter import generate_combined_csv
 from app.modules.reports.docx_generator import generate_combined_docx
 from app.modules.reports.pdf_generator import generate_combined_pdf
-from app.modules.reports.schemas import CombinedReport
 from app.modules.reports.service import build_combined_report
 
 router = APIRouter()
-
-
-@router.get(
-    "/projects/{project_id}/combined",
-    response_model=CombinedReport,
-    summary="Generate a combined report preview",
-)
-async def get_combined_report(
-    project_id: uuid.UUID,
-    request: Request,
-    current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
-):
-    """Return the combined report as JSON."""
-    return await build_combined_report(
-        db=db,
-        current_user=current_user,
-        project_id=project_id,
-        prediction_service=request.app.state.prediction_service,
-    )
 
 
 @router.get(

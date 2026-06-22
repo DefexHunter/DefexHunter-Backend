@@ -4,7 +4,7 @@ import urllib.parse
 import uuid
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
-from fastapi.responses import FileResponse, RedirectResponse
+from fastapi.responses import RedirectResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
@@ -105,18 +105,6 @@ async def github_callback(
     return RedirectResponse(url=redirect_url, status_code=status.HTTP_302_FOUND)
 
 
-@router.get(
-    "/github/connect",
-    summary="Connect GitHub to an existing account",
-)
-async def github_connect(
-    current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
-):
-    url = await auth_service.get_github_connect_url_for_user(db, current_user.id)
-    return RedirectResponse(url=url, status_code=status.HTTP_302_FOUND)
-
-
 @router.post(
     "/github/connect/authorize",
     response_model=GitHubAuthUrlResponse,
@@ -215,15 +203,3 @@ async def upload_profile_picture(
     db: AsyncSession = Depends(get_db),
 ):
     return await auth_service.upload_profile_picture(db, current_user, file)
-
-
-@router.get(
-    "/me/profile-picture",
-    summary="Get the current user's profile picture",
-    responses={200: {"content": {"image/*": {}}}},
-)
-async def get_my_profile_picture(
-    current_user: User = Depends(get_current_user),
-):
-    path, mime = auth_service.resolve_profile_picture_path(current_user)
-    return FileResponse(path, media_type=mime)
