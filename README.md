@@ -66,9 +66,9 @@ Useful endpoints:
 - docs: `GET /docs`
 - auth: `/api/v1/auth/*`
 - projects: `/api/v1/projects/*`
-- scans: `/api/v1/sca/*`
-- defect prediction: `/api/v1/ml/*`
-- fuzzy logic: `/api/v1/fl/*`
+- project scans: `/api/v1/projects/{project_id}/sca/*`
+- project defect prediction: `/api/v1/projects/{project_id}/predict`
+- project risk assessment: `/api/v1/projects/{project_id}/risk-assess`
 - requirements analysis: `/api/v1/requirements/*`
 - diagram analysis: `/api/v1/diagram-validation/*`
 

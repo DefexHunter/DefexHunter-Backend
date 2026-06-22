@@ -31,7 +31,6 @@ class Settings(BaseSettings):
     GITHUB_CLIENT_ID: str = ""
     GITHUB_CLIENT_SECRET: str = ""
     GITHUB_REDIRECT_URI: str = ""
-    GITHUB_CONNECT_REDIRECT_URI: str = ""  # used when a logged-in user connects GitHub
 
     # Encryption key for GitHub token storage.
     # Supports both FERNET_KEY and ENCRYPTION_KEY env vars.
