@@ -114,5 +114,4 @@ RUN mkdir -p /data/repos /data/profile_pictures /data/sca && \
 EXPOSE 8000
 
 # entrypoint: run migrations then start uvicorn
-CMD ["sh", "-c", "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000"]
-
+CMD ["sh", "-c", "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000 --no-access-log"]
