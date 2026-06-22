@@ -64,8 +64,9 @@ async def github_callback(
     error: str | None = None,
     db: AsyncSession = Depends(get_db),
 ):
-    def _error_redirect(message: str) -> RedirectResponse:
-        url = f"{settings.FRONTEND_URL}/login?error={urllib.parse.quote(message)}"
+    def _error_redirect(message: str, *, connect: bool = False) -> RedirectResponse:
+        path = "/auth/callback" if connect else "/login"
+        url = f"{settings.FRONTEND_URL}{path}?error={urllib.parse.quote(message)}"
         return RedirectResponse(url=url, status_code=status.HTTP_302_FOUND)
 
     if error:
@@ -73,13 +74,28 @@ async def github_callback(
     if not code or not state:
         return _error_redirect("Missing code or state parameter from GitHub.")
 
+    connect_flow = False
     try:
         extra = validate_state(state, expected_extra_prefix="")
         if extra.startswith("connect:"):
-            return _error_redirect("Invalid state for this flow.")
+            connect_flow = True
+            user_id_str = extra[len("connect:"):]
+            if not user_id_str:
+                return _error_redirect("Invalid connect state payload.", connect=True)
+
+            await auth_service.connect_github_by_user_id(
+                db,
+                uuid.UUID(user_id_str),
+                code,
+            )
+            redirect_url = f"{settings.FRONTEND_URL}/auth/callback?connected=true"
+            return RedirectResponse(url=redirect_url, status_code=status.HTTP_302_FOUND)
+
         tokens, _user = await auth_service.signup_or_login_github(db, code)
+    except HTTPException as exc:
+        return _error_redirect(exc.detail, connect=connect_flow)
     except Exception as exc:
-        return _error_redirect(str(exc))
+        return _error_redirect(str(exc), connect=connect_flow)
 
     redirect_url = (
         f"{settings.FRONTEND_URL}/auth/callback"
@@ -112,42 +128,6 @@ async def github_connect_authorize(
 ):
     url = await auth_service.get_github_connect_url_for_user(db, current_user.id)
     return GitHubAuthUrlResponse(authorization_url=url)
-
-
-@router.get(
-    "/github/connect/callback",
-    summary="GitHub connect callback",
-    include_in_schema=False,
-)
-async def github_connect_callback(
-    code: str | None = None,
-    state: str | None = None,
-    error: str | None = None,
-    db: AsyncSession = Depends(get_db),
-):
-    def _error_redirect(message: str) -> RedirectResponse:
-        url = f"{settings.FRONTEND_URL}/auth/callback?error={urllib.parse.quote(message)}"
-        return RedirectResponse(url=url, status_code=status.HTTP_302_FOUND)
-
-    if error:
-        return _error_redirect(error)
-    if not code or not state:
-        return _error_redirect("Missing code or state parameter from GitHub.")
-
-    try:
-        extra = validate_state(state, expected_extra_prefix="connect:")
-        user_id_str = extra[len("connect:"):]
-        if not user_id_str:
-            return _error_redirect("Invalid connect state payload.")
-
-        await auth_service.connect_github_by_user_id(db, uuid.UUID(user_id_str), code)
-    except HTTPException as exc:
-        return _error_redirect(exc.detail)
-    except Exception as exc:
-        return _error_redirect(str(exc))
-
-    redirect_url = f"{settings.FRONTEND_URL}/auth/callback?connected=true"
-    return RedirectResponse(url=redirect_url, status_code=status.HTTP_302_FOUND)
 
 
 @router.post(
@@ -246,17 +226,4 @@ async def get_my_profile_picture(
     current_user: User = Depends(get_current_user),
 ):
     path, mime = auth_service.resolve_profile_picture_path(current_user)
-    return FileResponse(path, media_type=mime)
-
-
-@router.get(
-    "/users/{user_id}/profile-picture",
-    summary="Get a user's profile picture by id",
-    responses={200: {"content": {"image/*": {}}}},
-)
-async def get_user_profile_picture(
-    user_id: uuid.UUID,
-    db: AsyncSession = Depends(get_db),
-):
-    path, mime = await auth_service.get_profile_picture_path_by_user_id(db, user_id)
     return FileResponse(path, media_type=mime)
