@@ -2,7 +2,7 @@
 
 import uuid
 
-from fastapi import APIRouter, BackgroundTasks, Depends, File, Header, HTTPException, Request, UploadFile, status
+from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.dependencies import get_db
@@ -25,10 +25,8 @@ from app.modules.projects.schemas import (
 from app.modules.dashboard.schemas import (
     DashboardProjectSummary,
     LatestProjectPredictionResult,
-    LatestMlPredictionSummary,
 )
 from app.modules.scans.schemas import ScanStatusResponse, ScanCreatedResponse
-from app.modules.textual_analysis.schemas import AnalysisReport
 
 router = APIRouter()
 
@@ -142,25 +140,6 @@ async def get_metrics_status(
 
 
 @router.post(
-    "/{project_id}/metrics/extract",
-    status_code=status.HTTP_202_ACCEPTED,
-    summary="Manually trigger metrics extraction",
-)
-async def trigger_extraction(
-    project_id: uuid.UUID,
-    background_tasks: BackgroundTasks,
-    current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
-):
-    return await service.trigger_metrics_extraction(
-        db=db,
-        current_user=current_user,
-        project_id=project_id,
-        background_tasks=background_tasks,
-    )
-
-
-@router.post(
     "/{project_id}/predict",
     response_model=ProjectPredictionResponse,
     summary="Run defect prediction for a project",
@@ -176,31 +155,6 @@ async def predict_defects(
         current_user=current_user,
         project_id=project_id,
         prediction_service=request.app.state.prediction_service,
-    )
-
-
-@router.post(
-    "/{project_id}/requirements/analyze",
-    response_model=AnalysisReport,
-    summary="Analyze the current requirements document for a project",
-)
-async def analyze_project_requirements(
-    project_id: uuid.UUID,
-    file: UploadFile = File(
-        ...,
-        description="Requirements document (PDF, DOCX, XLSX, CSV)",
-    ),
-    current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
-):
-    file_name = file.filename or "requirements"
-    content = await file.read()
-    return await service.analyze_project_requirements(
-        db=db,
-        current_user=current_user,
-        project_id=project_id,
-        file_name=file_name,
-        content=content,
     )
 
 
@@ -261,23 +215,6 @@ async def get_project_workflow_status(
     current_user: User = Depends(get_current_user),
 ):
     return await service.get_project_workflow_status(
-        db=db,
-        current_user=current_user,
-        project_id=project_id,
-    )
-
-
-@router.get(
-    "/{project_id}/ml/latest",
-    response_model=LatestMlPredictionSummary,
-    summary="Get latest saved ML prediction summary for a project",
-)
-async def get_project_latest_ml_prediction(
-    project_id: uuid.UUID,
-    db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
-):
-    return await service.get_latest_ml_prediction_summary(
         db=db,
         current_user=current_user,
         project_id=project_id,

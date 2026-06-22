@@ -81,7 +81,7 @@ async def test_github_connect_does_not_accept_token_in_query(client):
     query_response = await client.get(
         f"/api/v1/auth/github/connect?access_token={access_token}",
     )
-    assert query_response.status_code in {401, 403}
+    assert query_response.status_code == 404
 
     authorize_response = await client.post(
         "/api/v1/auth/github/connect/authorize",
