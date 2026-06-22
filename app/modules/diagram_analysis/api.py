@@ -5,8 +5,6 @@ from typing import Optional
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile, status
 from pydantic import BaseModel
 
-from app.core.config import settings
-
 from .parsers.parser_factory import ParserFactory
 from .schemas import DiagramValidationResponse, DiagramValidationErrorResponse
 from .service import (
@@ -137,12 +135,3 @@ async def get_supported_formats():
             for diagram_type, format_name in ParserFactory.supported_combinations()
         ],
     )
-
-
-@router.get("/health", tags=["Health"])
-async def service_health():
-    return {
-        "status": "healthy",
-        "service": "diagram-validation",
-        "version": settings.VERSION,
-    }
