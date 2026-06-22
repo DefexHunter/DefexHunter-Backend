@@ -617,7 +617,7 @@ async def assess_project_risk(
         try:
             sca_result = await static_analysis_service.get_scan_status(scan_id)
             sca_status = sca_result.get("status")
-            risk_ready_statuses = {"risk_ready", "llm_enriching", "completed", "failed"}
+            risk_ready_statuses = {"risk_ready", "completed", "failed"}
             if sca_status and sca_status not in risk_ready_statuses:
                 raise HTTPException(
                     status_code=status.HTTP_409_CONFLICT,

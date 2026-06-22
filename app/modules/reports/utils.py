@@ -8,7 +8,7 @@ from app.modules.metrics.models import FileMetrics
 from app.modules.reports.schemas import ReportSection
 
 
-READY_SCAN_STATUSES = {"risk_ready", "llm_enriching", "completed"}
+READY_SCAN_STATUSES = {"risk_ready", "completed"}
 IN_PROGRESS_SCAN_STATUSES = {
     "queued",
     "fetching",

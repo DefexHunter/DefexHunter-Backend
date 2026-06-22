@@ -22,7 +22,7 @@ from app.modules.scans.schemas import (
 )
 from app.modules.static_analysis.languages import LANGUAGE_CONFIG
 
-_READY_SCAN_STATUSES = {"risk_ready", "llm_enriching", "completed"}
+_READY_SCAN_STATUSES = {"risk_ready", "completed"}
 _LLM_ANALYSIS_FIELDS = ("summary", "classification", "fix")
 
 
