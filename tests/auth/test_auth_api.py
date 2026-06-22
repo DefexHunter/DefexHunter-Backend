@@ -1,3 +1,4 @@
+import uuid
 from urllib.parse import parse_qs, urlparse
 
 import pytest
@@ -69,9 +70,7 @@ async def test_auth_profile_update_round_trip(client):
 async def test_github_connect_does_not_accept_token_in_query(client):
     from app.core.config import settings
 
-    settings.GITHUB_CONNECT_REDIRECT_URI = (
-        "http://localhost:8000/api/v1/auth/github/connect/callback"
-    )
+    settings.GITHUB_REDIRECT_URI = "http://localhost:8000/api/v1/auth/github/callback"
 
     signup_response = await client.post(
         "/api/v1/auth/signup",
@@ -96,6 +95,33 @@ async def test_github_connect_does_not_accept_token_in_query(client):
         "https://github.com/login/oauth/authorize"
     )
     assert "access_token=" not in authorization_url
-    assert params["redirect_uri"] == [
-        "http://localhost:8000/api/v1/auth/github/connect/callback"
-    ]
+    assert params["redirect_uri"] == ["http://localhost:8000/api/v1/auth/github/callback"]
+
+
+@pytest.mark.asyncio
+async def test_github_callback_handles_connect_state(client, monkeypatch):
+    from app.core.oauth_state import generate_state
+    from app.modules.auth import api
+
+    user_id = uuid.uuid4()
+    state = generate_state(extra=f"connect:{user_id}")
+    calls = {}
+
+    async def fake_connect_github_by_user_id(db, connected_user_id, code):
+        calls["user_id"] = connected_user_id
+        calls["code"] = code
+
+    monkeypatch.setattr(
+        api.auth_service,
+        "connect_github_by_user_id",
+        fake_connect_github_by_user_id,
+    )
+
+    response = await client.get(
+        f"/api/v1/auth/github/callback?code=test-code&state={state}",
+        follow_redirects=False,
+    )
+
+    assert response.status_code == 302
+    assert response.headers["location"] == "http://localhost:5173/auth/callback?connected=true"
+    assert calls == {"user_id": user_id, "code": "test-code"}

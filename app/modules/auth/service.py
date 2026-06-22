@@ -148,7 +148,11 @@ async def _unique_github_username(db: AsyncSession, base: str) -> str:
     return candidate
 
 
-async def connect_github(db: AsyncSession, current_user: User, code: str) -> UserRead:
+async def connect_github(
+    db: AsyncSession,
+    current_user: User,
+    code: str,
+) -> UserRead:
     if current_user.github_id is not None:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -157,7 +161,7 @@ async def connect_github(db: AsyncSession, current_user: User, code: str) -> Use
 
     github_access_token = await github_service.exchange_code_for_token(
         code,
-        redirect_uri=settings.GITHUB_CONNECT_REDIRECT_URI,
+        redirect_uri=settings.GITHUB_REDIRECT_URI,
     )
     github_user = await github_service.get_github_user(github_access_token)
     github_id: int = github_user["github_id"]

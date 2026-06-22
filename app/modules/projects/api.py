@@ -2,17 +2,14 @@
 
 import uuid
 
-from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, Header, HTTPException, Request, UploadFile, status
+from fastapi import APIRouter, BackgroundTasks, Depends, File, Header, HTTPException, Request, UploadFile, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.dependencies import get_db
-from app.modules.diagram_analysis.schemas import DiagramValidationResponse
-from app.modules.diagram_analysis.api import _raise_validation_error
 from app.modules.auth.dependencies import get_current_user
 from app.modules.auth.models import User
 from app.modules.projects import service
 from app.modules.projects.schemas import (
-    AnalyzeStartedResponse,
     ExtractionStatusRead,
     FileMetricsRead,
     GitHubBranchRead,
@@ -23,7 +20,6 @@ from app.modules.projects.schemas import (
     ProjectRiskAssessmentResponse,
     ProjectFileContentResponse,
     ProjectScanRunRequest,
-    SectionStatusResponse,
     LatestCommitResponse,
 )
 from app.modules.dashboard.schemas import (
@@ -35,37 +31,6 @@ from app.modules.scans.schemas import ScanStatusResponse, ScanCreatedResponse
 from app.modules.textual_analysis.schemas import AnalysisReport
 
 router = APIRouter()
-
-
-def _section_status_response(
-    project_id: uuid.UUID,
-    module: str,
-    step,
-) -> SectionStatusResponse:
-    display_status = {
-        "not_started": "Not Started",
-        "queued": "In Progress",
-        "running": "In Progress",
-        "ready": "Ready",
-        "failed": "Failed",
-        "stale": "Ready",
-    }[step.status]
-    return SectionStatusResponse(
-        status=display_status,
-        commit_sha=step.commit_sha,
-        project_id=project_id,
-        module=module,
-        status_code=step.status,
-        current_commit_sha=step.current_commit_sha,
-        is_current_commit=step.is_current_commit,
-        started_at=step.started_at,
-        completed_at=step.completed_at,
-        updated_at=step.updated_at,
-        progress_percent=step.progress_percent,
-        error_message=step.error_message,
-        artifact_id=step.artifact_id,
-        artifact_available=step.artifact_available,
-    )
 
 
 @router.get(
@@ -240,79 +205,6 @@ async def analyze_project_requirements(
 
 
 @router.post(
-    "/{project_id}/diagrams/validate",
-    response_model=DiagramValidationResponse,
-    responses={
-        200: {"description": "Diagram validated successfully"},
-        400: {"description": "Bad request - invalid format, type, or syntax error"},
-        422: {"description": "Unprocessable entity - file type, encoding, or size issue"},
-        500: {"description": "Internal server error"},
-    },
-    summary="Validate a diagram for a project",
-)
-async def validate_project_diagram(
-    project_id: uuid.UUID,
-    diagram_file: UploadFile = File(..., description="UTF-8 text file containing diagram content"),
-    diagram_name: str | None = Form("diagram"),
-    format: str | None = Form(None, description="Diagram format: 'plantuml', 'mermaid', or 'xmi'"),
-    diagram_type: str | None = Form(
-        None,
-        description="Diagram type: 'class', 'sequence', 'activity', or 'usecase'",
-    ),
-    current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
-):
-    """
-    Validate a diagram for a project.
-    
-    This endpoint now returns proper HTTP status codes:
-    - 200: Validation successful
-    - 400: Invalid format/type or syntax errors
-    - 422: File type, encoding, or size issues
-    - 500: Unexpected system errors
-    """
-    result = await service.validate_project_diagram(
-        db=db,
-        current_user=current_user,
-        project_id=project_id,
-        file_name=diagram_file.filename,
-        content=await diagram_file.read(),
-        diagram_name=diagram_name,
-        format=format,
-        diagram_type=diagram_type,
-    )
-    
-    # If validation failed, raise HTTPException with appropriate status code
-    if not result.detection_successful:
-        _raise_validation_error(result)
-    
-    # Success - return 200 with validation results
-    return result
-
-
-@router.post(
-    "/{project_id}/analyze",
-    response_model=AnalyzeStartedResponse,
-    status_code=status.HTTP_202_ACCEPTED,
-    summary="Run metrics extraction and SCA scan for a project",
-)
-async def analyze_project(
-    project_id: uuid.UUID,
-    request: Request,
-    background_tasks: BackgroundTasks,
-    current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
-):
-    return await service.analyze_project_with_background(
-        db=db,
-        current_user=current_user,
-        project_id=project_id,
-        background_tasks=background_tasks,
-        static_analysis_service=request.app.state.static_analysis_service,
-    )
-
-
-@router.post(
     "/{project_id}/sca/run",
     response_model=ScanCreatedResponse,
     status_code=status.HTTP_202_ACCEPTED,
@@ -356,24 +248,6 @@ async def get_latest_project_sca_scan(
             detail="No SCA scans found for this project.",
         )
     return ScanStatusResponse.model_validate(scan)
-
-
-@router.get(
-    "/{project_id}/status/metrics",
-    response_model=SectionStatusResponse,
-    summary="Get the status of metrics extraction",
-)
-async def get_metrics_status_section(
-    project_id: uuid.UUID,
-    db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
-):
-    summary = await service.get_project_workflow_status(
-        db=db,
-        current_user=current_user,
-        project_id=project_id,
-    )
-    return _section_status_response(project_id, "metrics", summary.workflow.steps["metrics"])
 
 
 @router.get(
@@ -425,60 +299,6 @@ async def get_project_latest_prediction_results(
         current_user=current_user,
         project_id=project_id,
     )
-
-
-@router.get(
-    "/{project_id}/status/ml",
-    response_model=SectionStatusResponse,
-    summary="Get the status of ML predictions",
-)
-async def get_ml_status_section(
-    project_id: uuid.UUID,
-    db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
-):
-    summary = await service.get_project_workflow_status(
-        db=db,
-        current_user=current_user,
-        project_id=project_id,
-    )
-    return _section_status_response(project_id, "ml", summary.workflow.steps["ml"])
-
-
-@router.get(
-    "/{project_id}/status/sca",
-    response_model=SectionStatusResponse,
-    summary="Get the status of SCA analysis",
-)
-async def get_sca_status_section(
-    project_id: uuid.UUID,
-    db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
-):
-    summary = await service.get_project_workflow_status(
-        db=db,
-        current_user=current_user,
-        project_id=project_id,
-    )
-    return _section_status_response(project_id, "sca", summary.workflow.steps["sca"])
-
-
-@router.get(
-    "/{project_id}/status/analysis",
-    response_model=SectionStatusResponse,
-    summary="Get the status of the final risk assessment (Fuzzy Logic)",
-)
-async def get_analysis_status_section(
-    project_id: uuid.UUID,
-    db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
-):
-    summary = await service.get_project_workflow_status(
-        db=db,
-        current_user=current_user,
-        project_id=project_id,
-    )
-    return _section_status_response(project_id, "analysis", summary.workflow.steps["risk"])
 
 
 @router.get(
