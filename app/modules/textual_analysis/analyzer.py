@@ -3,11 +3,10 @@
 import asyncio
 import json
 import logging
-import time
 from concurrent.futures import ThreadPoolExecutor
 from typing import Type
 
-from ollama import Client
+import httpx
 from pydantic import BaseModel, TypeAdapter
 
 from app.core.config import settings
@@ -16,8 +15,8 @@ from .schemas import AnalysisReport, SegmentationResponse
 
 logger = logging.getLogger("textual_analysis.analyzer")
 _executor = ThreadPoolExecutor(max_workers=settings.MAX_CONCURRENT_ANALYSES)
-_MAX_LLM_ATTEMPTS = 3
 _RETRYABLE_STATUS_CODES = {408, 429, 500, 502, 503, 504}
+_OLLAMA_CLOUD_HOSTS = {"ollama.com", "www.ollama.com"}
 
 
 class LLMAnalysisError(RuntimeError):
@@ -64,64 +63,78 @@ def _is_transient_llm_error(exc: Exception) -> bool:
     return "timeout" in name or "connect" in name or "network" in name
 
 
-def _call_llm_json(prompt: str, schema: Type[BaseModel]) -> BaseModel:
+def _ollama_host() -> str:
     if not settings.OLLAMA_BASE_URL:
         raise LLMTransientError("OLLAMA_BASE_URL is not configured.")
-    if not settings.OLLAMA_MODEL:
-        raise LLMTransientError("OLLAMA_MODEL is not configured.")
+    return settings.OLLAMA_BASE_URL.rstrip("/")
 
-    headers = {}
-    if settings.OLLAMA_API_KEY:
-        headers["Authorization"] = f"Bearer {settings.OLLAMA_API_KEY}"
 
-    client = Client(
-        host=settings.OLLAMA_BASE_URL.rstrip("/"),
-        headers=headers,
-    )
+def _ollama_headers(host: str) -> dict[str, str]:
+    if not _is_ollama_cloud_host(host):
+        return {}
+    if not settings.OLLAMA_API_KEY:
+        raise LLMTransientError("OLLAMA_API_KEY is required for Ollama Cloud API.")
+    return {"Authorization": f"Bearer {settings.OLLAMA_API_KEY}"}
 
-    last_transient_error: Exception | None = None
-    for attempt in range(1, _MAX_LLM_ATTEMPTS + 1):
-        try:
-            response = client.chat(
-                model=settings.OLLAMA_MODEL,
-                messages=[{"role": "user", "content": prompt}],
-                options={
-                    "temperature": 0.2,
-                    "num_predict": 8000,
-                },
-            )
 
-            if hasattr(response, "message") and hasattr(response.message, "content"):
-                content = response.message.content
-            elif isinstance(response, dict):
-                content = response.get("message", {}).get("content", "")
-            else:
-                content = str(response)
+def _ollama_model(host: str) -> str:
+    if _is_ollama_cloud_host(host):
+        return settings.OLLAMA_CLOUD_MODEL
+    return settings.OLLAMA_LOCAL_MODEL
 
-            parsed = json.loads(_strip_json_fences(content))
-            return TypeAdapter(schema).validate_python(parsed)
-        except (json.JSONDecodeError, ValueError) as exc:
-            raise LLMResponseError("LLM returned invalid analysis JSON.") from exc
-        except Exception as exc:
-            if not _is_transient_llm_error(exc):
-                raise
 
-            last_transient_error = exc
-            status_code = _status_code_from_exception(exc)
-            logger.warning(
-                "Transient LLM provider failure on attempt %s/%s%s: %s",
-                attempt,
-                _MAX_LLM_ATTEMPTS,
-                f" (HTTP {status_code})" if status_code else "",
-                exc,
-            )
-            if attempt < _MAX_LLM_ATTEMPTS:
-                time.sleep(2 ** (attempt - 1))
+def _is_ollama_cloud_host(host: str) -> bool:
+    try:
+        return httpx.URL(host).host in _OLLAMA_CLOUD_HOSTS
+    except Exception:
+        return host.removeprefix("https://").removeprefix("http://") in _OLLAMA_CLOUD_HOSTS
 
-    raise LLMTransientError(
-        "The AI requirements analysis provider is temporarily unavailable. "
-        "Please retry the request."
-    ) from last_transient_error
+
+def _chat_with_ollama(prompt: str) -> dict:
+    host = _ollama_host()
+    headers = _ollama_headers(host)
+    model = _ollama_model(host)
+    if not model:
+        raise LLMTransientError("Ollama model is not configured.")
+
+    payload = {
+        "model": model,
+        "messages": [{"role": "user", "content": prompt}],
+        "stream": False,
+        "options": {
+            "temperature": 0.2,
+            "num_predict": 8000,
+        },
+    }
+    with httpx.Client(timeout=120.0) as client:
+        response = client.post(f"{host}/api/chat", json=payload, headers=headers)
+        response.raise_for_status()
+        return response.json()
+
+
+def _call_llm_json(prompt: str, schema: Type[BaseModel]) -> BaseModel:
+    try:
+        response = _chat_with_ollama(prompt)
+        content = response.get("message", {}).get("content", "")
+
+        parsed = json.loads(_strip_json_fences(content))
+        return TypeAdapter(schema).validate_python(parsed)
+    except (json.JSONDecodeError, ValueError) as exc:
+        raise LLMResponseError("LLM returned invalid analysis JSON.") from exc
+    except Exception as exc:
+        if not _is_transient_llm_error(exc):
+            raise
+
+        status_code = _status_code_from_exception(exc)
+        logger.warning(
+            "Transient LLM provider failure%s: %s",
+            f" (HTTP {status_code})" if status_code else "",
+            exc,
+        )
+        raise LLMTransientError(
+            "The AI requirements analysis provider is temporarily unavailable. "
+            "Please retry the request."
+        ) from exc
 
 
 def _sync_segment(extracted_text: str, file_name: str) -> SegmentationResponse:
