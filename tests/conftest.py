@@ -112,6 +112,19 @@ async def app_context():
         await _drop_test_database(test_database_url)
 
 
+@pytest.fixture(scope="session")
+def event_loop(request):
+    import asyncio
+    loop = asyncio.get_event_loop_policy().new_event_loop()
+    yield loop
+    loop.close()
+
+
+@pytest.fixture(scope="session")
+def asyncio_default_fixture_loop_scope():
+    return "session"
+
+
 @pytest_asyncio.fixture(autouse=True)
 async def clean_database(app_context):
     session_factory = app_context["session_factory"]
@@ -119,7 +132,7 @@ async def clean_database(app_context):
         await session.execute(
             text(
                 "TRUNCATE TABLE "
-                "file_metrics, projects, refresh_tokens, email_verifications, users "
+                "file_metrics, projects, refresh_tokens, users "
                 "RESTART IDENTITY CASCADE"
             )
         )
@@ -174,7 +187,7 @@ def jm1_metrics():
 @pytest_asyncio.fixture
 async def seeded_user(session_factory):
     from app.core.security import hash_password
-    from services.auth.models.user import User, UserRole
+    from app.modules.auth.models import User, UserRole
 
     async with session_factory() as session:
         user = User(
