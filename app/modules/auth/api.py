@@ -4,7 +4,7 @@ import urllib.parse
 import uuid
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
-from fastapi.responses import RedirectResponse
+from fastapi.responses import FileResponse, RedirectResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
@@ -203,3 +203,27 @@ async def upload_profile_picture(
     db: AsyncSession = Depends(get_db),
 ):
     return await auth_service.upload_profile_picture(db, current_user, file)
+
+
+@router.get(
+    "/me/profile-picture",
+    summary="Get the current user's profile picture",
+)
+async def get_my_profile_picture(
+    current_user: User = Depends(get_current_user),
+):
+    path, mime_type = auth_service.resolve_profile_picture_path(current_user)
+    return FileResponse(path, media_type=mime_type)
+
+
+@router.get(
+    "/users/{user_id}/profile-picture",
+    summary="Get user profile picture by ID",
+)
+async def get_user_profile_picture(
+    user_id: uuid.UUID,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    path, mime_type = await auth_service.get_profile_picture_path_by_user_id(db, user_id)
+    return FileResponse(path, media_type=mime_type)
