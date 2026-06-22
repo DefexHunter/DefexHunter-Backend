@@ -28,10 +28,7 @@ def get_github_auth_url(state: str | None = None) -> str:
 
 
 def get_github_connect_url(state: str | None = None) -> str:
-    params = _build_auth_params(
-        settings.GITHUB_CONNECT_REDIRECT_URI or settings.GITHUB_REDIRECT_URI,
-        state,
-    )
+    params = _build_auth_params(settings.GITHUB_REDIRECT_URI, state)
     return f"{GITHUB_AUTH_URL}?{urlencode(params)}"
 
 
