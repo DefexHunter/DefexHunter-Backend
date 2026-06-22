@@ -27,7 +27,7 @@ from app.modules.dashboard.schemas import (
     LatestMlPredictionSummary,
 )
 
-READY_SCAN_STATUSES = {"risk_ready", "llm_enriching", "completed"}
+READY_SCAN_STATUSES = {"risk_ready", "completed"}
 RUNNING_SCAN_STATUSES = {
     "fetching",
     "detecting",
