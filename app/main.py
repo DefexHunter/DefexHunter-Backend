@@ -72,11 +72,6 @@ def create_application() -> FastAPI:
 
     profile_dir = Path(settings.PROFILE_PICTURE_DIR)
     profile_dir.mkdir(parents=True, exist_ok=True)
-    application.mount(
-        "/profile_pictures",
-        StaticFiles(directory=profile_dir, html=False),
-        name="profile_pictures",
-    )
 
     application.include_router(api_router, prefix=settings.API_V1_STR)
     return application
