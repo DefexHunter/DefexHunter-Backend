@@ -117,6 +117,7 @@ async def test_github_callback_handles_connect_state(client, monkeypatch):
         fake_connect_github_by_user_id,
     )
 
+    client.cookies.set("oauth_state", state)
     response = await client.get(
         f"/api/v1/auth/github/callback?code=test-code&state={state}",
         follow_redirects=False,
@@ -125,3 +126,103 @@ async def test_github_callback_handles_connect_state(client, monkeypatch):
     assert response.status_code == 302
     assert response.headers["location"] == "http://localhost:5173/auth/callback?connected=true"
     assert calls == {"user_id": user_id, "code": "test-code"}
+
+
+@pytest.mark.asyncio
+async def test_github_callback_redirects_with_temporary_code(client, monkeypatch):
+    from datetime import datetime, timezone
+    from app.core.oauth_state import generate_state
+    from app.modules.auth import api
+    from app.modules.auth.schemas import TokenResponse, UserRead
+    from app.modules.auth.models import UserRole
+
+    state = generate_state()
+    calls = {}
+
+    async def fake_signup_or_login_github(db, code):
+        calls["code"] = code
+        user = UserRead(
+            id=uuid.uuid4(),
+            username="githubuser",
+            role=UserRole.USER,
+            created_at=datetime.now(timezone.utc)
+        )
+        tokens = TokenResponse(access_token="fake-access", refresh_token="fake-refresh")
+        return tokens, user
+
+    monkeypatch.setattr(
+        api.auth_service,
+        "signup_or_login_github",
+        fake_signup_or_login_github,
+    )
+
+    client.cookies.set("oauth_state", state)
+    response = await client.get(
+        f"/api/v1/auth/github/callback?code=github-code&state={state}",
+        follow_redirects=False,
+    )
+
+    assert response.status_code == 302
+    location = response.headers["location"]
+    assert location.startswith("http://localhost:5173/auth/callback?code=")
+    
+    parsed = urlparse(location)
+    code_in_query = parse_qs(parsed.query)["code"][0]
+    assert code_in_query is not None
+
+
+@pytest.mark.asyncio
+async def test_exchange_code_success_and_expiry(client, session_factory):
+    from app.modules.auth.models import OAuthExchangeCode
+    from datetime import datetime, timedelta, timezone
+    
+    code = uuid.uuid4()
+    async with session_factory() as session:
+        exchange = OAuthExchangeCode(
+            code=code,
+            access_token="test-access",
+            refresh_token="test-refresh",
+            expires_at=datetime.now(timezone.utc) + timedelta(minutes=1),
+        )
+        session.add(exchange)
+        await session.commit()
+
+    response = await client.post(
+        "/api/v1/auth/github/exchange-code",
+        json={"code": str(code)},
+    )
+    assert response.status_code == 200
+    body = response.json()
+    assert body["access_token"] == "test-access"
+    assert body["refresh_token"] == "test-refresh"
+
+    response2 = await client.post(
+        "/api/v1/auth/github/exchange-code",
+        json={"code": str(code)},
+    )
+    assert response2.status_code == 400
+
+
+@pytest.mark.asyncio
+async def test_exchange_code_expired(client, session_factory):
+    from app.modules.auth.models import OAuthExchangeCode
+    from datetime import datetime, timedelta, timezone
+    
+    code = uuid.uuid4()
+    async with session_factory() as session:
+        exchange = OAuthExchangeCode(
+            code=code,
+            access_token="test-access",
+            refresh_token="test-refresh",
+            expires_at=datetime.now(timezone.utc) - timedelta(minutes=1),
+        )
+        session.add(exchange)
+        await session.commit()
+
+    response = await client.post(
+        "/api/v1/auth/github/exchange-code",
+        json={"code": str(code)},
+    )
+    assert response.status_code == 400
+    assert response.json()["detail"] == "Exchange code has expired."
+

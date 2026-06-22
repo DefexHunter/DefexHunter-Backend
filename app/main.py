@@ -18,11 +18,30 @@ from app.modules.projects.service import (
 from app.modules.scans.service import InProcessStaticAnalysisAdapter
 from app.modules.textual_analysis.api import limiter as requirements_limiter
 
+import asyncio
+from app.db.session import SessionLocal
+from app.modules.auth import repository as auth_repository
+
 configure_logging()
+
+
+async def periodic_purge_expired():
+    """Periodically purge expired refresh tokens from the database (every 24 hours)."""
+    while True:
+        try:
+            async with SessionLocal() as db:
+                await auth_repository.purge_expired(db)
+        except Exception:
+            pass
+        # Sleep for 24 hours (86400 seconds)
+        await asyncio.sleep(86400)
 
 
 @asynccontextmanager
 async def lifespan(application: FastAPI):
+    # Start periodic refresh token purging in the background
+    purge_task = asyncio.create_task(periodic_purge_expired())
+
     try:
         application.state.ensemble = load_runtime_bundle()
     except FileNotFoundError:
@@ -41,6 +60,14 @@ async def lifespan(application: FastAPI):
     application.state.static_analysis_port = application.state.static_analysis_service
 
     yield
+
+    # Clean up background task on shutdown
+    purge_task.cancel()
+    try:
+        await purge_task
+    except asyncio.CancelledError:
+        pass
+
 
 
 def create_application() -> FastAPI:

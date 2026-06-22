@@ -71,7 +71,7 @@ async def test_requirements_route_rejects_unsupported_formats(client):
 
 @pytest.mark.asyncio
 async def test_requirements_route_maps_transient_llm_errors_to_503(client, monkeypatch):
-    from app.modules.textual_analysis import api
+    from app.modules.textual_analysis import service
     from app.modules.textual_analysis.analyzer import LLMTransientError
 
     async def fail_analysis(extracted_text: str, file_name: str):
@@ -80,7 +80,7 @@ async def test_requirements_route_maps_transient_llm_errors_to_503(client, monke
             "Please retry the request."
         )
 
-    monkeypatch.setattr(api, "analyze_requirements", fail_analysis)
+    monkeypatch.setattr(service, "analyze_requirements", fail_analysis)
 
     response = await client.post(
         "/api/v1/requirements/analyze",

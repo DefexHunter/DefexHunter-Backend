@@ -100,3 +100,23 @@ class RefreshToken(Base):
     def __repr__(self) -> str:
         return f"<RefreshToken user_id={self.user_id} revoked={self.revoked}>"
 
+
+class OAuthExchangeCode(Base):
+    __tablename__ = "oauth_exchange_codes"
+
+    code: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        default=uuid.uuid4,
+    )
+    access_token: Mapped[str] = mapped_column(Text, nullable=False)
+    refresh_token: Mapped[str] = mapped_column(Text, nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+    )
+
+    def __repr__(self) -> str:
+        return f"<OAuthExchangeCode code={self.code} expires_at={self.expires_at}>"
+
+
