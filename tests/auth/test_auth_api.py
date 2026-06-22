@@ -125,3 +125,117 @@ async def test_github_callback_handles_connect_state(client, monkeypatch):
     assert response.status_code == 302
     assert response.headers["location"] == "http://localhost:5173/auth/callback?connected=true"
     assert calls == {"user_id": user_id, "code": "test-code"}
+
+
+@pytest.mark.asyncio
+async def test_profile_picture_upload_and_download_flow(client):
+    signup_response = await client.post(
+        "/api/v1/auth/signup",
+        json={"username": "picuser", "password": "StrongPass1!"},
+    )
+    assert signup_response.status_code == 201
+    auth_data = signup_response.json()
+    access_token = auth_data["access_token"]
+
+    me_response = await client.get(
+        "/api/v1/auth/me",
+        headers={"Authorization": f"Bearer {access_token}"},
+    )
+    user_id = me_response.json()["id"]
+
+    png_content = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06\x00\x00\x00\x1f\x15\xc4\x89"
+    files = {"file": ("avatar.png", png_content, "image/png")}
+    
+    upload_response = await client.post(
+        "/api/v1/auth/me/profile-picture",
+        headers={"Authorization": f"Bearer {access_token}"},
+        files=files,
+    )
+    assert upload_response.status_code == 200
+    upload_data = upload_response.json()
+    expected_url = f"/api/v1/auth/users/{user_id}/profile-picture"
+    assert upload_data["profile_picture_url"].startswith(expected_url)
+    assert "?v=" in upload_data["profile_picture_url"]
+
+    get_me_pic = await client.get(
+        "/api/v1/auth/me/profile-picture",
+        headers={"Authorization": f"Bearer {access_token}"},
+    )
+    assert get_me_pic.status_code == 200
+    assert get_me_pic.content == png_content
+    assert get_me_pic.headers["content-type"] == "image/png"
+
+    get_user_pic = await client.get(
+        f"/api/v1/auth/users/{user_id}/profile-picture",
+        headers={"Authorization": f"Bearer {access_token}"},
+    )
+    assert get_user_pic.status_code == 200
+    assert get_user_pic.content == png_content
+
+    no_auth_me = await client.get("/api/v1/auth/me/profile-picture")
+    assert no_auth_me.status_code == 401
+
+    no_auth_user = await client.get(f"/api/v1/auth/users/{user_id}/profile-picture")
+    assert no_auth_user.status_code == 401
+
+
+@pytest.mark.asyncio
+async def test_profile_picture_size_limit(client):
+    signup_response = await client.post(
+        "/api/v1/auth/signup",
+        json={"username": "picusersize", "password": "StrongPass1!"},
+    )
+    access_token = signup_response.json()["access_token"]
+
+    too_large_content = b"\x89PNG\r\n\x1a\n" + b"\x00" * (5 * 1024 * 1024 - 8 + 1)
+    files = {"file": ("large.png", too_large_content, "image/png")}
+
+    upload_response = await client.post(
+        "/api/v1/auth/me/profile-picture",
+        headers={"Authorization": f"Bearer {access_token}"},
+        files=files,
+    )
+    assert upload_response.status_code == 413
+    assert "exceeds the maximum limit" in upload_response.json()["detail"]
+
+
+@pytest.mark.asyncio
+async def test_profile_picture_spoofing(client):
+    signup_response = await client.post(
+        "/api/v1/auth/signup",
+        json={"username": "picuserspoof", "password": "StrongPass1!"},
+    )
+    access_token = signup_response.json()["access_token"]
+
+    spoofed_content = b"Hello, I am actually a text file but pretending to be a PNG."
+    files = {"file": ("malicious.png", spoofed_content, "image/png")}
+
+    upload_response = await client.post(
+        "/api/v1/auth/me/profile-picture",
+        headers={"Authorization": f"Bearer {access_token}"},
+        files=files,
+    )
+    assert upload_response.status_code == 400
+    assert "Invalid image format" in upload_response.json()["detail"]
+
+
+@pytest.mark.asyncio
+async def test_profile_picture_idor_patch_prevention(client):
+    signup_response = await client.post(
+        "/api/v1/auth/signup",
+        json={"username": "idoruser", "password": "StrongPass1!"},
+    )
+    access_token = signup_response.json()["access_token"]
+
+    patch_response = await client.patch(
+        "/api/v1/auth/me",
+        headers={"Authorization": f"Bearer {access_token}"},
+        json={
+            "username": "idoruser_updated",
+            "profile_picture_url": "/api/v1/auth/users/some-fake-id/profile-picture"
+        },
+    )
+    assert patch_response.status_code == 200
+    data = patch_response.json()
+    assert data["username"] == "idoruser_updated"
+    assert data["profile_picture_url"] is None
