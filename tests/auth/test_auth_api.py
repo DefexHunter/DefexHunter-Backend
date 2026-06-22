@@ -1,3 +1,5 @@
+from urllib.parse import parse_qs, urlparse
+
 import pytest
 
 
@@ -61,3 +63,39 @@ async def test_auth_profile_update_round_trip(client):
     )
     assert update_response.status_code == 200
     assert update_response.json()["username"] == "updateduser"
+
+
+@pytest.mark.asyncio
+async def test_github_connect_does_not_accept_token_in_query(client):
+    from app.core.config import settings
+
+    settings.GITHUB_CONNECT_REDIRECT_URI = (
+        "http://localhost:8000/api/v1/auth/github/connect/callback"
+    )
+
+    signup_response = await client.post(
+        "/api/v1/auth/signup",
+        json={"username": "githubconnectuser", "password": "StrongPass1!"},
+    )
+    access_token = signup_response.json()["access_token"]
+
+    query_response = await client.get(
+        f"/api/v1/auth/github/connect?access_token={access_token}",
+    )
+    assert query_response.status_code in {401, 403}
+
+    authorize_response = await client.post(
+        "/api/v1/auth/github/connect/authorize",
+        headers={"Authorization": f"Bearer {access_token}"},
+    )
+    assert authorize_response.status_code == 200
+    authorization_url = authorize_response.json()["authorization_url"]
+    parsed_url = urlparse(authorization_url)
+    params = parse_qs(parsed_url.query)
+    assert f"{parsed_url.scheme}://{parsed_url.netloc}{parsed_url.path}" == (
+        "https://github.com/login/oauth/authorize"
+    )
+    assert "access_token=" not in authorization_url
+    assert params["redirect_uri"] == [
+        "http://localhost:8000/api/v1/auth/github/connect/callback"
+    ]
