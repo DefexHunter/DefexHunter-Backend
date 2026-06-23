@@ -61,7 +61,6 @@ class UserRead(BaseModel):
 
 class UserUpdate(BaseModel):
     username: str | None = None
-    profile_picture_url: str | None = None
 
 
 class PasswordUpdate(BaseModel):
