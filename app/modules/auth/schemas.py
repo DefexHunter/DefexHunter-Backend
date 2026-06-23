@@ -38,6 +38,11 @@ class GitHubAuthUrlResponse(BaseModel):
     authorization_url: str
 
 
+class TokenExchangeRequest(BaseModel):
+    code: str
+
+
+
 class AccessTokenResponse(BaseModel):
     access_token: str
     token_type: str = "bearer"

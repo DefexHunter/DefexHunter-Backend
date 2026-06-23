@@ -3,7 +3,7 @@
 import urllib.parse
 import uuid
 
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
+from fastapi import APIRouter, Cookie, Depends, File, HTTPException, Response, UploadFile, status
 from fastapi.responses import FileResponse, RedirectResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -22,6 +22,7 @@ from app.modules.auth.schemas import (
     PasswordUpdate,
     RefreshRequest,
     SignupRequest,
+    TokenExchangeRequest,
     TokenResponse,
     UserRead,
     UserUpdate,
@@ -48,9 +49,18 @@ async def signup(
     "/github",
     summary="Redirect to GitHub OAuth",
 )
-async def github_login():
-    url = auth_service.get_github_auth_url()
-    return RedirectResponse(url=url, status_code=status.HTTP_302_FOUND)
+async def github_login(response: Response):
+    url, state = auth_service.get_github_auth_url_and_state()
+    redirect_resp = RedirectResponse(url=url, status_code=status.HTTP_302_FOUND)
+    redirect_resp.set_cookie(
+        key="oauth_state",
+        value=state,
+        httponly=True,
+        secure=settings.FRONTEND_URL.startswith("https"),
+        samesite="lax",
+        max_age=600,
+    )
+    return redirect_resp
 
 
 @router.get(
@@ -62,17 +72,26 @@ async def github_callback(
     code: str | None = None,
     state: str | None = None,
     error: str | None = None,
+    oauth_state: str | None = Cookie(None),
     db: AsyncSession = Depends(get_db),
 ):
     def _error_redirect(message: str, *, connect: bool = False) -> RedirectResponse:
         path = "/auth/callback" if connect else "/login"
         url = f"{settings.FRONTEND_URL}{path}?error={urllib.parse.quote(message)}"
-        return RedirectResponse(url=url, status_code=status.HTTP_302_FOUND)
+        resp = RedirectResponse(url=url, status_code=status.HTTP_302_FOUND)
+        resp.delete_cookie("oauth_state")
+        return resp
 
     if error:
         return _error_redirect(error)
     if not code or not state:
         return _error_redirect("Missing code or state parameter from GitHub.")
+
+    if not oauth_state or state != oauth_state:
+        return _error_redirect(
+            "OAuth state mismatch. Possible CSRF attack.",
+            connect=state.startswith("connect:") if state else False
+        )
 
     connect_flow = False
     try:
@@ -89,7 +108,9 @@ async def github_callback(
                 code,
             )
             redirect_url = f"{settings.FRONTEND_URL}/auth/callback?connected=true"
-            return RedirectResponse(url=redirect_url, status_code=status.HTTP_302_FOUND)
+            resp = RedirectResponse(url=redirect_url, status_code=status.HTTP_302_FOUND)
+            resp.delete_cookie("oauth_state")
+            return resp
 
         tokens, _user = await auth_service.signup_or_login_github(db, code)
     except HTTPException as exc:
@@ -97,12 +118,27 @@ async def github_callback(
     except Exception as exc:
         return _error_redirect(str(exc), connect=connect_flow)
 
-    redirect_url = (
-        f"{settings.FRONTEND_URL}/auth/callback"
-        f"?access_token={urllib.parse.quote(tokens.access_token)}"
-        f"&refresh_token={urllib.parse.quote(tokens.refresh_token)}"
+    temp_code = await auth_service.create_exchange_code(
+        db, tokens.access_token, tokens.refresh_token
     )
-    return RedirectResponse(url=redirect_url, status_code=status.HTTP_302_FOUND)
+    redirect_url = f"{settings.FRONTEND_URL}/auth/callback?code={temp_code}"
+    resp = RedirectResponse(url=redirect_url, status_code=status.HTTP_302_FOUND)
+    resp.delete_cookie("oauth_state")
+    return resp
+
+
+
+@router.post(
+    "/github/exchange-code",
+    response_model=TokenResponse,
+    summary="Exchange temporary OAuth code for access and refresh tokens",
+)
+async def github_exchange_code(
+    body: TokenExchangeRequest,
+    db: AsyncSession = Depends(get_db),
+):
+    return await auth_service.exchange_temp_code(db, body.code)
+
 
 
 @router.post(
@@ -111,11 +147,21 @@ async def github_callback(
     summary="Create a GitHub connect authorization URL",
 )
 async def github_connect_authorize(
+    response: Response,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    url = await auth_service.get_github_connect_url_for_user(db, current_user.id)
+    url, state = await auth_service.get_github_connect_url_and_state_for_user(db, current_user.id)
+    response.set_cookie(
+        key="oauth_state",
+        value=state,
+        httponly=True,
+        secure=settings.FRONTEND_URL.startswith("https"),
+        samesite="lax",
+        max_age=600,
+    )
     return GitHubAuthUrlResponse(authorization_url=url)
+
 
 
 @router.post(
