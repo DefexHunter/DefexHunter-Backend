@@ -2,7 +2,10 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI
+from fastapi.exceptions import RequestValidationError
+from fastapi.middleware import cors
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
@@ -69,6 +72,31 @@ def create_application() -> FastAPI:
         RateLimitExceeded,
         _rate_limit_exceeded_handler,
     )
+
+    @application.exception_handler(RequestValidationError)
+    async def validation_exception_handler(request, exc: RequestValidationError):
+        errors = []
+        for err in exc.errors():
+            loc = err.get("loc", [])
+            field = loc[-1] if loc else "field"
+            err_type = err.get("type", "value_error")
+            original_msg = err.get("msg", "")
+
+            # Formulate a clean, descriptive message
+            if err_type == "missing" or original_msg == "Field required":
+                msg = f"{field}: Field is required and cannot be empty."
+                err_type = "missing"
+            else:
+                msg = f"{field}: {original_msg}"
+
+            errors.append({
+                "type": err_type,
+                "msg": msg
+            })
+        return JSONResponse(
+            status_code=422,
+            content={"detail": errors}
+        )
 
     profile_dir = Path(settings.PROFILE_PICTURE_DIR)
     profile_dir.mkdir(parents=True, exist_ok=True)
