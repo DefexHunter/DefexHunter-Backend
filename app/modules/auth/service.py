@@ -1,12 +1,13 @@
-"""Authentication and profile service logic."""
-
+import anyio
 import mimetypes
 import re
+import time
 import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from fastapi import HTTPException, UploadFile, status
+from fastapi.exceptions import RequestValidationError
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -43,25 +44,51 @@ _USERNAME_RE = re.compile(r"^[a-zA-Z0-9_\-]{3,64}$")
 
 
 def _validate_strong_password(password: str) -> None:
+    if not password or not password.strip():
+        raise RequestValidationError(errors=[
+            {
+                "type": "missing",
+                "loc": ["body", "password"],
+                "msg": "Field required",
+                "input": password
+            }
+        ])
     if not _STRONG_PASSWORD_RE.match(password):
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail=(
-                "Password must be at least 8 characters and include "
-                "uppercase, lowercase, digit, and special character."
-            ),
-        )
+        raise RequestValidationError(errors=[
+            {
+                "type": "value_error",
+                "loc": ["body", "password"],
+                "msg": (
+                    "Password must be at least 8 characters and include "
+                    "uppercase, lowercase, digit, and special character."
+                ),
+                "input": password
+            }
+        ])
 
 
 def _validate_username(username: str) -> None:
+    if not username or not username.strip():
+        raise RequestValidationError(errors=[
+            {
+                "type": "missing",
+                "loc": ["body", "username"],
+                "msg": "Field required",
+                "input": username
+            }
+        ])
     if not _USERNAME_RE.match(username):
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail=(
-                "Username must be 3-64 characters and may only contain "
-                "letters, digits, underscores, and hyphens."
-            ),
-        )
+        raise RequestValidationError(errors=[
+            {
+                "type": "value_error",
+                "loc": ["body", "username"],
+                "msg": (
+                    "Username must be 3-64 characters and may only contain "
+                    "letters, digits, underscores, and hyphens."
+                ),
+                "input": username
+            }
+        ])
 
 
 def get_github_auth_url_and_state() -> tuple[str, str]:
@@ -83,8 +110,45 @@ async def _issue_tokens(db: AsyncSession, user: User) -> TokenResponse:
 
 
 async def signup(db: AsyncSession, data: SignupRequest) -> tuple[TokenResponse, UserRead]:
-    _validate_username(data.username)
-    _validate_strong_password(data.password)
+    errors = []
+    if not data.username or not data.username.strip():
+        errors.append({
+            "type": "missing",
+            "loc": ["body", "username"],
+            "msg": "Field required",
+            "input": data.username
+        })
+    elif not _USERNAME_RE.match(data.username):
+        errors.append({
+            "type": "value_error",
+            "loc": ["body", "username"],
+            "msg": (
+                "Username must be 3-64 characters and may only contain "
+                "letters, digits, underscores, and hyphens."
+            ),
+            "input": data.username
+        })
+
+    if not data.password or not data.password.strip():
+        errors.append({
+            "type": "missing",
+            "loc": ["body", "password"],
+            "msg": "Field required",
+            "input": data.password
+        })
+    elif not _STRONG_PASSWORD_RE.match(data.password):
+        errors.append({
+            "type": "value_error",
+            "loc": ["body", "password"],
+            "msg": (
+                "Password must be at least 8 characters and include "
+                "uppercase, lowercase, digit, and special character."
+            ),
+            "input": data.password
+        })
+
+    if errors:
+        raise RequestValidationError(errors=errors)
 
     existing = await repository.get_by_username(db, data.username)
     if existing:
@@ -328,6 +392,25 @@ async def exchange_temp_code(db: AsyncSession, code_str: str) -> TokenResponse:
 
 
 async def login(db: AsyncSession, data: LoginRequest) -> tuple[TokenResponse, UserRead]:
+    errors = []
+    if not data.username or not data.username.strip():
+        errors.append({
+            "type": "missing",
+            "loc": ["body", "username"],
+            "msg": "Field required",
+            "input": data.username
+        })
+    if not data.password or not data.password.strip():
+        errors.append({
+            "type": "missing",
+            "loc": ["body", "password"],
+            "msg": "Field required",
+            "input": data.password
+        })
+
+    if errors:
+        raise RequestValidationError(errors=errors)
+
     user = await repository.get_by_username(db, data.username)
     if not user:
         raise HTTPException(
@@ -403,9 +486,6 @@ async def update_profile(db: AsyncSession, user: User, update_data: UserUpdate) 
             )
         user.username = update_data.username
 
-    if update_data.profile_picture_url is not None:
-        user.profile_picture_url = update_data.profile_picture_url
-
     updated_user = await repository.update_user(db, user)
     await db.commit()
     await db.refresh(updated_user)
@@ -429,26 +509,81 @@ async def upload_profile_picture(
             detail="Only image uploads are supported.",
         )
 
+    # 1. Enforce max file size: 5 MB and read in chunks to prevent memory exhaustion (DoS)
+    MAX_FILE_SIZE = 5 * 1024 * 1024
+    size = 0
+    content = bytearray()
+    while True:
+        chunk = await file.read(8192)
+        if not chunk:
+            break
+        size += len(chunk)
+        if size > MAX_FILE_SIZE:
+            raise HTTPException(
+                status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                detail="File size exceeds the maximum limit of 5MB.",
+            )
+        content.extend(chunk)
+
+    image_bytes = bytes(content)
+
+    # 2. Validate file structure/signature (magic numbers) to prevent mime-type spoofing
+    if len(image_bytes) < 12:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="File content is too short to be a valid image.",
+        )
+
+    detected_suffix = None
+    if image_bytes.startswith(b"\x89PNG\r\n\x1a\n"):
+        detected_suffix = ".png"
+    elif image_bytes.startswith(b"\xff\xd8\xff"):
+        detected_suffix = ".jpg"
+    elif image_bytes.startswith(b"GIF87a") or image_bytes.startswith(b"GIF89a"):
+        detected_suffix = ".gif"
+    elif image_bytes.startswith(b"RIFF") and image_bytes[8:12] == b"WEBP":
+        detected_suffix = ".webp"
+
+    if not detected_suffix:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid image format. The file content does not match allowed image signatures.",
+        )
+
     allowed_extensions = {".jpg", ".jpeg", ".png", ".gif", ".webp"}
-    suffix = Path(file.filename).suffix.lower() or ".bin"
+    suffix = Path(file.filename).suffix.lower()
     if suffix not in allowed_extensions:
-        suffix = ".png"
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="File extension must be one of: .jpg, .jpeg, .png, .gif, .webp",
+        )
+
+    is_jpeg_match = (detected_suffix == ".jpg" and suffix in {".jpg", ".jpeg"})
+    if detected_suffix != suffix and not is_jpeg_match:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"File extension '{suffix}' does not match detected image format '{detected_suffix}'.",
+        )
 
     storage_dir = Path(settings.PROFILE_PICTURE_DIR)
-    storage_dir.mkdir(parents=True, exist_ok=True)
+    await anyio.to_thread.run_sync(lambda: storage_dir.mkdir(parents=True, exist_ok=True))
 
     new_filename = f"{user.id}{suffix}"
     destination = storage_dir / new_filename
 
-    if user.profile_picture_url:
-        old_path = storage_dir / Path(user.profile_picture_url).name
-        if old_path.is_file() and old_path != destination:
-            old_path.unlink(missing_ok=True)
+    # Clean up any old files starting with this user ID (to prevent orphaned files/storage leaks)
+    def cleanup_old_files():
+        for ext in allowed_extensions:
+            old_path = storage_dir / f"{user.id}{ext}"
+            if old_path.is_file() and old_path != destination:
+                old_path.unlink(missing_ok=True)
 
-    content = await file.read()
-    destination.write_bytes(content)
+    await anyio.to_thread.run_sync(cleanup_old_files)
 
-    user.profile_picture_url = f"/profile_pictures/{new_filename}"
+    # Write file content without blocking the event loop
+    await anyio.to_thread.run_sync(lambda: destination.write_bytes(image_bytes))
+
+    user.profile_picture_url = f"{settings.API_V1_STR}/auth/users/{user.id}/profile-picture?v={int(time.time())}"
     updated_user = await repository.update_user(db, user)
     await db.commit()
     await db.refresh(updated_user)
@@ -462,10 +597,17 @@ def resolve_profile_picture_path(user: User) -> tuple[Path, str | None]:
             detail="Profile picture not set.",
         )
 
-    filename = Path(user.profile_picture_url).name
     storage_dir = Path(settings.PROFILE_PICTURE_DIR)
-    path = storage_dir / filename
-    if not path.is_file():
+    allowed_extensions = {".jpg", ".jpeg", ".png", ".gif", ".webp"}
+    
+    path = None
+    for ext in allowed_extensions:
+        candidate = storage_dir / f"{user.id}{ext}"
+        if candidate.is_file():
+            path = candidate
+            break
+
+    if not path:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Profile picture file not found.",
