@@ -77,9 +77,15 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     make \
     maven \
     ninja-build \
+    nodejs \
+    npm \
     pkg-config \
     unzip \
-    && rm -rf /var/lib/apt/lists/*
+    && rm -rf /var/lib/apt/lists/* \
+    # On Debian, nodejs installs as 'nodejs' binary, but CodeQL's TypeScript
+    # extractor (AutoBuild.java) spawns 'node' specifically — create the symlink.
+    && ln -sf /usr/bin/nodejs /usr/local/bin/node \
+    && node --version
 
 # C# CodeQL database creation needs a working dotnet SDK. The CodeQL C# autobuild
 # tooling also depends on ICU at runtime, installed above via libicu-dev.
