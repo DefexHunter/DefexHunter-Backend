@@ -100,16 +100,67 @@ def _chat_with_ollama(prompt: str) -> dict:
     payload = {
         "model": model,
         "messages": [{"role": "user", "content": prompt}],
+        "format": "json",
         "stream": False,
         "options": {
             "temperature": 0.2,
             "num_predict": 8000,
         },
     }
-    with httpx.Client(timeout=120.0) as client:
+    with httpx.Client(timeout=600.0) as client:
         response = client.post(f"{host}/api/chat", json=payload, headers=headers)
         response.raise_for_status()
         return response.json()
+
+
+def _validate_llm_result(validated: BaseModel) -> None:
+    if isinstance(validated, SegmentationResponse):
+        if not validated.requirements:
+            raise LLMResponseError("LLM returned an empty requirements list.")
+        for req in validated.requirements:
+            if not req.id or not req.id.strip():
+                raise LLMResponseError("Requirement ID cannot be empty.")
+            if not req.text or not req.text.strip():
+                raise LLMResponseError(f"Requirement text for ID '{req.id}' cannot be empty.")
+    elif isinstance(validated, AnalysisReport):
+        req_ids = {req.id for req in validated.requirements}
+        req_texts = {req.id: req.text for req in validated.requirements}
+        
+        for issue in validated.issues:
+            if issue.type == "Inconsistency":
+                req_a = getattr(issue, "requirement_id_a", None)
+                req_b = getattr(issue, "requirement_id_b", None)
+                phrase_a = getattr(issue, "phrase_a", None)
+                phrase_b = getattr(issue, "phrase_b", None)
+                
+                if req_a not in req_ids:
+                    raise LLMResponseError(
+                        f"Inconsistency issue references non-existent requirement ID A: '{req_a}'."
+                    )
+                if req_b not in req_ids:
+                    raise LLMResponseError(
+                        f"Inconsistency issue references non-existent requirement ID B: '{req_b}'."
+                    )
+                if phrase_a not in req_texts[req_a]:
+                    raise LLMResponseError(
+                        f"Inconsistency issue phrase A '{phrase_a}' is not verbatim in requirement '{req_a}'."
+                    )
+                if phrase_b not in req_texts[req_b]:
+                    raise LLMResponseError(
+                        f"Inconsistency issue phrase B '{phrase_b}' is not verbatim in requirement '{req_b}'."
+                    )
+            else:
+                req_id = getattr(issue, "requirement_id", None)
+                flagged = getattr(issue, "flagged_phrase", None)
+                
+                if req_id not in req_ids:
+                    raise LLMResponseError(
+                        f"Issue references non-existent requirement ID: '{req_id}'."
+                    )
+                if flagged not in req_texts[req_id]:
+                    raise LLMResponseError(
+                        f"Issue flagged phrase '{flagged}' is not verbatim in requirement '{req_id}'."
+                    )
 
 
 def _call_llm_json(prompt: str, schema: Type[BaseModel]) -> BaseModel:
@@ -118,9 +169,12 @@ def _call_llm_json(prompt: str, schema: Type[BaseModel]) -> BaseModel:
         content = response.get("message", {}).get("content", "")
 
         parsed = json.loads(_strip_json_fences(content))
-        return TypeAdapter(schema).validate_python(parsed)
+        validated = TypeAdapter(schema).validate_python(parsed)
+        _validate_llm_result(validated)
+        return validated
     except (json.JSONDecodeError, ValueError) as exc:
-        raise LLMResponseError("LLM returned invalid analysis JSON.") from exc
+        logger.error("LLM JSON parsing/validation failed. Raw content: %s", content)
+        raise LLMResponseError(f"LLM returned invalid analysis JSON: {exc}") from exc
     except Exception as exc:
         if not _is_transient_llm_error(exc):
             raise
