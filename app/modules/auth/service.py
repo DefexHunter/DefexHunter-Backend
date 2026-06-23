@@ -6,6 +6,7 @@ import uuid
 from pathlib import Path
 
 from fastapi import HTTPException, UploadFile, status
+from fastapi.exceptions import RequestValidationError
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -41,25 +42,51 @@ _USERNAME_RE = re.compile(r"^[a-zA-Z0-9_\-]{3,64}$")
 
 
 def _validate_strong_password(password: str) -> None:
+    if not password or not password.strip():
+        raise RequestValidationError(errors=[
+            {
+                "type": "missing",
+                "loc": ["body", "password"],
+                "msg": "Field required",
+                "input": password
+            }
+        ])
     if not _STRONG_PASSWORD_RE.match(password):
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail=(
-                "Password must be at least 8 characters and include "
-                "uppercase, lowercase, digit, and special character."
-            ),
-        )
+        raise RequestValidationError(errors=[
+            {
+                "type": "value_error",
+                "loc": ["body", "password"],
+                "msg": (
+                    "Password must be at least 8 characters and include "
+                    "uppercase, lowercase, digit, and special character."
+                ),
+                "input": password
+            }
+        ])
 
 
 def _validate_username(username: str) -> None:
+    if not username or not username.strip():
+        raise RequestValidationError(errors=[
+            {
+                "type": "missing",
+                "loc": ["body", "username"],
+                "msg": "Field required",
+                "input": username
+            }
+        ])
     if not _USERNAME_RE.match(username):
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail=(
-                "Username must be 3-64 characters and may only contain "
-                "letters, digits, underscores, and hyphens."
-            ),
-        )
+        raise RequestValidationError(errors=[
+            {
+                "type": "value_error",
+                "loc": ["body", "username"],
+                "msg": (
+                    "Username must be 3-64 characters and may only contain "
+                    "letters, digits, underscores, and hyphens."
+                ),
+                "input": username
+            }
+        ])
 
 
 def get_github_auth_url() -> str:
@@ -79,8 +106,45 @@ async def _issue_tokens(db: AsyncSession, user: User) -> TokenResponse:
 
 
 async def signup(db: AsyncSession, data: SignupRequest) -> tuple[TokenResponse, UserRead]:
-    _validate_username(data.username)
-    _validate_strong_password(data.password)
+    errors = []
+    if not data.username or not data.username.strip():
+        errors.append({
+            "type": "missing",
+            "loc": ["body", "username"],
+            "msg": "Field required",
+            "input": data.username
+        })
+    elif not _USERNAME_RE.match(data.username):
+        errors.append({
+            "type": "value_error",
+            "loc": ["body", "username"],
+            "msg": (
+                "Username must be 3-64 characters and may only contain "
+                "letters, digits, underscores, and hyphens."
+            ),
+            "input": data.username
+        })
+
+    if not data.password or not data.password.strip():
+        errors.append({
+            "type": "missing",
+            "loc": ["body", "password"],
+            "msg": "Field required",
+            "input": data.password
+        })
+    elif not _STRONG_PASSWORD_RE.match(data.password):
+        errors.append({
+            "type": "value_error",
+            "loc": ["body", "password"],
+            "msg": (
+                "Password must be at least 8 characters and include "
+                "uppercase, lowercase, digit, and special character."
+            ),
+            "input": data.password
+        })
+
+    if errors:
+        raise RequestValidationError(errors=errors)
 
     existing = await repository.get_by_username(db, data.username)
     if existing:
@@ -244,6 +308,25 @@ def get_optional_github_token(user: User) -> str | None:
 
 
 async def login(db: AsyncSession, data: LoginRequest) -> tuple[TokenResponse, UserRead]:
+    errors = []
+    if not data.username or not data.username.strip():
+        errors.append({
+            "type": "missing",
+            "loc": ["body", "username"],
+            "msg": "Field required",
+            "input": data.username
+        })
+    if not data.password or not data.password.strip():
+        errors.append({
+            "type": "missing",
+            "loc": ["body", "password"],
+            "msg": "Field required",
+            "input": data.password
+        })
+
+    if errors:
+        raise RequestValidationError(errors=errors)
+
     user = await repository.get_by_username(db, data.username)
     if not user:
         raise HTTPException(
