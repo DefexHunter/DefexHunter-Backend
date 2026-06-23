@@ -8,7 +8,7 @@ from slowapi.util import get_remote_address
 
 from app.core.config import settings
 
-from .analyzer import LLMTransientError
+from .analyzer import LLMResponseError, LLMTransientError
 from .schemas import AnalysisReport
 from .service import analyze_requirements_upload
 
@@ -46,6 +46,12 @@ async def analyze_requirements_endpoint(
         logger.error("LLM transient error: %s", exc)
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=str(exc),
+        )
+    except LLMResponseError as exc:
+        logger.error("LLM response error: %s", exc)
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
             detail=str(exc),
         )
     except Exception as exc:

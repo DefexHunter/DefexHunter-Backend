@@ -1,6 +1,6 @@
-"""Public textual analysis service exports."""
-
+import io
 import uuid
+import zipfile
 
 from fastapi import HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -25,6 +25,12 @@ async def analyze_requirements_upload(
     file_name: str,
     content: bytes,
 ) -> AnalysisReport:
+    if not content or len(content) == 0:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Uploaded file is empty.",
+        )
+
     file_ext = file_name.split(".")[-1].lower()
     if file_ext not in SUPPORTED_REQUIREMENTS_FORMATS:
         raise HTTPException(
@@ -42,6 +48,58 @@ async def analyze_requirements_upload(
             detail=f"File too large. Max size: {settings.MAX_FILE_SIZE_MB}MB",
         )
 
+    # 1. Enforce Binary Signatures and Structures
+    if file_ext == "pdf":
+        if not content.startswith(b"%PDF-"):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Invalid PDF file. The file signature does not match PDF format.",
+            )
+    elif file_ext in ("docx", "xlsx"):
+        if not content.startswith(b"PK\x03\x04"):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Invalid file structure. The file signature does not match zip/archive format required for .{file_ext}.",
+            )
+        try:
+            with zipfile.ZipFile(io.BytesIO(content)) as zf:
+                file_list = zf.namelist()
+                if file_ext == "docx":
+                    if "word/document.xml" not in file_list:
+                        raise HTTPException(
+                            status_code=status.HTTP_400_BAD_REQUEST,
+                            detail="Invalid DOCX file structure. 'word/document.xml' is missing.",
+                        )
+                elif file_ext == "xlsx":
+                    if "xl/workbook.xml" not in file_list:
+                        raise HTTPException(
+                            status_code=status.HTTP_400_BAD_REQUEST,
+                            detail="Invalid XLSX file structure. 'xl/workbook.xml' is missing.",
+                        )
+        except zipfile.BadZipFile as exc:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Corrupted or invalid zip container for .{file_ext} file.",
+            ) from exc
+    elif file_ext == "csv":
+        try:
+            decoded = content.decode("utf-8")
+        except UnicodeDecodeError:
+            try:
+                decoded = content.decode("latin-1")
+            except UnicodeDecodeError as exc:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Invalid CSV file encoding. Must be UTF-8 or Latin-1 compatible.",
+                ) from exc
+
+        if "\x00" in decoded:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="CSV file contains invalid binary character (null byte).",
+            )
+
+    # 2. Extract Text
     if file_ext == "pdf":
         extracted_text = extract_text_from_pdf(content)
     elif file_ext == "docx":
@@ -50,6 +108,13 @@ async def analyze_requirements_upload(
         extracted_text = extract_text_from_excel(content)
     else:
         extracted_text = extract_text_from_csv(content)
+
+    # 3. Post-Extraction Validation
+    if not extracted_text or not extracted_text.strip():
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="No readable text could be extracted from the file.",
+        )
 
     return await analyze_requirements(extracted_text, file_name)
 
