@@ -1,15 +1,13 @@
 """Authentication-specific FastAPI dependencies."""
 
 import uuid
-from typing import cast
 
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.deps import get_db
-from app.core.security import JWTError, decode_token, decrypt_github_token
-from app.db.session import SessionLocal
+from app.core.security import JWTError, decode_token
 from app.modules.auth import repository as auth_repository
 from app.modules.auth.models import User, UserRole
 
@@ -68,37 +66,6 @@ def extract_bearer_token(headers: dict[str, str]) -> str | None:
 
     token = auth[len(prefix):].strip()
     return token or None
-
-
-async def inject_user_github_token(headers: dict[str, str]) -> None:
-    """Best-effort injection of X-GitHub-Token for private-repo scans."""
-    if headers.get("x-github-token"):
-        return
-
-    bearer = extract_bearer_token(headers)
-    if not bearer:
-        return
-
-    try:
-        payload = decode_token(bearer)
-        if payload.get("type") != "access":
-            return
-
-        user_id = payload.get("sub")
-        if not user_id:
-            return
-
-        async with SessionLocal() as db:
-            user = await auth_repository.get_by_id(db, uuid.UUID(user_id))
-            encrypted_token = cast(str | None, user.github_token_encrypted) if user else None
-            if not encrypted_token:
-                return
-
-            headers["x-github-token"] = decrypt_github_token(encrypted_token)
-    except (ValueError, JWTError):
-        return
-    except Exception:
-        return
 
 
 def require_role(*roles: UserRole):
