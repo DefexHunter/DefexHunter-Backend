@@ -13,21 +13,41 @@ def parse_sarif(sarif_path: Path) -> list[dict[str, Any]]:
     with open(sarif_path, encoding="utf-8") as file_handle:
         sarif = json.load(file_handle)
 
-    run = sarif["runs"][0]
-    rules = {rule["id"]: rule for rule in run["tool"]["driver"]["rules"]}
+    runs = sarif.get("runs")
+    if not isinstance(runs, list) or not runs:
+        raise ValueError("SARIF result is missing runs.")
+
+    run = runs[0]
+    driver = run.get("tool", {}).get("driver", {})
+    rules = {
+        rule.get("id"): rule
+        for rule in driver.get("rules", [])
+        if isinstance(rule, dict) and rule.get("id")
+    }
 
     issues = []
-    for result in run["results"]:
-        rule = rules.get(result["ruleId"], {})
-        location = result["locations"][0]["physicalLocation"]
+    results = run.get("results", [])
+    if not isinstance(results, list):
+        raise ValueError("SARIF result has invalid results.")
+
+    for result in results:
+        if not isinstance(result, dict):
+            continue
+        rule_id = result.get("ruleId")
+        if not rule_id:
+            continue
+        rule = rules.get(rule_id, {})
+        location = _first_physical_location(result)
+        if location is None:
+            continue
 
         tags = rule.get("properties", {}).get("tags", [])
         security_severity = rule.get("properties", {}).get("security-severity")
 
         issues.append(
             {
-                "rule_id": result["ruleId"],
-                "message": result["message"]["text"],
+                "rule_id": rule_id,
+                "message": result.get("message", {}).get("text", ""),
                 "severity": rule.get("defaultConfiguration", {}).get("level", "warning"),
                 "category": rule.get("properties", {}).get(
                     "problem.severity",
@@ -35,12 +55,23 @@ def parse_sarif(sarif_path: Path) -> list[dict[str, Any]]:
                 ),
                 "tags": tags,
                 "security_severity": security_severity,
-                "file": location["artifactLocation"]["uri"],
-                "line": location["region"].get("startLine", 1),
+                "file": location.get("artifactLocation", {}).get("uri", "unknown"),
+                "line": location.get("region", {}).get("startLine", 1),
             }
         )
 
     return issues
+
+
+def _first_physical_location(result: dict[str, Any]) -> dict[str, Any] | None:
+    locations = result.get("locations", [])
+    if not isinstance(locations, list):
+        return None
+    for location in locations:
+        physical = location.get("physicalLocation") if isinstance(location, dict) else None
+        if isinstance(physical, dict):
+            return physical
+    return None
 
 
 def get_issue_statistics(issues: list[dict[str, Any]]) -> dict[str, Any]:

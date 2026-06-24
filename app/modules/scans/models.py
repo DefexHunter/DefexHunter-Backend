@@ -43,6 +43,7 @@ class ScanAnalysis(Base):
     issues: Mapped[list | None] = mapped_column(JSON, nullable=True)
     cache_metadata: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+    error_details: Mapped[dict | None] = mapped_column(JSON, nullable=True)
 
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),

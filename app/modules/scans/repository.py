@@ -194,6 +194,7 @@ async def update_scan_results(
         "fuzzy_inputs": fuzzy_inputs,
         "issues": issues,
         "error_message": error_message,
+        "error_details": None,
         "llm_completed_at": now,
         "completed_at": now,
     }
@@ -209,6 +210,7 @@ async def update_scan_failed(
     scan_id: uuid.UUID,
     *,
     error_message: str,
+    error_details: dict[str, Any] | None = None,
 ) -> None:
     now = datetime.now(timezone.utc)
     await session.execute(
@@ -218,6 +220,7 @@ async def update_scan_failed(
             status="failed",
             progress=None,
             error_message=error_message,
+            error_details=error_details,
             completed_at=now,
         )
     )
@@ -249,6 +252,7 @@ async def clone_scan(
         fuzzy_inputs=original_scan.fuzzy_inputs,
         issues=original_scan.issues,
         error_message=original_scan.error_message,
+        error_details=original_scan.error_details,
         started_at=original_scan.started_at,
         risk_ready_at=original_scan.risk_ready_at,
         llm_completed_at=original_scan.llm_completed_at,

@@ -67,6 +67,7 @@ class ScanStatusResponse(BaseModel):
     fuzzy_inputs: dict[str, Any] | None = None
     issues: list[IssueDetail] | None = None
     error_message: str | None = None
+    error_details: dict[str, Any] | None = None
     branch: str | None = None
     commit_sha: str | None = None
     risk_ready_at: datetime | None = None
