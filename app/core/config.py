@@ -74,9 +74,9 @@ class Settings(BaseSettings):
     PROFILE_PICTURE_DIR: str = "/data/profile_pictures"
 
     # DefexHunter-ML service integration
-    ML_SERVICE_URL: str = "http://localhost:8000"
+    ML_SERVICE_URL: str = "https://asmaatef-defexhunter.hf.space"
     ML_SERVICE_MODEL: str = "random_forest"
-    ML_SERVICE_TIMEOUT: int = 10
+    ML_SERVICE_TIMEOUT: int = 120
 
     # Requirements / textual analysis
     MAX_FILE_SIZE_MB: int = 25
