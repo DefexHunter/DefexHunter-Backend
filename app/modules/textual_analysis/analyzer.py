@@ -10,13 +10,19 @@ import httpx
 from pydantic import BaseModel, TypeAdapter
 
 from app.core.config import settings
+from app.shared.utils import (
+    is_ollama_cloud_host as _is_ollama_cloud_host,
+    get_ollama_host as _get_ollama_host,
+    get_ollama_headers as _get_ollama_headers,
+    get_ollama_model as _ollama_model,
+    OllamaConfigError,
+)
 
 from .schemas import AnalysisReport, SegmentationResponse
 
 logger = logging.getLogger("textual_analysis.analyzer")
 _executor = ThreadPoolExecutor(max_workers=settings.MAX_CONCURRENT_ANALYSES)
 _RETRYABLE_STATUS_CODES = {408, 429, 500, 502, 503, 504}
-_OLLAMA_CLOUD_HOSTS = {"ollama.com", "www.ollama.com"}
 
 
 class LLMAnalysisError(RuntimeError):
@@ -64,30 +70,17 @@ def _is_transient_llm_error(exc: Exception) -> bool:
 
 
 def _ollama_host() -> str:
-    if not settings.OLLAMA_BASE_URL:
-        raise LLMTransientError("OLLAMA_BASE_URL is not configured.")
-    return settings.OLLAMA_BASE_URL.rstrip("/")
+    try:
+        return _get_ollama_host()
+    except OllamaConfigError as exc:
+        raise LLMTransientError(str(exc)) from exc
 
 
 def _ollama_headers(host: str) -> dict[str, str]:
-    if not _is_ollama_cloud_host(host):
-        return {}
-    if not settings.OLLAMA_API_KEY:
-        raise LLMTransientError("OLLAMA_API_KEY is required for Ollama Cloud API.")
-    return {"Authorization": f"Bearer {settings.OLLAMA_API_KEY}"}
-
-
-def _ollama_model(host: str) -> str:
-    if _is_ollama_cloud_host(host):
-        return settings.OLLAMA_CLOUD_MODEL
-    return settings.OLLAMA_LOCAL_MODEL
-
-
-def _is_ollama_cloud_host(host: str) -> bool:
     try:
-        return httpx.URL(host).host in _OLLAMA_CLOUD_HOSTS
-    except Exception:
-        return host.removeprefix("https://").removeprefix("http://") in _OLLAMA_CLOUD_HOSTS
+        return _get_ollama_headers(host)
+    except OllamaConfigError as exc:
+        raise LLMTransientError(str(exc)) from exc
 
 
 def _chat_with_ollama(prompt: str) -> dict:
@@ -125,14 +118,14 @@ def _validate_llm_result(validated: BaseModel) -> None:
     elif isinstance(validated, AnalysisReport):
         req_ids = {req.id for req in validated.requirements}
         req_texts = {req.id: req.text for req in validated.requirements}
-        
+
         for issue in validated.issues:
             if issue.type == "Inconsistency":
                 req_a = getattr(issue, "requirement_id_a", None)
                 req_b = getattr(issue, "requirement_id_b", None)
                 phrase_a = getattr(issue, "phrase_a", None)
                 phrase_b = getattr(issue, "phrase_b", None)
-                
+
                 if req_a not in req_ids:
                     raise LLMResponseError(
                         f"Inconsistency issue references non-existent requirement ID A: '{req_a}'."
@@ -152,7 +145,7 @@ def _validate_llm_result(validated: BaseModel) -> None:
             else:
                 req_id = getattr(issue, "requirement_id", None)
                 flagged = getattr(issue, "flagged_phrase", None)
-                
+
                 if req_id not in req_ids:
                     raise LLMResponseError(
                         f"Issue references non-existent requirement ID: '{req_id}'."
