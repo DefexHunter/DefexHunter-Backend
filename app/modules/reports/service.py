@@ -138,7 +138,8 @@ async def _build_prediction_section(
             "average_defect_probability": round(avg(all_probabilities), 4),
             "max_defect_probability": round(max(all_probabilities), 4) if all_probabilities else 0.0,
             "probability_bands": count_probability_bands(predictions),
-            "ensemble_weights": result.get("ensemble_weights", {}),
+            "model": result.get("model", "random_forest"),
+            "source": result.get("source", "ml_service"),
         },
         items=top_predictions,
     )

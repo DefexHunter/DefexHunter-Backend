@@ -1,214 +1,263 @@
-"""ML predictor — loads the ensemble bundle and runs batch inference.
+"""ML predictor — calls DefexHunter-ML API service with local random_forest.pkl fallback.
 
-The ensemble bundle is a single pickle dict (v1.pkl) with keys:
-    rf_model      — trained RandomForest classifier
-    xgb_model     — trained XGBoost classifier
-    svm_model     — trained SVM classifier
-    best_features — dict mapping model name -> numpy array of column indices
-                    keys: "RandomForest", "XGBoost", "SVM"
-    imputer       — fitted sklearn imputer  (applied first)
-    scaler        — fitted sklearn scaler   (applied second)
+Primary path:
+    POST {ML_SERVICE_URL}/predict/batch  →  list of predictions
 
-Inference pipeline (mirrors ReadyToBeUsed.ipynb):
-    raw X  ->  imputer  ->  scaler  ->  per-model column selection
-           ->  predict_proba  ->  weighted average  ->  argmax
+Fallback path (when ML service is unreachable or returns an error):
+    Load model/random_forest.pkl  →  sklearn RandomForestClassifier  →  predict locally
+
+Feature mapping:
+    The backend collects JM1-named metrics; the ML service uses its own field names.
+    _map_metrics() translates between the two.
 """
+
+from __future__ import annotations
 
 import logging
 import pickle
 from pathlib import Path
 from typing import Any
 
+import httpx
 import numpy as np
+
+from app.core.config import settings
 
 logger = logging.getLogger("ml.predictor")
 
-# The 21 JM1 feature names in the exact order they were used during training.
-# Incoming metrics dicts are mapped to this order; missing keys default to 0.
-JM1_FEATURES = [
-    "LOC_BLANK",
-    "BRANCH_COUNT",
-    "LOC_CODE_AND_COMMENT",
-    "LOC_COMMENTS",
-    "CYCLOMATIC_COMPLEXITY",
-    "DESIGN_COMPLEXITY",
-    "ESSENTIAL_COMPLEXITY",
-    "LOC_EXECUTABLE",
-    "HALSTEAD_CONTENT",
-    "HALSTEAD_DIFFICULTY",
-    "HALSTEAD_EFFORT",
-    "HALSTEAD_ERROR_EST",
-    "HALSTEAD_LENGTH",
-    "HALSTEAD_LEVEL",
-    "HALSTEAD_PROG_TIME",
-    "HALSTEAD_VOLUME",
-    "NUM_OPERANDS",
-    "NUM_OPERATORS",
-    "NUM_UNIQUE_OPERANDS",
-    "NUM_UNIQUE_OPERATORS",
-    "LOC_TOTAL",
+# ---------------------------------------------------------------------------
+# Feature-name mapping: JM1 backend names  →  ML service field names
+# ---------------------------------------------------------------------------
+_JM1_TO_ML: dict[str, str] = {
+    "LOC_TOTAL":                "loc",
+    "ESSENTIAL_COMPLEXITY":     "ev(g)",
+    "DESIGN_COMPLEXITY":        "iv(g)",
+    "HALSTEAD_LENGTH":          "n",
+    "HALSTEAD_LEVEL":           "l",
+    "HALSTEAD_DIFFICULTY":      "d",
+    "HALSTEAD_CONTENT":         "i",
+    "HALSTEAD_PROG_TIME":       "t",
+    "LOC_EXECUTABLE":           "lOCode",
+    "LOC_COMMENTS":             "lOComment",
+    "LOC_BLANK":                "lOBlank",
+    "LOC_CODE_AND_COMMENT":     "locCodeAndComment",
+    "NUM_UNIQUE_OPERATORS":     "uniq_Op",
+    "NUM_UNIQUE_OPERANDS":      "uniq_Opnd",
+    "BRANCH_COUNT":             "branchCount",
+}
+
+# Ordered list of ML service feature names (same order as model was trained)
+ML_FEATURE_ORDER = [
+    "loc", "ev(g)", "iv(g)", "n", "l", "d", "i", "t",
+    "lOCode", "lOComment", "lOBlank", "locCodeAndComment",
+    "uniq_Op", "uniq_Opnd", "branchCount",
 ]
 
-# Required keys inside the ensemble pickle dict
-_REQUIRED_KEYS = {"rf_model", "xgb_model", "svm_model", "best_features", "imputer", "scaler"}
+
+def _map_metrics(metrics: dict[str, Any]) -> dict[str, float]:
+    """Translate a JM1 metrics dict into the ML service's CodeFeatures format.
+
+    Missing values default to 0.0.
+    """
+    mapped: dict[str, float] = {}
+    for jm1_key, ml_key in _JM1_TO_ML.items():
+        value = metrics.get(jm1_key)
+        mapped[ml_key] = float(value) if value is not None else 0.0
+    return mapped
 
 
-def load_ensemble(ensemble_path: str) -> dict[str, Any]:
-    """Load the ensemble bundle from a pickle file.
+# ---------------------------------------------------------------------------
+# ML Service HTTP call
+# ---------------------------------------------------------------------------
 
-    Args:
-        ensemble_path: Path to the .pkl file that contains the ensemble dict.
+def _build_batch_payload(files: list[dict[str, Any]], model: str) -> list[dict]:
+    """Build the list of PredictRequest dicts for the ML service batch endpoint."""
+    return [
+        {
+            "features": _map_metrics(file["metrics"]),
+            "model": model,
+        }
+        for file in files
+    ]
 
-    Returns:
-        The ensemble dict with keys: rf_model, xgb_model, svm_model,
-        best_features, imputer, scaler.
+
+def _call_ml_service_batch(
+    files: list[dict[str, Any]],
+    model: str,
+) -> list[dict[str, Any]]:
+    """POST to /predict/batch and return parsed results.
 
     Raises:
-        FileNotFoundError: if the file does not exist.
-        ValueError: if the loaded object is not the expected dict structure.
+        httpx.HTTPError or httpx.TimeoutException on failure.
     """
-    path = Path(ensemble_path)
-    if not path.exists():
-        raise FileNotFoundError(
-            f"Ensemble bundle not found at '{ensemble_path}'. "
-            "Place your v1.pkl at the configured ENSEMBLE_PATH."
-        )
+    base_url = settings.ML_SERVICE_URL.rstrip("/")
+    payload = {"requests": _build_batch_payload(files, model)}
 
-    with open(path, "rb") as f:
-        bundle = pickle.load(f)
+    with httpx.Client(timeout=settings.ML_SERVICE_TIMEOUT) as client:
+        response = client.post(f"{base_url}/predict/batch", json=payload)
+        response.raise_for_status()
 
-    if not isinstance(bundle, dict):
-        raise ValueError(
-            f"Expected a dict inside the pickle file, got {type(bundle).__name__}. "
-            "The bundle must contain keys: " + ", ".join(sorted(_REQUIRED_KEYS))
-        )
-
-    missing = _REQUIRED_KEYS - bundle.keys()
-    if missing:
-        raise ValueError(
-            f"Ensemble bundle is missing required keys: {missing}. "
-            f"Found keys: {set(bundle.keys())}"
-        )
-
-    logger.info(
-        "Ensemble bundle loaded from '%s'  (rf=%s  xgb=%s  svm=%s)",
-        ensemble_path,
-        type(bundle["rf_model"]).__name__,
-        type(bundle["xgb_model"]).__name__,
-        type(bundle["svm_model"]).__name__,
-    )
-    return bundle
-
-
-def _build_feature_matrix(metrics_list: list[dict]) -> np.ndarray:
-    """Convert a list of JM1 metrics dicts into a (n_files, 21) float64 matrix.
-
-    Missing or None values default to 0.0.
-    """
-    rows: list[list[float]] = []
-    for m in metrics_list:
-        row: list[float] = []
-        for feat in JM1_FEATURES:
-            value = m.get(feat)
-            if value is None:
-                row.append(0.0)
-            else:
-                row.append(float(value))
-        rows.append(row)
-    return np.array(rows, dtype=np.float64)
-
-
-def ensemble_predict(
-    bundle: dict[str, Any],
-    file_paths: list[str],
-    metrics_list: list[dict],
-    weights: tuple[float, float, float] = (1.0, 1.0, 1.0),
-) -> list[dict]:
-    """Run batch defect prediction using the weighted ensemble.
-
-    Pipeline (matches ReadyToBeUsed.ipynb):
-        1. Build raw feature matrix from JM1 metrics dicts
-        2. Apply imputer  (handles NaN / missing values)
-        3. Apply scaler   (standardises features)
-        4. Per-model feature selection via best_features indices
-        5. predict_proba from each of the 3 models
-        6. Weighted average of the three probability matrices
-        7. argmax -> final class (0 = clean, 1 = defective)
-
-    Args:
-        bundle:       Ensemble dict returned by load_ensemble().
-        file_paths:   Parallel list of file path strings.
-        metrics_list: List of JM1 metrics dicts (one per file).
-        weights:      (w_rf, w_xgb, w_svm) relative weights for the ensemble.
-    Returns:
-        List of dicts: {file_path, defect_probability, is_defective}
-    """
-    if not metrics_list:
-        return []
-
-    rf_model = bundle["rf_model"]
-    xgb_model = bundle["xgb_model"]
-    svm_model = bundle["svm_model"]
-    best_features = bundle["best_features"]
-    imputer = bundle["imputer"]
-    scaler = bundle["scaler"]
-
-    # Step 1 — raw feature matrix
-    X = _build_feature_matrix(metrics_list)
-
-    # Step 2 — imputation
-    X = imputer.transform(X)
-
-    # Step 3 — scaling
-    X = scaler.transform(X)
-
-    # Step 4 & 5 — per-model feature selection + predict_proba
-    X_rf = X[:, best_features["RandomForest"]]
-    X_xgb = X[:, best_features["XGBoost"]]
-    X_svm = X[:, best_features["SVM"]]
-
-    rf_prob = rf_model.predict_proba(X_rf)
-    xgb_prob = xgb_model.predict_proba(X_xgb)
-    svm_prob = svm_model.predict_proba(X_svm)
-
-    # Step 6 — weighted average
-    w_rf, w_xgb, w_svm = weights
-    total_weight = w_rf + w_xgb + w_svm
-    if total_weight == 0:
-        logger.error("Ensemble weights must not sum to zero; received weights: %s", weights)
-        raise ValueError("Ensemble weights must not all be zero or sum to zero.")
-    final_prob = (w_rf * rf_prob + w_xgb * xgb_prob + w_svm * svm_prob) / total_weight
-
-    # Step 7 — final class via argmax
-    final_pred = np.argmax(final_prob, axis=1)
-
-    # Determine which column index corresponds to class 1 (defective).
-    # All three models share the same class ordering after training.
-    classes = list(rf_model.classes_)
-    if 1 in classes:
-        defect_idx = classes.index(1)
-    elif "1" in classes:
-        defect_idx = classes.index("1")
-    else:
-        defect_idx = len(classes) - 1
-        logger.warning(
-            "Could not find class label '1' in rf_model.classes_ %s; "
-            "using last column (index %d) as defect probability.",
-            classes,
-            defect_idx,
-        )
+    service_results: list[dict] = response.json()
 
     results = []
-    for file_path, prob_row, pred in zip(file_paths, final_prob, final_pred):
+    for file, sr in zip(files, service_results):
+        defect_prob = float(sr.get("probability", 0.0))
+        prediction = int(sr.get("prediction", 0))
+        results.append(
+            {
+                "file_path": file["file_path"],
+                "defect_probability": round(defect_prob, 6),
+                "is_defective": prediction == 1,
+                "source": "ml_service",
+            }
+        )
+    return results
+
+
+# ---------------------------------------------------------------------------
+# Local fallback: random_forest.pkl
+# ---------------------------------------------------------------------------
+
+_fallback_model: Any = None
+
+
+def _load_fallback_model() -> Any:
+    """Load random_forest.pkl lazily (once per process)."""
+    global _fallback_model
+    if _fallback_model is not None:
+        return _fallback_model
+
+    candidates = [
+        Path("model/random_forest.pkl"),
+        Path(__file__).resolve().parents[3] / "model/random_forest.pkl",
+    ]
+    for path in candidates:
+        if path.exists():
+            with open(path, "rb") as f:
+                _fallback_model = pickle.load(f)
+            logger.info("Fallback random_forest.pkl loaded from '%s'", path)
+            return _fallback_model
+
+    logger.warning("random_forest.pkl not found in any candidate path: %s", candidates)
+    return None
+
+
+def _call_local_fallback(files: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Run predictions using the local random_forest.pkl model."""
+    model = _load_fallback_model()
+    if model is None:
+        # Nothing we can do — return zeroed-out results
+        logger.error("Local fallback model unavailable; returning zero predictions.")
+        return [
+            {
+                "file_path": f["file_path"],
+                "defect_probability": 0.0,
+                "is_defective": False,
+                "source": "unavailable",
+            }
+            for f in files
+        ]
+
+    # Build feature matrix in ML_FEATURE_ORDER
+    rows: list[list[float]] = []
+    for file in files:
+        mapped = _map_metrics(file["metrics"])
+        rows.append([mapped.get(feat, 0.0) for feat in ML_FEATURE_ORDER])
+
+    X = np.array(rows, dtype=np.float64)
+
+    try:
+        proba = model.predict_proba(X)
+        classes = list(model.classes_)
+        # Find the column index for class 1 (defective)
+        defect_idx = classes.index(1) if 1 in classes else len(classes) - 1
+    except Exception as exc:
+        logger.error("Local fallback predict_proba failed: %s", exc)
+        return [
+            {
+                "file_path": f["file_path"],
+                "defect_probability": 0.0,
+                "is_defective": False,
+                "source": "fallback_error",
+            }
+            for f in files
+        ]
+
+    results = []
+    for file, prob_row in zip(files, proba):
         defect_prob = float(round(prob_row[defect_idx], 6))
         results.append(
             {
-                "file_path": file_path,
+                "file_path": file["file_path"],
                 "defect_probability": defect_prob,
-                # Use argmax-derived class so the result is consistent with the
-                # ensemble's own decision boundary rather than a fixed threshold.
-                "is_defective": bool(pred == (1 if 1 in classes else classes[-1])),
+                "is_defective": defect_prob >= 0.5,
+                "source": "local_fallback",
             }
         )
-
     return results
+
+
+# ---------------------------------------------------------------------------
+# Public API
+# ---------------------------------------------------------------------------
+
+def predict_files_batch(
+    files: list[dict[str, Any]],
+    model: str | None = None,
+) -> list[dict[str, Any]]:
+    """Run batch defect prediction.
+
+    First tries the remote ML service; falls back to local random_forest.pkl
+    if the service is unreachable or returns an error.
+
+    Args:
+        files:  List of dicts with keys ``file_path`` and ``metrics``
+                (JM1-named metrics dict).
+        model:  ML service model name (default: settings.ML_SERVICE_MODEL).
+
+    Returns:
+        List of dicts: {file_path, defect_probability, is_defective, source}
+    """
+    if not files:
+        return []
+
+    chosen_model = model or settings.ML_SERVICE_MODEL
+
+    try:
+        results = _call_ml_service_batch(files, chosen_model)
+        logger.debug(
+            "ML service returned %d predictions (model=%s)", len(results), chosen_model
+        )
+        return results
+    except Exception as exc:
+        logger.warning(
+            "ML service call failed (%s: %s); falling back to local random_forest.pkl",
+            type(exc).__name__,
+            exc,
+        )
+        return _call_local_fallback(files)
+
+
+def get_ml_service_health() -> dict[str, Any]:
+    """Call /health on the ML service; return the response dict or an error dict."""
+    base_url = settings.ML_SERVICE_URL.rstrip("/")
+    try:
+        with httpx.Client(timeout=settings.ML_SERVICE_TIMEOUT) as client:
+            resp = client.get(f"{base_url}/health")
+            resp.raise_for_status()
+            return resp.json()
+    except Exception as exc:
+        return {"status": "unreachable", "error": str(exc)}
+
+
+def get_ml_service_models() -> list[dict[str, Any]]:
+    """Call /models on the ML service; return model info list."""
+    base_url = settings.ML_SERVICE_URL.rstrip("/")
+    try:
+        with httpx.Client(timeout=settings.ML_SERVICE_TIMEOUT) as client:
+            resp = client.get(f"{base_url}/models")
+            resp.raise_for_status()
+            return resp.json()
+    except Exception as exc:
+        logger.warning("Could not fetch /models from ML service: %s", exc)
+        return []
