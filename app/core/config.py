@@ -73,16 +73,10 @@ class Settings(BaseSettings):
     # Local storage for user-uploaded profile pictures
     PROFILE_PICTURE_DIR: str = "/data/profile_pictures"
 
-    # Defect prediction
-    ENSEMBLE_PATH: str = "model/v1.pkl"
-    ENSEMBLE_WEIGHTS: str = "1,1,1"
-
-    @property
-    def ensemble_weights_tuple(self) -> tuple[float, float, float]:
-        values = [item.strip() for item in self.ENSEMBLE_WEIGHTS.split(",")]
-        if len(values) != 3:
-            raise ValueError("ENSEMBLE_WEIGHTS must contain exactly 3 comma-separated numbers.")
-        return (float(values[0]), float(values[1]), float(values[2]))
+    # DefexHunter-ML service integration
+    ML_SERVICE_URL: str = "http://localhost:8000"
+    ML_SERVICE_MODEL: str = "random_forest"
+    ML_SERVICE_TIMEOUT: int = 10
 
     # Requirements / textual analysis
     MAX_FILE_SIZE_MB: int = 25
