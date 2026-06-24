@@ -101,7 +101,7 @@ async def _build_prediction_section(
 
     try:
         model_info = await prediction_service.get_model_info()
-        if model_info.get("status") != "loaded":
+        if model_info.get("status") not in {"ok", "loaded"}:
             return ReportSection(
                 status="Unavailable",
                 notes=["The defect prediction model is not loaded."],

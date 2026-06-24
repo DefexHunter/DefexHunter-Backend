@@ -66,6 +66,15 @@ def describe_model() -> ModelInfo:
     service_status = health.get("status", "unknown")
     models_loaded = health.get("models_loaded", [])
 
+    from .predictor import _load_fallback_model
+    if service_status not in {"ok", "loaded"}:
+        try:
+            fallback = _load_fallback_model()
+            if fallback is not None:
+                service_status = "loaded"
+        except Exception:
+            pass
+
     available_models = get_ml_service_models()
 
     return ModelInfo(
