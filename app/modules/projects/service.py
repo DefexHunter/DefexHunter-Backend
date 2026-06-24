@@ -1,6 +1,7 @@
 """Project service layer."""
 
 import base64
+import logging
 import uuid
 from dataclasses import dataclass
 from typing import Any, Callable, Protocol
@@ -41,6 +42,8 @@ from app.modules.projects.schemas import (
 )
 from app.modules.repositories import github_client
 from app.modules.metrics import service as metrics_service
+
+logger = logging.getLogger("app.modules.projects.service")
 
 
 @dataclass(slots=True)
@@ -154,7 +157,14 @@ def _get_github_token(user: User) -> str:
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Connect your GitHub account first (GET /auth/github/connect).",
         )
-    return decrypt_github_token(user.github_token_encrypted)
+    try:
+        return decrypt_github_token(user.github_token_encrypted)
+    except Exception as exc:
+        logger.error(f"Failed to decrypt GitHub token for user {user.id}: {exc}", exc_info=True)
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Failed to decrypt the saved GitHub credentials. Please reconnect your GitHub account.",
+        )
 
 
 async def list_github_repos(user: User) -> list[GitHubRepoRead]:
@@ -188,7 +198,14 @@ async def create_project(
         data: ProjectCreate,
 ) -> ProjectRead:
     token = _get_github_token(user)
-    owner, repo = data.repo_full_name.split("/", 1)
+    try:
+        owner, repo = data.repo_full_name.split("/", 1)
+    except ValueError:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="repo_full_name must be in 'owner/repo' format.",
+        )
+
     branch_data = await github_client.get_branch(token, owner, repo, data.branch)
     last_commit_sha: str = branch_data["commit"]["sha"]
 
@@ -208,6 +225,13 @@ async def create_project(
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="A project with this repo and branch already exists.",
+        )
+    except Exception as exc:
+        await db.rollback()
+        logger.error(f"Database error during project creation: {exc}", exc_info=True)
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Failed to create project due to a database error.",
         )
 
     return ProjectRead.model_validate(project)
@@ -260,8 +284,16 @@ async def delete_project(db: AsyncSession, user: User, project_id: uuid.UUID) ->
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Project not found.",
         )
-    await repository.delete_project(db, project)
-    await db.commit()
+    try:
+        await repository.delete_project(db, project)
+        await db.commit()
+    except Exception as exc:
+        await db.rollback()
+        logger.error(f"Database error during project deletion for ID {project_id}: {exc}", exc_info=True)
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Failed to delete the project due to a database error.",
+        )
 
 
 async def get_project_metrics(
@@ -427,21 +459,39 @@ async def predict_project_defects(
             ),
         )
 
-    result = await prediction_service.predict_batch(
-        project_id=str(project_id),
-        files=[
-            PredictionInput(file_path=row.file_path, metrics=row.metrics_json)
-            for row in completed_rows
-        ],
-    )
-    response = ProjectPredictionResponse.model_validate(result)
-    await prediction_service_module.upsert_for_project_commit(
-        db,
-        project_id=project_id,
-        commit_sha=project.last_commit_sha,
-        result_json=response.model_dump(mode="json"),
-    )
-    await db.commit()
+    try:
+        result = await prediction_service.predict_batch(
+            project_id=str(project_id),
+            files=[
+                PredictionInput(file_path=row.file_path, metrics=row.metrics_json)
+                for row in completed_rows
+            ],
+        )
+        response = ProjectPredictionResponse.model_validate(result)
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logger.error(f"Prediction service failure for project {project_id}: {exc}", exc_info=True)
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Defect prediction failed: {str(exc)}",
+        )
+
+    try:
+        await prediction_service_module.upsert_for_project_commit(
+            db,
+            project_id=project_id,
+            commit_sha=project.last_commit_sha,
+            result_json=response.model_dump(mode="json"),
+        )
+        await db.commit()
+    except Exception as exc:
+        await db.rollback()
+        logger.error(f"Database error during prediction upsert for project {project_id}: {exc}", exc_info=True)
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Failed to save prediction results due to a database error.",
+        )
     return response
 
 
@@ -598,78 +648,129 @@ async def assess_project_risk(
             detail="No completed metrics available. Cannot run prediction.",
         )
 
-    ml_result = await prediction_service.predict_batch(
-        project_id=str(project_id),
-        files=[
-            PredictionInput(file_path=row.file_path, metrics=row.metrics_json)
-            for row in completed_rows
-        ],
-    )
-    await prediction_service_module.upsert_for_project_commit(
-        db,
-        project_id=project_id,
-        commit_sha=project.last_commit_sha,
-        result_json=ml_result,
-    )
-
-    sca_per_file: dict[str, dict[str, float]] = {}
-    if scan_id:
-        try:
-            sca_result = await static_analysis_service.get_scan_status(scan_id)
-            sca_status = sca_result.get("status")
-            risk_ready_statuses = {"risk_ready", "completed", "failed"}
-            if sca_status and sca_status not in risk_ready_statuses:
-                raise HTTPException(
-                    status_code=status.HTTP_409_CONFLICT,
-                    detail=f"SCA scan is still in progress (status: {sca_status}). Please try again shortly.",
-                )
-
-            fuzzy_inputs = sca_result.get("fuzzy_inputs") or {}
-            sca_per_file = fuzzy_inputs.get("per_file", {})
-            if sca_status in {"risk_ready", "llm_enriching"} and not sca_per_file:
-                raise HTTPException(
-                    status_code=status.HTTP_409_CONFLICT,
-                    detail="SCA risk inputs are not ready yet. Please try again shortly.",
-                )
-        except HTTPException as exc:
-            if exc.status_code == status.HTTP_409_CONFLICT:
-                raise
-
-    sca_normalised = {
-        path.replace("\\", "/").lstrip("./").lower(): values
-        for path, values in sca_per_file.items()
-    }
-    files = []
-    for prediction in ml_result.get("predictions", []):
-        norm_path = prediction["file_path"].replace("\\", "/").lstrip("./").lower()
-        sca_entry = sca_normalised.get(norm_path, {})
-        files.append(
-            RiskInput(
-                file_path=prediction["file_path"],
-                defect_probability=prediction["defect_probability"],
-                alert_severity=sca_entry.get(
-                    "alert_severity",
-                    sca_entry.get("severity_score", 0.0),
-                ),
-                security_severity=sca_entry.get(
-                    "security_severity",
-                    sca_entry.get("security_score", 0.0),
-                ),
-            )
+    try:
+        ml_result = await prediction_service.predict_batch(
+            project_id=str(project_id),
+            files=[
+                PredictionInput(file_path=row.file_path, metrics=row.metrics_json)
+                for row in completed_rows
+            ],
+        )
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logger.error(f"Prediction service failure during risk assessment for project {project_id}: {exc}", exc_info=True)
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Defect prediction failed: {str(exc)}",
         )
 
-    result = await risk_service.assess(project_id=str(project_id), files=files)
-    response = ProjectRiskAssessmentResponse.model_validate(result)
-    await fuzzy_logic_service.upsert_for_project_snapshot(
-        db,
-        project_id=project_id,
-        commit_sha=project.last_commit_sha,
-        scan_id=scan_id,
-        file_count=len(response.file_results),
-        result_json=response.model_dump(mode="json"),
-    )
-    await db.commit()
-    return response
+    try:
+        await prediction_service_module.upsert_for_project_commit(
+            db,
+            project_id=project_id,
+            commit_sha=project.last_commit_sha,
+            result_json=ml_result,
+        )
+
+        sca_per_file: dict[str, dict[str, float]] = {}
+        if scan_id:
+            try:
+                sca_result = await static_analysis_service.get_scan_status(scan_id)
+                sca_status = sca_result.get("status")
+                risk_ready_statuses = {"risk_ready", "completed", "failed"}
+                if sca_status and sca_status not in risk_ready_statuses:
+                    raise HTTPException(
+                        status_code=status.HTTP_409_CONFLICT,
+                        detail=f"SCA scan is still in progress (status: {sca_status}). Please try again shortly.",
+                    )
+
+                fuzzy_inputs = sca_result.get("fuzzy_inputs") or {}
+                sca_per_file = fuzzy_inputs.get("per_file", {})
+                if sca_status in {"risk_ready", "llm_enriching"} and not sca_per_file:
+                    raise HTTPException(
+                        status_code=status.HTTP_409_CONFLICT,
+                        detail="SCA risk inputs are not ready yet. Please try again shortly.",
+                    )
+            except HTTPException as exc:
+                if exc.status_code == status.HTTP_409_CONFLICT:
+                    raise
+                elif exc.status_code == status.HTTP_404_NOT_FOUND:
+                    raise HTTPException(
+                        status_code=status.HTTP_404_NOT_FOUND,
+                        detail=f"SCA scan with ID '{scan_id}' not found.",
+                    )
+                elif exc.status_code in {status.HTTP_502_BAD_GATEWAY, status.HTTP_503_SERVICE_UNAVAILABLE}:
+                    logger.warning(
+                        f"SCA service returned {exc.status_code} for scan ID {scan_id}. "
+                        "Proceeding in degraded mode without static analysis data.",
+                        exc_info=True
+                    )
+                else:
+                    raise
+            except Exception as exc:
+                logger.error(f"Failed to fetch SCA scan status for scan ID {scan_id}: {exc}", exc_info=True)
+                raise HTTPException(
+                    status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                    detail=f"Failed to fetch SCA scan details: {str(exc)}",
+                )
+
+        sca_normalised = {
+            path.replace("\\", "/").lstrip("./").lower(): values
+            for path, values in sca_per_file.items()
+        }
+        files = []
+        for prediction in ml_result.get("predictions", []):
+            norm_path = prediction["file_path"].replace("\\", "/").lstrip("./").lower()
+            sca_entry = sca_normalised.get(norm_path, {})
+            files.append(
+                RiskInput(
+                    file_path=prediction["file_path"],
+                    defect_probability=prediction["defect_probability"],
+                    alert_severity=sca_entry.get(
+                        "alert_severity",
+                        sca_entry.get("severity_score", 0.0),
+                    ),
+                    security_severity=sca_entry.get(
+                        "security_severity",
+                        sca_entry.get("security_score", 0.0),
+                    ),
+                )
+            )
+
+        try:
+            result = await risk_service.assess(project_id=str(project_id), files=files)
+            response = ProjectRiskAssessmentResponse.model_validate(result)
+        except HTTPException:
+            raise
+        except Exception as exc:
+            logger.error(f"Fuzzy logic risk service failure for project {project_id}: {exc}", exc_info=True)
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail=f"Risk assessment failed: {str(exc)}",
+            )
+
+        await fuzzy_logic_service.upsert_for_project_snapshot(
+            db,
+            project_id=project_id,
+            commit_sha=project.last_commit_sha,
+            scan_id=scan_id,
+            file_count=len(response.file_results),
+            result_json=response.model_dump(mode="json"),
+        )
+        await db.commit()
+        return response
+
+    except HTTPException:
+        await db.rollback()
+        raise
+    except Exception as exc:
+        await db.rollback()
+        logger.error(f"Failed to complete risk assessment for project {project_id}: {exc}", exc_info=True)
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Failed to run risk assessment due to an internal error.",
+        )
 
 
 async def get_project_risk_assessment(
@@ -766,6 +867,11 @@ async def get_project_file_content(
     ref = project.last_commit_sha or project.branch
 
     payload = await github_client.get_file_content(token, owner, repo, file_path, ref)
+    if isinstance(payload, list):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Requested path is a directory, not a file.",
+        )
     if payload.get("type") != "file":
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
