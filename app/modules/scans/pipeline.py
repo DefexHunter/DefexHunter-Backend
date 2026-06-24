@@ -803,7 +803,6 @@ async def _run_pipeline(
     source_token = github_token or settings.GITHUB_TOKEN
 
     try:
-        stage = "initializing"
         ensure_cache_dirs()
         started = time.perf_counter()
         stage = "fetching"
