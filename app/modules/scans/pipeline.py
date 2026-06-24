@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from json import JSONDecodeError
 import logging
 import re
 import shutil
@@ -12,7 +13,9 @@ import time
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
+from zipfile import BadZipFile
 
+from git.exc import GitCommandError
 import httpx
 
 from app.core.config import settings
@@ -46,6 +49,201 @@ _active_tasks: dict[
     tuple[asyncio.Task, asyncio.subprocess.Process | None],
 ] = {}
 _codeql_semaphore = asyncio.Semaphore(max(1, settings.SCA_MAX_PARALLEL_CODEQL))
+_MAX_ERROR_DETAIL_LENGTH = 1200
+
+
+def _scan_error_response(
+    exc: BaseException,
+    *,
+    stage: str,
+    github_token: str | None = None,
+) -> dict:
+    raw_detail = _sanitize_error_detail(exc, github_token=github_token)
+    message = raw_detail.lower()
+
+    if isinstance(exc, FileNotFoundError):
+        if "codeql" in message or stage in {"db_creating", "analyzing"}:
+            return _failure_payload(
+                503,
+                "Static analysis could not start because CodeQL is not available.",
+                stage,
+                raw_detail,
+            )
+        return _failure_payload(
+            404,
+            "The source code location could not be found.",
+            stage,
+            raw_detail,
+        )
+
+    if isinstance(exc, (JSONDecodeError, KeyError, IndexError, TypeError, ValueError)) and stage == "parsing":
+        return _failure_payload(
+            502,
+            "CodeQL finished, but the result file could not be parsed.",
+            stage,
+            raw_detail,
+        )
+
+    if "could not auto-detect language" in message:
+        return _failure_payload(
+            422,
+            "No supported programming language was detected in this repository.",
+            stage,
+            raw_detail,
+        )
+
+    if "unsupported language" in message:
+        return _failure_payload(
+            400,
+            "The selected programming language is not supported for SCA.",
+            stage,
+            raw_detail,
+        )
+
+    if "cannot determine source type" in message or "unknown source type" in message:
+        return _failure_payload(
+            400,
+            "The source type could not be determined.",
+            stage,
+            raw_detail,
+        )
+
+    if "invalid github url" in message:
+        return _failure_payload(
+            400,
+            "The GitHub repository address is not valid.",
+            stage,
+            raw_detail,
+        )
+
+    if isinstance(exc, GitCommandError) or "clone failed" in message or "repository checkout" in message:
+        return _git_failure_payload(message, raw_detail, stage)
+
+    if "query suite is missing" in message or "missing local codeql" in message or "packs directory not found" in message:
+        return _failure_payload(
+            503,
+            "Static analysis is missing required CodeQL query packs.",
+            stage,
+            raw_detail,
+        )
+
+    if "manual codeql build mode requires" in message:
+        return _failure_payload(
+            400,
+            "Manual build mode needs a build command.",
+            stage,
+            raw_detail,
+        )
+
+    if "codeql database creation" in message:
+        return _failure_payload(
+            422,
+            "CodeQL could not create a database for this project.",
+            stage,
+            raw_detail,
+        )
+
+    if "codeql analysis" in message:
+        return _failure_payload(
+            502,
+            "CodeQL analysis failed after the database was prepared.",
+            stage,
+            raw_detail,
+        )
+
+    if _permission_error(message):
+        return _failure_payload(
+            503,
+            "The backend could not read or write required scan files.",
+            stage,
+            raw_detail,
+        )
+
+    return _failure_payload(
+        500,
+        "Static analysis failed unexpectedly.",
+        stage,
+        raw_detail,
+    )
+
+
+def _cancelled_scan_response(stage: str = "cancelled") -> dict:
+    return _failure_payload(499, "The scan was cancelled.", stage, None)
+
+
+def _git_failure_payload(
+    message: str,
+    raw_detail: str,
+    stage: str,
+) -> dict:
+    if any(term in message for term in ("authentication failed", "could not read username", "403", "permission denied")):
+        return _failure_payload(
+            403,
+            "The repository could not be accessed with the available GitHub credentials.",
+            stage,
+            raw_detail,
+        )
+    if any(term in message for term in ("repository not found", "not found", "404")):
+        return _failure_payload(
+            404,
+            "The GitHub repository could not be found.",
+            stage,
+            raw_detail,
+        )
+    if any(term in message for term in ("remote branch", "couldn't find remote ref", "pathspec")):
+        return _failure_payload(
+            404,
+            "The requested branch or commit could not be found.",
+            stage,
+            raw_detail,
+        )
+    return _failure_payload(
+        502,
+        "The repository could not be downloaded.",
+        stage,
+        raw_detail,
+    )
+
+
+def _failure_payload(
+    status_code: int,
+    message: str,
+    stage: str,
+    detail: str | None,
+) -> dict:
+    payload = {
+        "status_code": status_code,
+        "message": message,
+        "stage": stage,
+    }
+    if detail:
+        payload["detail"] = detail
+    return payload
+
+
+def _sanitize_error_detail(exc: BaseException, *, github_token: str | None) -> str:
+    if isinstance(exc, JSONDecodeError):
+        raw = f"{exc.msg} at line {exc.lineno}, column {exc.colno}"
+    else:
+        raw = str(exc)
+    text = " ".join(raw.split())
+    if github_token:
+        text = text.replace(github_token, "<redacted>")
+    text = re.sub(r"https://[^:\s/@]+:[^@\s]+@github\.com", "https://<redacted>@github.com", text)
+    text = re.sub(r"https://[^\s@]+@github\.com", "https://<redacted>@github.com", text)
+    text = re.sub(r"Bearer\s+[A-Za-z0-9._~+/=-]+", "Bearer <redacted>", text, flags=re.IGNORECASE)
+    text = _shorten_error_paths(text)
+    if len(text) > _MAX_ERROR_DETAIL_LENGTH:
+        return text[:_MAX_ERROR_DETAIL_LENGTH].rstrip() + "..."
+    return text or exc.__class__.__name__
+
+
+def _shorten_error_paths(text: str) -> str:
+    return re.sub(r"([A-Za-z]:\\[^\s]+)", lambda match: Path(match.group(1)).name, text)
+
+
+def _permission_error(message: str) -> bool:
+    return any(term in message for term in ("permission denied", "access is denied", "read-only", "readonly"))
 
 
 async def _update_status(
@@ -64,12 +262,13 @@ async def _update_status(
         )
 
 
-async def _mark_failed(scan_id: uuid.UUID, error: str) -> None:
+async def _mark_failed(scan_id: uuid.UUID, error: dict) -> None:
     async with SessionLocal() as session:
         await scan_repository.update_scan_failed(
             session,
             scan_id,
-            error_message=error,
+            error_message=error["message"],
+            error_details=error,
         )
 
 
@@ -600,17 +799,19 @@ async def _run_pipeline(
         "llm_status": None,
         "timings": timings,
     }
+    stage = "initializing"
+    source_token = github_token or settings.GITHUB_TOKEN
 
     try:
         ensure_cache_dirs()
         started = time.perf_counter()
+        stage = "fetching"
         await _update_status(
             scan_id,
             "fetching",
             "Downloading source code...",
             started_at=datetime.now(timezone.utc),
         )
-        source_token = github_token or settings.GITHUB_TOKEN
         await asyncio.to_thread(
             get_source,
             source,
@@ -633,6 +834,7 @@ async def _run_pipeline(
 
         if not language:
             started = time.perf_counter()
+            stage = "detecting"
             await _update_status(scan_id, "detecting", "Detecting language...")
             language = await asyncio.to_thread(detect_language, workspace)
             _record_timing(timings, "detecting", started)
@@ -640,8 +842,10 @@ async def _run_pipeline(
                 raise ValueError("Could not auto-detect language from source")
 
         if language not in LANGUAGE_CONFIG:
+            stage = "validating"
             raise ValueError(f"Unsupported language: {language}")
 
+        stage = "db_resolving"
         await _update_status(
             scan_id,
             "db_resolving",
@@ -651,6 +855,7 @@ async def _run_pipeline(
         )
 
         started = time.perf_counter()
+        stage = "db_resolving"
         db_path, db_key = await _resolve_codeql_db(
             scan_id,
             source=source,
@@ -667,6 +872,7 @@ async def _run_pipeline(
         _record_timing(timings, "db_resolving_or_creating", started)
 
         started = time.perf_counter()
+        stage = "analyzing"
         await _run_or_reuse_analysis(
             scan_id,
             language,
@@ -678,6 +884,7 @@ async def _run_pipeline(
         _record_timing(timings, "analyzing", started)
 
         started = time.perf_counter()
+        stage = "parsing"
         await _update_status(scan_id, "parsing", "Parsing CodeQL results...")
         issues = await asyncio.to_thread(parse_sarif, sarif_path)
         statistics, fuzzy_inputs = await asyncio.to_thread(_build_fuzzy_payload, issues)
@@ -694,6 +901,7 @@ async def _run_pipeline(
         )
 
         if enable_llm:
+            stage = "llm_enriching"
             await _update_status(
                 scan_id,
                 "llm_enriching",
@@ -702,6 +910,7 @@ async def _run_pipeline(
             )
 
         started = time.perf_counter()
+        stage = "llm_enriching"
         report, llm_status = await enrich_issues_with_llm(
             report,
             enable_llm,
@@ -729,11 +938,18 @@ async def _run_pipeline(
         )
         logger.info("Scan %s completed with %d issues", scan_id, len(report))
     except asyncio.CancelledError:
-        await _mark_failed(scan_id, "Scan was cancelled")
+        await _mark_failed(scan_id, _cancelled_scan_response(stage))
         raise
     except Exception as exc:
         logger.exception("Scan %s failed", scan_id)
-        await _mark_failed(scan_id, str(exc))
+        await _mark_failed(
+            scan_id,
+            _scan_error_response(
+                exc,
+                stage=stage,
+                github_token=source_token,
+            ),
+        )
     finally:
         _active_tasks.pop(scan_id, None)
         try:
