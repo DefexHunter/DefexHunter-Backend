@@ -8,7 +8,7 @@ from fastapi.responses import FileResponse, RedirectResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
-from app.core.dependencies import get_db
+from app.core.deps import get_db
 from app.core.oauth_state import validate_state
 from app.modules.auth.dependencies import get_current_user
 from app.modules.auth import service as auth_service
