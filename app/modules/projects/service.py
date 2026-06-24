@@ -847,11 +847,36 @@ async def get_latest_commit(
         current_user: User,
         project_id: uuid.UUID,
 ) -> LatestCommitResponse:
-    project = await get_project(db, current_user, project_id)
+    project = await get_project_model(db, current_user, project_id)
     token = _get_github_token(current_user)
     owner, repo = project.repo_full_name.split("/", 1)
     branch_data = await github_client.get_branch(token, owner, repo, project.branch)
-    return LatestCommitResponse(commit_sha=branch_data["commit"]["sha"])
+    new_sha = branch_data["commit"]["sha"]
+
+    if project.last_commit_sha != new_sha:
+        latest_scan = await scans_service.get_latest_scan_by_project(db, project_id)
+        language = latest_scan.language if latest_scan else None
+        enable_llm = latest_scan.enable_llm if latest_scan else True
+
+        await scans_service.start_scan(
+            db=db,
+            body=ScanRequest(
+                source=project.repo_full_name,
+                source_type="github",
+                language=language,
+                enable_llm=enable_llm,
+                branch=project.branch,
+                commit_sha=new_sha,
+                project_id=project_id,
+            ),
+            github_token=token,
+        )
+
+        project.last_commit_sha = new_sha
+        await db.commit()
+        await db.refresh(project)
+
+    return LatestCommitResponse(commit_sha=new_sha)
 
 
 async def get_project_file_content(
