@@ -13,7 +13,6 @@ from slowapi.errors import RateLimitExceeded
 from app.api.router import api_router
 from app.core.config import settings
 from app.core.logging import configure_logging
-from app.modules.defect_prediction.service import load_runtime_bundle
 from app.modules.projects.service import (
     InProcessPredictionAdapter,
     InProcessRiskAdapter,
@@ -45,16 +44,7 @@ async def lifespan(application: FastAPI):
     # Start periodic refresh token purging in the background
     purge_task = asyncio.create_task(periodic_purge_expired())
 
-    try:
-        application.state.ensemble = load_runtime_bundle()
-    except FileNotFoundError:
-        application.state.ensemble = None
-    except Exception:
-        application.state.ensemble = None
-
-    application.state.prediction_service = InProcessPredictionAdapter(
-        lambda: application.state.ensemble
-    )
+    application.state.prediction_service = InProcessPredictionAdapter()
     application.state.risk_service = InProcessRiskAdapter()
     application.state.static_analysis_service = InProcessStaticAnalysisAdapter()
 

@@ -1,3 +1,4 @@
-from app.modules.defect_prediction.service import load_runtime_bundle, resolve_ensemble_path
+from app.modules.defect_prediction.predictor import predict_files_batch
+from app.modules.defect_prediction.service import describe_model
 
-__all__ = ["load_runtime_bundle", "resolve_ensemble_path"]
+__all__ = ["predict_files_batch", "describe_model"]
