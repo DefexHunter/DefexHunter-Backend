@@ -119,13 +119,12 @@ def _call_ml_service_batch(
 # ---------------------------------------------------------------------------
 
 _fallback_model: Any = None
-_fallback_loaded: bool = False
 
 
 def _load_fallback_model() -> Any:
     """Load random_forest.pkl lazily (once per process)."""
-    global _fallback_model, _fallback_loaded
-    if _fallback_loaded:
+    global _fallback_model
+    if _fallback_model is not None:
         return _fallback_model
 
     candidates = [
@@ -137,11 +136,9 @@ def _load_fallback_model() -> Any:
             with open(path, "rb") as f:
                 _fallback_model = pickle.load(f)
             logger.info("Fallback random_forest.pkl loaded from '%s'", path)
-            _fallback_loaded = True
             return _fallback_model
 
     logger.warning("random_forest.pkl not found in any candidate path: %s", candidates)
-    _fallback_loaded = True
     return None
 
 
