@@ -4,7 +4,7 @@ import base64
 import logging
 import uuid
 from dataclasses import dataclass
-from typing import Any, Callable, Protocol
+from typing import Any, Protocol
 import asyncio
 from fastapi import HTTPException, status
 from sqlalchemy.exc import IntegrityError
@@ -96,26 +96,12 @@ class StaticAnalysisService(Protocol):
 
 
 class InProcessPredictionAdapter(PredictionService):
-    def __init__(self, bundle_getter: Callable[[], dict[str, Any] | None]):
-        self._bundle_getter = bundle_getter
-
     async def predict_batch(
             self,
             project_id: str | None,
             files: list[PredictionInput],
     ) -> dict[str, Any]:
-        bundle = self._bundle_getter()
-        if bundle is None:
-            raise HTTPException(
-                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                detail=(
-                    "Ensemble bundle is not loaded. "
-                    "Ensure model/v1.pkl exists and the service started correctly."
-                ),
-            )
-
         response = predict_batch(
-            bundle=bundle,
             project_id=project_id,
             files=[
                 {"file_path": file.file_path, "metrics": file.metrics}
@@ -125,7 +111,7 @@ class InProcessPredictionAdapter(PredictionService):
         return response.model_dump(mode="json")
 
     async def get_model_info(self) -> dict[str, Any]:
-        return describe_model(self._bundle_getter()).model_dump(mode="json")
+        return describe_model().model_dump(mode="json")
 
 
 class InProcessRiskAdapter(RiskService):
