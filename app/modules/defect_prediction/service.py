@@ -73,6 +73,7 @@ def describe_model() -> ModelInfo:
             if fallback is not None:
                 service_status = "loaded"
         except Exception:
+            # Best-effort fallback probe: ignore errors so model info remains available.
             pass
 
     available_models = get_ml_service_models()
