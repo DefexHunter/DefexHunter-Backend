@@ -11,6 +11,13 @@ import httpx
 from ollama import AsyncClient
 
 from app.core.config import settings
+from app.shared.utils import (
+    get_ollama_host,
+    get_ollama_headers,
+    get_ollama_model,
+    OllamaConfigError,
+)
+
 
 
 logger = logging.getLogger("sca.llm")
@@ -27,12 +34,14 @@ async def _get_client(base_url: str):
         logger.warning("OLLAMA_BASE_URL is empty - LLM enrichment will be skipped")
         return None
 
+    try:
+        headers = get_ollama_headers(normalized_base_url)
+    except OllamaConfigError as exc:
+        logger.warning(str(exc))
+        return None
+
     async with _client_lock:
         if _client is None or _client_base_url != normalized_base_url:
-            headers = {}
-            if settings.OLLAMA_API_KEY:
-                headers["Authorization"] = f"Bearer {settings.OLLAMA_API_KEY}"
-
             _client = AsyncClient(
                 host=normalized_base_url,
                 headers=headers,
@@ -69,16 +78,23 @@ Fix:
 
 
 async def get_llm_explanation(issue: dict, code: str) -> str:
-    client = await _get_client(settings.OLLAMA_BASE_URL)
+    try:
+        host = get_ollama_host()
+        model = get_ollama_model(host)
+        if not model:
+            return "[!] Ollama model is not configured. Skipping LLM explanation."
+        _ = get_ollama_headers(host)
+    except OllamaConfigError as exc:
+        return f"[!] LLM service error: {exc}"
+
+    client = await _get_client(host)
     if client is None:
         return "[!] OLLAMA_BASE_URL not set. Skipping LLM explanation."
-    if not settings.OLLAMA_MODEL:
-        return "[!] OLLAMA_MODEL not set. Skipping LLM explanation."
 
     try:
         prompt = _build_prompt(issue, code)
         response = await client.chat(
-            model=settings.OLLAMA_MODEL,
+            model=model,
             messages=[{"role": "user", "content": prompt}],
             options={
                 "temperature": 0.3,
@@ -190,8 +206,14 @@ async def _process_single_issue(index: int, issue: dict, sem: asyncio.Semaphore)
 
 
 def _analysis_cache_path(issue: dict) -> Path:
+    try:
+        host = get_ollama_host()
+        model = get_ollama_model(host)
+    except OllamaConfigError:
+        model = ""
+
     payload = {
-        "model": settings.OLLAMA_MODEL,
+        "model": model,
         "rule_id": issue.get("rule_id", ""),
         "file": issue.get("file", ""),
         "category": issue.get("category", ""),
@@ -258,9 +280,16 @@ async def enrich_issues_with_llm(
             issue["llm_analysis"] = dict(empty)
         return issues, "skipped"
 
-    if not settings.OLLAMA_BASE_URL or not settings.OLLAMA_MODEL:
+    try:
+        host = get_ollama_host()
+        model = get_ollama_model(host)
+        if not model:
+            raise OllamaConfigError("Ollama model is not configured.")
+        _ = get_ollama_headers(host)
+    except OllamaConfigError as exc:
         logger.warning(
-            "LLM enrichment requested but Ollama configuration is incomplete - skipping"
+            "LLM enrichment requested but Ollama configuration is incomplete - %s",
+            exc,
         )
         for issue in issues:
             issue["llm_analysis"] = dict(empty)
