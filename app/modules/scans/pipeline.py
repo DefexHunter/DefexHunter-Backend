@@ -363,8 +363,6 @@ def _detect_build_command(language: str, workspace: Path) -> str | None:
             return f"dotnet build {project.name}"
     if language == "go" and (workspace / "go.mod").exists():
         return "go build ./..."
-    if language == "swift" and (workspace / "Package.swift").exists():
-        return "swift build"
     return None
 
 

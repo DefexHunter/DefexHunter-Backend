@@ -33,11 +33,7 @@ class FunctionInfo:
 LIZARD_EXTENSIONS = {
     ".c", ".h", ".cpp", ".cxx", ".cc", ".hpp", ".hxx",
     ".java", ".cs", ".js", ".jsx", ".ts", ".tsx",
-    ".py", ".rb", ".swift", ".go", ".kt", ".kts",
-    ".m", ".mm",  # Objective-C
-    ".rs", ".lua", ".php", ".scala",
-    ".gd",  # GDScript
-    ".pl", ".pm",  # Perl
+    ".py", ".rb", ".go", ".kt", ".kts",
 }
 
 
@@ -139,15 +135,8 @@ def _detect_language(filepath: str) -> str:
         ".ts": "typescript", ".tsx": "typescript",
         ".go": "go",
         ".rb": "ruby",
-        ".swift": "swift",
         ".kt": "kotlin", ".kts": "kotlin",
-        ".rs": "rust",
-        ".lua": "lua",
-        ".php": "php",
-        ".scala": "scala",
         ".m": "objectivec", ".mm": "objectivec",
-        ".pl": "perl", ".pm": "perl",
-        ".gd": "gdscript",
     }
     return lang_map.get(ext, "unknown")
 

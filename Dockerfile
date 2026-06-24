@@ -51,7 +51,6 @@ RUN mkdir -p "${CODEQL_PACKS_DIR}" && \
     codeql/csharp-queries \
     codeql/go-queries \
     codeql/ruby-queries \
-    codeql/swift-queries
 
 RUN test -d "${CODEQL_PACKS_DIR}" && \
     find /opt/codeql "${CODEQL_PACKS_DIR}" -name '*security-and-quality.qls' -print -quit | grep -q .
