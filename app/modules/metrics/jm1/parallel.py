@@ -184,9 +184,9 @@ def analyze_single_file(filepath: str) -> FileResult:
 
 
 def _compute_function_metrics(
-    func: FunctionInfo,
-    lexer,
-    file_tokens: List[TokenInfo],
+        func: FunctionInfo,
+        lexer,
+        file_tokens: List[TokenInfo],
 ) -> FunctionMetrics:
     """Compute all 21 JM1 metrics for a single function."""
 
@@ -235,11 +235,11 @@ def _compute_function_metrics(
 
 
 def _build_file_level_metrics(
-    filepath: str,
-    file_loc: LOCMetrics,
-    file_halstead: HalsteadMetrics,
-    functions: List[FunctionInfo],
-    func_metrics_list: List[dict],
+        filepath: str,
+        file_loc: LOCMetrics,
+        file_halstead: HalsteadMetrics,
+        functions: List[FunctionInfo],
+        func_metrics_list: List[dict],
 ) -> dict:
     """Build file-level aggregated JM1 metrics."""
     # Aggregate complexity: sum of all function complexities
@@ -274,8 +274,7 @@ def _detect_lang_from_ext(filepath: str) -> str:
     return {
         ".java": "java", ".py": "python", ".c": "c", ".h": "c",
         ".cpp": "cpp", ".cs": "csharp", ".js": "javascript",
-        ".ts": "typescript", ".go": "go", ".rb": "ruby",
-        ".swift": "swift", ".kt": "kotlin", ".rs": "rust",
+        ".ts": "typescript", ".go": "go", ".rb": "ruby", ".kt": "kotlin",
     }.get(ext, "unknown")
 
 
@@ -284,9 +283,9 @@ def _detect_lang_from_ext(filepath: str) -> str:
 # ---------------------------------------------------------------------------
 
 def discover_source_files(
-    source_dir: str,
-    languages: Optional[List[str]] = None,
-    skip_dirs: Optional[set] = None
+        source_dir: str,
+        languages: Optional[List[str]] = None,
+        skip_dirs: Optional[set] = None
 ) -> List[str]:
     """
     Walk a directory tree and collect all analyzable source files.
@@ -315,9 +314,8 @@ def discover_source_files(
             "c": {".c", ".h"}, "cpp": {".cpp", ".cxx", ".cc", ".hpp", ".hxx"},
             "csharp": {".cs"}, "javascript": {".js", ".jsx"},
             "typescript": {".ts", ".tsx"}, "go": {".go"},
-            "ruby": {".rb"}, "swift": {".swift"},
-            "kotlin": {".kt", ".kts"}, "rust": {".rs"},
-            "lua": {".lua"}, "php": {".php"}, "scala": {".scala"},
+            "ruby": {".rb"}, "kotlin": {".kt", ".kts"}, "rust": {".rs"},
+            "php": {".php"},
         }
         lang_extensions = set()
         for lang in languages:
@@ -361,11 +359,11 @@ class ParallelAnalyzer:
     """
 
     def __init__(
-        self,
-        workers: Optional[int] = None,
-        chunk_size: int = None,
-        languages: Optional[List[str]] = None,
-        verbose: bool = False,
+            self,
+            workers: Optional[int] = None,
+            chunk_size: int = None,
+            languages: Optional[List[str]] = None,
+            verbose: bool = False,
     ):
         self.workers = workers or min(os.cpu_count() or 4, 16)
         self.chunk_size = chunk_size or (self.workers * 4)
@@ -373,8 +371,8 @@ class ParallelAnalyzer:
         self.verbose = verbose
 
     def analyze(
-        self,
-        source_dir: str,
+            self,
+            source_dir: str,
     ) -> List[FileResult]:
         """
         Run parallel analysis on all source files in a directory.
@@ -495,4 +493,3 @@ class ParallelAnalyzer:
         elapsed = time.time() - start_time
         logger.info(f"Sequential analysis complete: {total} files in {elapsed:.1f}s")
         return results
-

@@ -48,9 +48,8 @@ def get_lexer(filepath: str, source: str = ""):
                 "java": "java", "py": "python", "c": "c", "h": "c",
                 "cpp": "cpp", "cxx": "cpp", "cc": "cpp", "hpp": "cpp",
                 "cs": "csharp", "js": "javascript", "ts": "typescript",
-                "go": "go", "rb": "ruby", "swift": "swift",
-                "kt": "kotlin", "rs": "rust", "lua": "lua",
-                "php": "php", "scala": "scala",
+                "go": "go", "rb": "ruby",
+                "kt": "kotlin",
             }
             lang = ext_map.get(ext.lower(), "text")
             return get_lexer_by_name(lang)
@@ -137,7 +136,7 @@ def classify_lines(source: str, lexer=None, filepath: str = "") -> LOCMetrics:
 def _is_comment_token(token_type) -> bool:
     """Check if a Pygments token type is a comment."""
     return token_type in Token.Comment or (
-        hasattr(token_type, "parent") and _token_is_subtype(token_type, Token.Comment)
+            hasattr(token_type, "parent") and _token_is_subtype(token_type, Token.Comment)
     )
 
 
@@ -154,4 +153,3 @@ def _token_is_subtype(token_type, parent_type) -> bool:
         return token_type is parent_type or str(token_type).startswith(str(parent_type))
     except Exception:
         return False
-

@@ -30,7 +30,7 @@ from pygments import lex
 _GOTO_KEYWORDS = {"goto"}
 _MULTI_RETURN_LANGUAGES = {
     "java", "c", "cpp", "csharp", "javascript", "typescript",
-    "go", "rust", "kotlin", "swift", "php", "scala",
+    "go", "rust", "kotlin", "php",
 }
 
 # Decision keywords and operators per language family

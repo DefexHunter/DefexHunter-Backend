@@ -78,15 +78,4 @@ LANGUAGE_CONFIG = {
         "fallback_build_modes": ["none"],
         "supports_build_mode_none": False,
     },
-    "swift": {
-        "name": "Swift",
-        "codeql_lang": "swift",
-        "pack": "codeql/swift-queries",
-        "queries": "codeql/swift-queries:codeql-suites/swift-security-and-quality.qls",
-        "security_and_quality_suite": "swift-security-and-quality.qls",
-        "extensions": [".swift"],
-        "default_build_mode": "autobuild",
-        "fallback_build_modes": ["autobuild"],
-        "supports_build_mode_none": False,
-    },
 }
