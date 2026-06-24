@@ -1,60 +1,49 @@
-"""Defect prediction service logic."""
+"""Defect prediction service logic.
 
-from pathlib import Path
+Delegates batch inference to the DefexHunter-ML API service (with local
+random_forest.pkl fallback handled inside predictor.py).
+"""
+
 import uuid
 from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.config import settings
 from . import repository
 from .models import DefectPredictionAnalysis
-from .predictor import JM1_FEATURES, ensemble_predict, load_ensemble
-from .schemas import EnsembleModelInfo, PredictionResponse
+from .predictor import (
+    get_ml_service_health,
+    get_ml_service_models,
+    predict_files_batch,
+)
+from .schemas import ModelInfo, PredictionResponse
+from app.core.config import settings
 
 
-def resolve_ensemble_path(ensemble_path: str | None = None) -> str:
-    configured = ensemble_path or settings.ENSEMBLE_PATH
-    candidates = [
-        Path(configured),
-        Path(__file__).resolve().parents[3] / configured,
-    ]
-    for candidate in candidates:
-        if candidate.exists():
-            return str(candidate)
-    return configured
-
-
-def _weights_dict(weights: tuple[float, float, float]) -> dict[str, float]:
-    w_rf, w_xgb, w_svm = weights
-    return {"RandomForest": w_rf, "XGBoost": w_xgb, "SVM": w_svm}
-
-
-def load_runtime_bundle() -> dict[str, Any]:
-    return load_ensemble(resolve_ensemble_path())
-
+# ---------------------------------------------------------------------------
+# Prediction
+# ---------------------------------------------------------------------------
 
 def predict_batch(
-    bundle: dict[str, Any] | None,
     project_id: str | None,
     files: list[dict[str, Any]],
 ) -> PredictionResponse:
-    if bundle is None:
-        raise RuntimeError("Ensemble bundle is not loaded.")
+    """Run batch defect prediction via the ML service (or local fallback).
 
-    weights = settings.ensemble_weights_tuple
-    file_paths = [item["file_path"] for item in files]
-    metrics_list = [item["metrics"] for item in files]
+    Args:
+        project_id: Optional project identifier echoed in the response.
+        files:      List of dicts with keys ``file_path`` and ``metrics``.
 
-    predictions = ensemble_predict(
-        bundle=bundle,
-        file_paths=file_paths,
-        metrics_list=metrics_list,
-        weights=weights,
-    )
+    Returns:
+        PredictionResponse with per-file predictions and summary stats.
+    """
+    predictions = predict_files_batch(files, model=settings.ML_SERVICE_MODEL)
 
-    defective = [item for item in predictions if item["is_defective"]]
+    defective = [p for p in predictions if p["is_defective"]]
     total = len(predictions)
+
+    # Determine the source for the response
+    source = predictions[0].get("source", "unknown") if predictions else "unknown"
 
     return PredictionResponse(
         project_id=project_id,
@@ -62,35 +51,35 @@ def predict_batch(
         defective_files=len(defective),
         defect_ratio=round(len(defective) / total, 4) if total > 0 else 0.0,
         predictions=predictions,
-        ensemble_weights=_weights_dict(weights),
+        model=settings.ML_SERVICE_MODEL,
+        source=source,
     )
 
 
-def describe_model(bundle: dict[str, Any] | None) -> EnsembleModelInfo:
-    weights = settings.ensemble_weights_tuple
-    if bundle is None:
-        return EnsembleModelInfo(
-            rf_model_type="none",
-            xgb_model_type="none",
-            svm_model_type="none",
-            feature_names=JM1_FEATURES,
-            n_features=len(JM1_FEATURES),
-            ensemble_weights=_weights_dict(weights),
-            ensemble_path=resolve_ensemble_path(),
-            status="not_loaded",
-        )
+# ---------------------------------------------------------------------------
+# Model info
+# ---------------------------------------------------------------------------
 
-    return EnsembleModelInfo(
-        rf_model_type=type(bundle["rf_model"]).__name__,
-        xgb_model_type=type(bundle["xgb_model"]).__name__,
-        svm_model_type=type(bundle["svm_model"]).__name__,
-        feature_names=JM1_FEATURES,
-        n_features=len(JM1_FEATURES),
-        ensemble_weights=_weights_dict(weights),
-        ensemble_path=resolve_ensemble_path(),
-        status="loaded",
+def describe_model() -> ModelInfo:
+    """Return info about the active ML service and its loaded models."""
+    health = get_ml_service_health()
+    service_status = health.get("status", "unknown")
+    models_loaded = health.get("models_loaded", [])
+
+    available_models = get_ml_service_models()
+
+    return ModelInfo(
+        service_url=settings.ML_SERVICE_URL,
+        active_model=settings.ML_SERVICE_MODEL,
+        status=service_status,
+        models_loaded=models_loaded,
+        available_models=available_models,
     )
 
+
+# ---------------------------------------------------------------------------
+# DB helpers (unchanged)
+# ---------------------------------------------------------------------------
 
 async def get_latest_for_project(
     db: AsyncSession,
