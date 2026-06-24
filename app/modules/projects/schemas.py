@@ -110,6 +110,10 @@ class FilePredictionRead(BaseModel):
         ...,
         description="True when the ensemble predicts class 1 (defective)",
     )
+    source: str = Field(
+        default="ml_service",
+        description="Prediction source: 'ml_service', 'local_fallback', or 'unavailable'",
+    )
 
 
 class ProjectPredictionResponse(BaseModel):
@@ -121,11 +125,8 @@ class ProjectPredictionResponse(BaseModel):
         description="Fraction of files predicted as defective",
     )
     predictions: list[FilePredictionRead]
-    ensemble_weights: dict[str, Any] = Field(
-        ...,
-        description="Weights used for each model in the ensemble",
-    )
-
+    model: str = Field(default="random_forest", description="ML model used for prediction")
+    source: str = Field(default="ml_service", description="Prediction source: 'ml_service' or 'local_fallback'")
 
 class FileOutlierInfo(BaseModel):
     is_outlier: bool = False
