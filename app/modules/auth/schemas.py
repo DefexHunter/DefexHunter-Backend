@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime
 
-from pydantic import BaseModel
+from pydantic import BaseModel, model_validator
 
 from app.modules.auth.models import UserRole
 
@@ -57,6 +57,22 @@ class UserRead(BaseModel):
     created_at: datetime
 
     model_config = {"from_attributes": True}
+
+    @model_validator(mode="after")
+    def validate_profile_picture_exists(self) -> "UserRead":
+        if self.profile_picture_url:
+            from app.core.config import settings
+            from pathlib import Path
+            storage_dir = Path(settings.PROFILE_PICTURE_DIR)
+            allowed_extensions = {".jpg", ".jpeg", ".png", ".gif", ".webp"}
+            exists = False
+            for ext in allowed_extensions:
+                if (storage_dir / f"{self.id}{ext}").is_file():
+                    exists = True
+                    break
+            if not exists:
+                self.profile_picture_url = None
+        return self
 
 
 class UserUpdate(BaseModel):

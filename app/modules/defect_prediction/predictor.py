@@ -85,32 +85,34 @@ def _call_ml_service_batch(
     files: list[dict[str, Any]],
     model: str,
 ) -> list[dict[str, Any]]:
-    """POST to /predict/batch and return parsed results.
+    """POST to /predict/batch and return parsed results in chunks of 100.
 
     Raises:
         httpx.HTTPError or httpx.TimeoutException on failure.
     """
     base_url = settings.ML_SERVICE_URL.rstrip("/")
-    payload = {"requests": _build_batch_payload(files, model)}
+    chunk_size = 100
+    results = []
 
     with httpx.Client(timeout=settings.ML_SERVICE_TIMEOUT) as client:
-        response = client.post(f"{base_url}/predict/batch", json=payload)
-        response.raise_for_status()
+        for i in range(0, len(files), chunk_size):
+            chunk = files[i : i + chunk_size]
+            payload = {"requests": _build_batch_payload(chunk, model)}
+            response = client.post(f"{base_url}/predict/batch", json=payload)
+            response.raise_for_status()
+            service_results: list[dict] = response.json()
 
-    service_results: list[dict] = response.json()
-
-    results = []
-    for file, sr in zip(files, service_results):
-        defect_prob = float(sr.get("probability", 0.0))
-        prediction = int(sr.get("prediction", 0))
-        results.append(
-            {
-                "file_path": file["file_path"],
-                "defect_probability": round(defect_prob, 6),
-                "is_defective": prediction == 1,
-                "source": "ml_service",
-            }
-        )
+            for file, sr in zip(chunk, service_results):
+                defect_prob = float(sr.get("probability", 0.0))
+                prediction = int(sr.get("prediction", 0))
+                results.append(
+                    {
+                        "file_path": file["file_path"],
+                        "defect_probability": round(defect_prob, 6),
+                        "is_defective": prediction == 1,
+                        "source": "ml_service",
+                    }
+                )
     return results
 
 
