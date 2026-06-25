@@ -1,3 +1,4 @@
+# syntax=docker/dockerfile:1
 # ── Stage 1: builder (installs deps into a clean layer) ──────────────────────
 FROM python:3.12-slim AS builder
 
