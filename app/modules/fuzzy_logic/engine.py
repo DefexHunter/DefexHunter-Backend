@@ -36,11 +36,13 @@ _STATES: tuple[str, ...] = ("very_low", "low", "medium", "high", "very_high")
 
 # Risk level thresholds applied to the crisp defuzzified output (0-100).
 # Format: (upper_bound_exclusive, label, rule-based confidence hint)
+# Adjusted thresholds (25/45/65/85) reduce false positives by requiring higher
+# scores to reach each risk level compared to original (20/40/60/80).
 _THRESHOLDS: tuple[tuple[float, str, float], ...] = (
-    (20.0, "VERY_LOW", 0.90),
-    (40.0, "LOW", 0.85),
-    (60.0, "MEDIUM", 0.80),
-    (80.0, "HIGH", 0.85),
+    (25.0, "VERY_LOW", 0.90),
+    (45.0, "LOW", 0.85),
+    (65.0, "MEDIUM", 0.80),
+    (85.0, "HIGH", 0.85),
 )
 
 
@@ -153,7 +155,8 @@ class FuzzyRiskEngine:
             risk_value = float(self._sim.output["risk"])
         except Exception:
             # Weighted fallback when no rule fires (e.g. edge inputs)
-            risk_value = 0.5 * dp + 0.3 * sc + 0.2 * sv
+            # Weights: 30% ML defect_prob, 45% security, 25% alert severity
+            risk_value = 0.30 * dp + 0.45 * sc + 0.25 * sv
             logger.warning(
                 "Fuzzy computation failed for inputs (%.2f, %.2f, %.2f); using fallback.",
                 dp, sv, sc,
