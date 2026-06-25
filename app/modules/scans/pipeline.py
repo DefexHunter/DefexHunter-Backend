@@ -994,6 +994,16 @@ def is_scan_active(scan_id: uuid.UUID) -> bool:
     return scan_id in _active_tasks
 
 
+async def wait_for_scan_task(scan_id: uuid.UUID) -> None:
+    entry = _active_tasks.get(scan_id)
+    if entry is not None:
+        task, _ = entry
+        try:
+            await task
+        except Exception:
+            pass
+
+
 async def cancel_scan(scan_id: uuid.UUID) -> bool:
     entry = _active_tasks.get(scan_id)
     if entry is None:

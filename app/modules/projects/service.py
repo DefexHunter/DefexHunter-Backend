@@ -1,6 +1,10 @@
 """Project service layer."""
 
 import base64
+from app.db.session import SessionLocal
+from app.modules.metrics.models import FileMetrics
+from app.modules.scans.service import InProcessStaticAnalysisAdapter
+from datetime import datetime, timezone
 import logging
 import uuid
 from dataclasses import dataclass
@@ -827,6 +831,122 @@ async def get_latest_project_prediction_result(
     )
 
 
+async def _run_full_analysis_pipeline_on_new_commit(
+        current_user: User,
+        project_id: uuid.UUID,
+        new_sha: str,
+) -> None:
+    logger.info(f"Starting automatic concurrent analysis pipeline for project {project_id} at commit {new_sha}")
+
+    async def run_metrics_and_prediction() -> None:
+        token_encrypted = current_user.github_token_encrypted
+        async with SessionLocal() as db:
+            project = await get_project_model(db, current_user, project_id)
+            repo_full_name = project.repo_full_name
+            branch = project.branch
+
+            # Clear old metrics first and write a pending placeholder via repository
+            await repository.delete_by_project(db, project_id)
+            await repository.bulk_upsert(
+                db,
+                [
+                    FileMetrics(
+                        id=uuid.uuid4(),
+                        project_id=project_id,
+                        file_path="__placeholder__",
+                        commit_sha=new_sha,
+                        metrics_json=None,
+                        function_metrics=None,
+                        status=ExtractionStatus.PENDING,
+                        created_at=datetime.now(timezone.utc),
+                    )
+                ],
+            )
+            await db.commit()
+
+        # Run metrics extraction
+        await metrics_service.run_extraction(
+            project_id=project_id,
+            repo_full_name=repo_full_name,
+            branch=branch,
+            commit_sha=new_sha,
+            github_token_encrypted=token_encrypted,
+        )
+        logger.info(f"Metrics extraction completed for project {project_id}")
+
+        # Defect Prediction (runs immediately after metrics extraction)
+        prediction_service = InProcessPredictionAdapter()
+        async with SessionLocal() as db:
+            await predict_project_defects(
+                db=db,
+                current_user=current_user,
+                project_id=project_id,
+                prediction_service=prediction_service,
+            )
+            logger.info(f"Defect prediction completed for project {project_id}")
+
+    async def run_sca_scan() -> uuid.UUID:
+        async with SessionLocal() as db:
+            project = await get_project_model(db, current_user, project_id)
+            repo_full_name = project.repo_full_name
+            branch = project.branch
+
+            latest_scan = await scans_service.get_latest_scan_by_project(db, project_id)
+            language = latest_scan.language if latest_scan else None
+            enable_llm = latest_scan.enable_llm if latest_scan else True
+
+            token = _get_github_token(current_user)
+
+            scan_response = await scans_service.start_scan(
+                db=db,
+                body=ScanRequest(
+                    source=repo_full_name,
+                    source_type="github",
+                    language=language,
+                    enable_llm=enable_llm,
+                    branch=branch,
+                    commit_sha=new_sha,
+                    project_id=project_id,
+                ),
+                github_token=token,
+            )
+            scan_id = scan_response.scan_id
+            logger.info(f"SCA scan started with ID {scan_id} for project {project_id}")
+
+        # Wait for the SCA scan task to complete directly
+        await scans_service.wait_for_scan(scan_id)
+        return scan_id
+
+    try:
+        # Run Metrics/Prediction and SCA in parallel
+        results = await asyncio.gather(
+            run_metrics_and_prediction(),
+            run_sca_scan(),
+            return_exceptions=False,
+        )
+        scan_id = results[1]
+
+        # 3. Risk Assessment (runs after both Metrics/Prediction and SCA are done)
+        risk_service = InProcessRiskAdapter()
+        prediction_service = InProcessPredictionAdapter()
+        static_analysis_service = InProcessStaticAnalysisAdapter()
+
+        async with SessionLocal() as db:
+            await assess_project_risk(
+                db=db,
+                current_user=current_user,
+                project_id=project_id,
+                risk_service=risk_service,
+                prediction_service=prediction_service,
+                static_analysis_service=static_analysis_service,
+                scan_id=str(scan_id),
+            )
+            logger.info(f"Fuzzy logic risk assessment completed successfully for project {project_id}")
+
+    except Exception as exc:
+        logger.error(f"Failed to run automatic full analysis pipeline for project {project_id}: {exc}", exc_info=True)
+
+
 async def get_latest_commit(
         *,
         db: AsyncSession,
@@ -840,22 +960,13 @@ async def get_latest_commit(
     new_sha = branch_data["commit"]["sha"]
 
     if project.last_commit_sha != new_sha:
-        latest_scan = await scans_service.get_latest_scan_by_project(db, project_id)
-        language = latest_scan.language if latest_scan else None
-        enable_llm = latest_scan.enable_llm if latest_scan else True
-
-        await scans_service.start_scan(
-            db=db,
-            body=ScanRequest(
-                source=project.repo_full_name,
-                source_type="github",
-                language=language,
-                enable_llm=enable_llm,
-                branch=project.branch,
-                commit_sha=new_sha,
+        # Trigger the full analysis pipeline in the background
+        asyncio.create_task(
+            _run_full_analysis_pipeline_on_new_commit(
+                current_user=current_user,
                 project_id=project_id,
-            ),
-            github_token=token,
+                new_sha=new_sha,
+            )
         )
 
         project.last_commit_sha = new_sha

@@ -12,7 +12,7 @@ from app.modules.auth.models import User
 from app.modules.projects import service as project_service
 from app.modules.scans import repository
 from app.modules.scans.models import ScanAnalysis
-from app.modules.scans.pipeline import cancel_scan, is_scan_active, launch_scan
+from app.modules.scans.pipeline import cancel_scan, is_scan_active, launch_scan, wait_for_scan_task
 from app.modules.scans.schemas import (
     LanguageInfo,
     LanguageListResponse,
@@ -275,3 +275,7 @@ class InProcessStaticAnalysisAdapter:
                     detail="Scan not found",
                 )
             return ScanStatusResponse.model_validate(scan).model_dump(mode="json")
+
+
+async def wait_for_scan(scan_id: uuid.UUID) -> None:
+    await wait_for_scan_task(scan_id)
