@@ -274,7 +274,6 @@ async def assess_project_risk(
         project_id=project_id,
         risk_service=request.app.state.risk_service,
         prediction_service=request.app.state.prediction_service,
-        static_analysis_service=request.app.state.static_analysis_service,
         scan_id=scan_id,
     )
 

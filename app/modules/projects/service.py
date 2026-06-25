@@ -3,7 +3,6 @@
 import base64
 from app.db.session import SessionLocal
 from app.modules.metrics.models import FileMetrics
-from app.modules.scans.service import InProcessStaticAnalysisAdapter
 from datetime import datetime, timezone
 import logging
 import uuid
@@ -81,22 +80,6 @@ class RiskService(Protocol):
             project_id: str | None,
             files: list[RiskInput],
     ) -> dict[str, Any]: ...
-
-
-class StaticAnalysisService(Protocol):
-    async def start_scan(
-            self,
-            repo_full_name: str,
-            github_token: str | None = None,
-            language: str | None = None,
-            enable_llm: bool = True,
-            llm_workers: int = 6,
-            branch: str | None = None,
-            commit_sha: str | None = None,
-            project_id: uuid.UUID = ...,
-    ) -> dict[str, Any]: ...
-
-    async def get_scan_status(self, scan_id: str) -> dict[str, Any]: ...
 
 
 class InProcessPredictionAdapter(PredictionService):
@@ -490,22 +473,25 @@ async def start_project_analysis(
         db: AsyncSession,
         current_user: User,
         project_id: uuid.UUID,
-        static_analysis_service: StaticAnalysisService,
         github_token: str | None,
 ) -> AnalyzeStartedResponse:
     project = await get_project(db, current_user, project_id)
     scan_id: str | None = None
 
     try:
-        sca_result = await static_analysis_service.start_scan(
-            repo_full_name=project.repo_full_name,
+        sca_result = await scans_service.start_scan(
+            db=db,
+            body=ScanRequest(
+                source=project.repo_full_name,
+                source_type="github",
+                enable_llm=True,
+                branch=project.branch,
+                commit_sha=project.last_commit_sha,
+                project_id=project_id,
+            ),
             github_token=github_token,
-            enable_llm=True,
-            branch=project.branch,
-            commit_sha=project.last_commit_sha,
-            project_id=project_id,
         )
-        scan_id = sca_result.get("scan_id")
+        scan_id = str(sca_result.scan_id)
     except HTTPException:
         pass
 
@@ -522,7 +508,6 @@ async def analyze_project_with_background(
         current_user: User,
         project_id: uuid.UUID,
         background_tasks: Any,
-        static_analysis_service: StaticAnalysisService,
 ) -> AnalyzeStartedResponse:
     project = await get_project(db, current_user, project_id)
     await clear_project_metrics(db, project_id)
@@ -542,7 +527,6 @@ async def analyze_project_with_background(
         db=db,
         current_user=current_user,
         project_id=project_id,
-        static_analysis_service=static_analysis_service,
         github_token=github_token,
     )
 
@@ -590,7 +574,6 @@ async def assess_project_risk(
         project_id: uuid.UUID,
         risk_service: RiskService,
         prediction_service: PredictionService,
-        static_analysis_service: StaticAnalysisService,
         scan_id: str | None = None,
 ) -> ProjectRiskAssessmentResponse:
     project = await repository.get_by_id(db, project_id, current_user.id)
@@ -666,8 +649,14 @@ async def assess_project_risk(
         sca_per_file: dict[str, dict[str, float]] = {}
         if scan_id:
             try:
-                sca_result = await static_analysis_service.get_scan_status(scan_id)
-                sca_status = sca_result.get("status")
+                scan = await scans_service.get_scan(db=db, scan_id=uuid.UUID(scan_id))
+                if scan is None:
+                    raise HTTPException(
+                        status_code=status.HTTP_404_NOT_FOUND,
+                        detail="Scan not found",
+                    )
+
+                sca_status = scan.status
                 risk_ready_statuses = {"risk_ready", "completed", "failed"}
                 if sca_status and sca_status not in risk_ready_statuses:
                     raise HTTPException(
@@ -675,7 +664,7 @@ async def assess_project_risk(
                         detail=f"SCA scan is still in progress (status: {sca_status}). Please try again shortly.",
                     )
 
-                fuzzy_inputs = sca_result.get("fuzzy_inputs") or {}
+                fuzzy_inputs = scan.fuzzy_inputs or {}
                 sca_per_file = fuzzy_inputs.get("per_file", {})
                 if sca_status in {"risk_ready", "llm_enriching"} and not sca_per_file:
                     raise HTTPException(
@@ -929,8 +918,6 @@ async def _run_full_analysis_pipeline_on_new_commit(
         # 3. Risk Assessment (runs after both Metrics/Prediction and SCA are done)
         risk_service = InProcessRiskAdapter()
         prediction_service = InProcessPredictionAdapter()
-        static_analysis_service = InProcessStaticAnalysisAdapter()
-
         async with SessionLocal() as db:
             await assess_project_risk(
                 db=db,
@@ -938,7 +925,6 @@ async def _run_full_analysis_pipeline_on_new_commit(
                 project_id=project_id,
                 risk_service=risk_service,
                 prediction_service=prediction_service,
-                static_analysis_service=static_analysis_service,
                 scan_id=str(scan_id),
             )
             logger.info(f"Fuzzy logic risk assessment completed successfully for project {project_id}")

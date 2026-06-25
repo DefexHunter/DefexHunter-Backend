@@ -1,12 +1,10 @@
 """Application service for root-app static analysis scans."""
 
 import uuid
-from collections.abc import Callable
 
 from fastapi import HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.db.session import SessionLocal
 from app.modules.auth import service as auth_service
 from app.modules.auth.models import User
 from app.modules.projects import service as project_service
@@ -223,58 +221,6 @@ def list_languages() -> LanguageListResponse:
             for key, value in LANGUAGE_CONFIG.items()
         ]
     )
-
-
-class InProcessStaticAnalysisAdapter:
-    """Project-flow adapter that calls the root scan service directly."""
-
-    def __init__(
-        self,
-        session_factory: Callable[[], AsyncSession] = SessionLocal,
-    ):
-        self._session_factory = session_factory
-
-    async def start_scan(
-        self,
-        repo_full_name: str,
-        github_token: str | None = None,
-        language: str | None = None,
-        enable_llm: bool = True,
-        llm_workers: int = 6,
-        branch: str | None = None,
-        commit_sha: str | None = None,
-        build_mode: str = "auto",
-        build_command: str | None = None,
-        project_id: uuid.UUID = ...,
-    ) -> dict:
-        async with self._session_factory() as db:
-            response = await start_scan(
-                db=db,
-                body=ScanRequest(
-                    source=repo_full_name,
-                    source_type="github",
-                    language=language,
-                    enable_llm=enable_llm,
-                    llm_workers=llm_workers,
-                    branch=branch,
-                    commit_sha=commit_sha,
-                    build_mode=build_mode,
-                    build_command=build_command,
-                    project_id=project_id,
-                ),
-                github_token=github_token,
-            )
-            return response.model_dump(mode="json")
-
-    async def get_scan_status(self, scan_id: str) -> dict:
-        async with self._session_factory() as db:
-            scan = await get_scan(db=db, scan_id=uuid.UUID(scan_id))
-            if scan is None:
-                raise HTTPException(
-                    status_code=status.HTTP_404_NOT_FOUND,
-                    detail="Scan not found",
-                )
-            return ScanStatusResponse.model_validate(scan).model_dump(mode="json")
 
 
 async def wait_for_scan(scan_id: uuid.UUID) -> None:
