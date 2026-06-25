@@ -1,24 +1,22 @@
-# syntax=docker/dockerfile:1
 # ── Stage 1: builder (installs deps into a clean layer) ──────────────────────
 FROM python:3.12-slim AS builder
 
 WORKDIR /app
 
 # System deps needed to compile some wheels (e.g. asyncpg, cryptography)
-RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
-    --mount=type=cache,target=/var/lib/apt,sharing=locked \
-    apt-get update && apt-get install -y --no-install-recommends \
+RUN apt-get update && apt-get install -y --no-install-recommends \
     build-essential \
     ca-certificates \
     git \
     libgomp1 \
-    libpq-dev
+    libpq-dev \
+    && rm -rf /var/lib/apt/lists/*
 
 COPY requirements.txt .
-RUN --mount=type=cache,target=/root/.cache/pip \
-    pip install --upgrade pip \
+RUN pip install --upgrade pip \
  && pip install \
     --prefix=/install \
+    --no-cache-dir \
     --prefer-binary \
     --retries 10 \
     --timeout 120 \
@@ -32,22 +30,18 @@ WORKDIR /app
 
 ARG CODEQL_VERSION=2.24.2
 
-RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
-    --mount=type=cache,target=/var/lib/apt,sharing=locked \
-    apt-get update && apt-get install -y --no-install-recommends \
-    curl unzip git
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    curl unzip git && \
+    rm -rf /var/lib/apt/lists/*
 
-RUN --mount=type=cache,target=/tmp/downloads \
-    if [ ! -f /tmp/downloads/codeql-linux64.zip ]; then \
-        curl -fsSL "https://github.com/github/codeql-cli-binaries/releases/download/v${CODEQL_VERSION}/codeql-linux64.zip" \
-        -o /tmp/downloads/codeql-linux64.zip; \
-    fi && \
-    unzip -q /tmp/downloads/codeql-linux64.zip -d /opt && \
+RUN curl -fsSL "https://github.com/github/codeql-cli-binaries/releases/download/v${CODEQL_VERSION}/codeql-linux64.zip" \
+    -o /tmp/codeql.zip && \
+    unzip -q /tmp/codeql.zip -d /opt && \
+    rm /tmp/codeql.zip && \
     ln -s /opt/codeql/codeql /usr/local/bin/codeql
 
 ENV CODEQL_PACKS_DIR=/opt/codeql-packs
-RUN --mount=type=cache,target=/root/.codeql \
-    mkdir -p "${CODEQL_PACKS_DIR}" && \
+RUN mkdir -p "${CODEQL_PACKS_DIR}" && \
     codeql pack download --dir="${CODEQL_PACKS_DIR}" \
     -- \
     codeql/java-queries \
@@ -67,9 +61,7 @@ FROM python:3.12-slim AS runtime
 WORKDIR /app
 
 # Runtime system deps only
-RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
-    --mount=type=cache,target=/var/lib/apt,sharing=locked \
-    apt-get update && apt-get install -y --no-install-recommends \
+RUN apt-get update && apt-get install -y --no-install-recommends \
     build-essential \
     ca-certificates \
     cmake \
@@ -88,6 +80,7 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     npm \
     pkg-config \
     unzip \
+    && rm -rf /var/lib/apt/lists/* \
     # On Debian, nodejs installs as 'nodejs' binary, but CodeQL's TypeScript
     # extractor (AutoBuild.java) spawns 'node' specifically — create the symlink.
     && ln -sf /usr/bin/nodejs /usr/local/bin/node \
@@ -95,15 +88,14 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
 
 # C# CodeQL database creation needs a working dotnet SDK. The CodeQL C# autobuild
 # tooling also depends on ICU at runtime, installed above via libicu-dev.
-RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
-    --mount=type=cache,target=/var/lib/apt,sharing=locked \
-    set -eux; \
+RUN set -eux; \
     . /etc/os-release; \
     curl -fsSL "https://packages.microsoft.com/config/debian/${VERSION_ID}/packages-microsoft-prod.deb" -o /tmp/packages-microsoft-prod.deb; \
     dpkg -i /tmp/packages-microsoft-prod.deb; \
     rm /tmp/packages-microsoft-prod.deb; \
     apt-get update; \
     apt-get install -y --no-install-recommends dotnet-sdk-8.0; \
+    rm -rf /var/lib/apt/lists/*; \
     dotnet --info
 
 # Copy installed packages from builder
