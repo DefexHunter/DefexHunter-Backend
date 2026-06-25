@@ -339,3 +339,48 @@ async def test_profile_picture_idor_patch_prevention(client):
     data = patch_response.json()
     assert data["username"] == "idoruser_updated"
     assert data["profile_picture_url"] is None
+
+
+@pytest.mark.asyncio
+async def test_profile_picture_url_null_if_file_missing(client):
+    signup_response = await client.post(
+        "/api/v1/auth/signup",
+        json={"username": "picuser_missing", "password": "StrongPass1!"},
+    )
+    access_token = signup_response.json()["access_token"]
+    
+    me_resp = await client.get(
+        "/api/v1/auth/me",
+        headers={"Authorization": f"Bearer {access_token}"},
+    )
+    user_id = me_resp.json()["id"]
+
+    # 1. Upload profile picture
+    png_content = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06\x00\x00\x00\x1f\x15\xc4\x89"
+    files = {"file": ("avatar.png", png_content, "image/png")}
+    upload_response = await client.post(
+        "/api/v1/auth/me/profile-picture",
+        headers={"Authorization": f"Bearer {access_token}"},
+        files=files,
+    )
+    assert upload_response.status_code == 200
+    upload_data = upload_response.json()
+    assert upload_data["profile_picture_url"] is not None
+
+    # 2. Delete the physical file from storage
+    from app.core.config import settings
+    from pathlib import Path
+    import os
+    
+    file_path = Path(settings.PROFILE_PICTURE_DIR) / f"{user_id}.png"
+    assert file_path.is_file()
+    os.unlink(file_path)
+    assert not file_path.is_file()
+
+    # 3. Retrieve profile again and check that profile_picture_url is null
+    me_response = await client.get(
+        "/api/v1/auth/me",
+        headers={"Authorization": f"Bearer {access_token}"},
+    )
+    assert me_response.status_code == 200
+    assert me_response.json()["profile_picture_url"] is None
