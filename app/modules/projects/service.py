@@ -960,7 +960,11 @@ async def get_latest_commit(
     new_sha = branch_data["commit"]["sha"]
 
     if project.last_commit_sha != new_sha:
-        # Trigger the full analysis pipeline in the background
+        project.last_commit_sha = new_sha
+        await db.commit()
+        await db.refresh(project)
+
+        # Trigger the full analysis pipeline after the tracked commit is current.
         asyncio.create_task(
             _run_full_analysis_pipeline_on_new_commit(
                 current_user=current_user,
@@ -968,10 +972,6 @@ async def get_latest_commit(
                 new_sha=new_sha,
             )
         )
-
-        project.last_commit_sha = new_sha
-        await db.commit()
-        await db.refresh(project)
 
     return LatestCommitResponse(commit_sha=new_sha)
 
