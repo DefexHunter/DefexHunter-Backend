@@ -14,7 +14,7 @@ Feature mapping:
 from __future__ import annotations
 
 import logging
-import pickle
+import joblib
 from pathlib import Path
 from typing import Any
 
@@ -103,8 +103,11 @@ def _call_ml_service_batch(
             service_results: list[dict] = response.json()
 
             for file, sr in zip(chunk, service_results):
-                defect_prob = float(sr.get("probability", 0.0))
                 prediction = int(sr.get("prediction", 0))
+                raw_prob = float(sr.get("probability", 0.0))
+                # The ML service returns confidence score for the predicted class.
+                # For the backend, we want defect_probability to consistently represent class 1 (defective).
+                defect_prob = raw_prob if prediction == 1 else (1.0 - raw_prob)
                 results.append(
                     {
                         "file_path": file["file_path"],
@@ -135,12 +138,14 @@ def _load_fallback_model() -> Any:
     ]
     for path in candidates:
         if path.exists():
-            with open(path, "rb") as f:
-                _fallback_model = pickle.load(f)
-            logger.info("Fallback random_forest.pkl loaded from '%s'", path)
-            return _fallback_model
+            try:
+                _fallback_model = joblib.load(path)
+                logger.info("Fallback random_forest.pkl loaded from '%s'", path)
+                return _fallback_model
+            except Exception as exc:
+                logger.error("Failed to load fallback model from '%s': %s", path, exc, exc_info=True)
 
-    logger.warning("random_forest.pkl not found in any candidate path: %s", candidates)
+    logger.warning("random_forest.pkl not found or failed to load in any candidate path: %s", candidates)
     return None
 
 
