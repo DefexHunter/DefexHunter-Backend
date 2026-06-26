@@ -150,6 +150,7 @@ async def clean_database(app_context):
         await session.execute(
             text(
                 "TRUNCATE TABLE "
+                "oauth_consumed_states, oauth_exchange_codes, "
                 "file_metrics, projects, refresh_tokens, users "
                 "RESTART IDENTITY CASCADE"
             )
