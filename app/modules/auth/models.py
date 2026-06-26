@@ -111,6 +111,7 @@ class OAuthExchangeCode(Base):
     )
     access_token: Mapped[str] = mapped_column(Text, nullable=False)
     refresh_token: Mapped[str] = mapped_column(Text, nullable=False)
+    result_nonce_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
     expires_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,
@@ -120,3 +121,14 @@ class OAuthExchangeCode(Base):
         return f"<OAuthExchangeCode code={self.code} expires_at={self.expires_at}>"
 
 
+class OAuthConsumedState(Base):
+    __tablename__ = "oauth_consumed_states"
+
+    state_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    expires_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+    )
+
+    def __repr__(self) -> str:
+        return f"<OAuthConsumedState expires_at={self.expires_at}>"

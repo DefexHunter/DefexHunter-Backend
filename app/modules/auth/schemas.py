@@ -38,8 +38,11 @@ class GitHubAuthUrlResponse(BaseModel):
     authorization_url: str
 
 
-class TokenExchangeRequest(BaseModel):
+class OAuthResultRequest(BaseModel):
     code: str
+
+
+TokenExchangeRequest = OAuthResultRequest
 
 
 
