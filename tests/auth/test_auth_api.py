@@ -99,6 +99,7 @@ async def test_github_connect_does_not_accept_token_in_query(client):
     assert params["scope"] == ["repo"]
     assert params["code_challenge_method"] == ["S256"]
     assert params["code_challenge"][0]
+    assert "Path=/api/v1/auth" in authorize_response.headers["set-cookie"]
 
 
 @pytest.mark.asyncio
@@ -182,6 +183,7 @@ async def test_github_callback_redirects_with_temporary_code(client, monkeypatch
     assert code_in_query is not None
     assert calls == {"code": "github-code", "code_verifier": "login-verifier"}
     assert response.cookies.get("oauth_result_nonce")
+    assert "Path=/api/v1/auth" in response.headers["set-cookie"]
 
 
 @pytest.mark.asyncio
@@ -319,6 +321,27 @@ async def test_github_login_uses_repo_scope_and_pkce(client):
     assert params["code_challenge_method"] == ["S256"]
     assert params["code_challenge"][0]
     assert response.cookies.get("oauth_pkce_verifier")
+
+
+@pytest.mark.asyncio
+async def test_oauth_cookies_use_cross_site_attributes_in_deployment(client):
+    from app.core.config import settings
+
+    original_frontend_url = settings.FRONTEND_URL
+    original_redirect_uri = settings.GITHUB_REDIRECT_URI
+    settings.FRONTEND_URL = "https://frontend.example.com"
+    settings.GITHUB_REDIRECT_URI = "https://api.example.com/api/v1/auth/github/callback"
+    try:
+        response = await client.get("/api/v1/auth/github", follow_redirects=False)
+    finally:
+        settings.FRONTEND_URL = original_frontend_url
+        settings.GITHUB_REDIRECT_URI = original_redirect_uri
+
+    assert response.status_code == 302
+    set_cookie = response.headers["set-cookie"].lower()
+    assert "path=/api/v1/auth" in set_cookie
+    assert "secure" in set_cookie
+    assert "samesite=none" in set_cookie
 
 
 @pytest.mark.asyncio
