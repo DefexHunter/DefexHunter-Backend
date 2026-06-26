@@ -2,6 +2,7 @@
 
 import urllib.parse
 import uuid
+from urllib.parse import urlparse
 
 from fastapi import APIRouter, Cookie, Depends, File, HTTPException, Response, UploadFile, status
 from fastapi.responses import FileResponse, RedirectResponse
@@ -30,6 +31,32 @@ from app.modules.auth.schemas import (
 
 router = APIRouter()
 
+OAUTH_COOKIE_PATH = f"{settings.API_V1_STR}/auth"
+
+
+def _frontend_backend_cross_site() -> bool:
+    frontend = urlparse(settings.FRONTEND_URL)
+    backend = urlparse(settings.GITHUB_REDIRECT_URI)
+    if not frontend.hostname or not backend.hostname:
+        return False
+    return frontend.scheme != backend.scheme or frontend.hostname != backend.hostname
+
+
+def _oauth_cookie_options(max_age: int) -> dict:
+    cross_site = _frontend_backend_cross_site()
+    secure = settings.FRONTEND_URL.startswith("https") or settings.GITHUB_REDIRECT_URI.startswith("https")
+    return {
+        "httponly": True,
+        "secure": secure,
+        "samesite": "none" if cross_site else "lax",
+        "max_age": max_age,
+        "path": OAUTH_COOKIE_PATH,
+    }
+
+
+def _delete_oauth_cookie(response: Response, key: str) -> None:
+    response.delete_cookie(key, path=OAUTH_COOKIE_PATH)
+
 
 @router.post(
     "/signup",
@@ -56,18 +83,12 @@ async def github_login(response: Response):
     redirect_resp.set_cookie(
         key="oauth_state",
         value=state,
-        httponly=True,
-        secure=settings.FRONTEND_URL.startswith("https"),
-        samesite="lax",
-        max_age=600,
+        **_oauth_cookie_options(max_age=600),
     )
     redirect_resp.set_cookie(
         key="oauth_pkce_verifier",
         value=code_verifier,
-        httponly=True,
-        secure=settings.FRONTEND_URL.startswith("https"),
-        samesite="lax",
-        max_age=600,
+        **_oauth_cookie_options(max_age=600),
     )
     return redirect_resp
 
@@ -89,8 +110,8 @@ async def github_callback(
         path = "/auth/callback" if connect else "/login"
         url = f"{settings.FRONTEND_URL}{path}?error={urllib.parse.quote(message)}"
         resp = RedirectResponse(url=url, status_code=status.HTTP_302_FOUND)
-        resp.delete_cookie("oauth_state")
-        resp.delete_cookie("oauth_pkce_verifier")
+        _delete_oauth_cookie(resp, "oauth_state")
+        _delete_oauth_cookie(resp, "oauth_pkce_verifier")
         return resp
 
     if error:
@@ -124,8 +145,8 @@ async def github_callback(
             )
             redirect_url = f"{settings.FRONTEND_URL}/auth/callback?connected=true"
             resp = RedirectResponse(url=redirect_url, status_code=status.HTTP_302_FOUND)
-            resp.delete_cookie("oauth_state")
-            resp.delete_cookie("oauth_pkce_verifier")
+            _delete_oauth_cookie(resp, "oauth_state")
+            _delete_oauth_cookie(resp, "oauth_pkce_verifier")
             return resp
 
         tokens, _user = await auth_service.signup_or_login_github(
@@ -144,15 +165,12 @@ async def github_callback(
     )
     redirect_url = f"{settings.FRONTEND_URL}/auth/callback?code={temp_code}"
     resp = RedirectResponse(url=redirect_url, status_code=status.HTTP_302_FOUND)
-    resp.delete_cookie("oauth_state")
-    resp.delete_cookie("oauth_pkce_verifier")
+    _delete_oauth_cookie(resp, "oauth_state")
+    _delete_oauth_cookie(resp, "oauth_pkce_verifier")
     resp.set_cookie(
         key="oauth_result_nonce",
         value=result_nonce,
-        httponly=True,
-        secure=settings.FRONTEND_URL.startswith("https"),
-        samesite="lax",
-        max_age=60,
+        **_oauth_cookie_options(max_age=60),
     )
     return resp
 
@@ -170,7 +188,7 @@ async def oauth_result(
     db: AsyncSession = Depends(get_db),
 ):
     tokens = await auth_service.exchange_temp_code(db, body.code, oauth_result_nonce)
-    response.delete_cookie("oauth_result_nonce")
+    _delete_oauth_cookie(response, "oauth_result_nonce")
     return tokens
 
 
@@ -187,7 +205,7 @@ async def github_exchange_code(
     db: AsyncSession = Depends(get_db),
 ):
     tokens = await auth_service.exchange_temp_code(db, body.code, oauth_result_nonce)
-    response.delete_cookie("oauth_result_nonce")
+    _delete_oauth_cookie(response, "oauth_result_nonce")
     return tokens
 
 
@@ -211,18 +229,12 @@ async def github_connect_authorize(
     response.set_cookie(
         key="oauth_state",
         value=state,
-        httponly=True,
-        secure=settings.FRONTEND_URL.startswith("https"),
-        samesite="lax",
-        max_age=600,
+        **_oauth_cookie_options(max_age=600),
     )
     response.set_cookie(
         key="oauth_pkce_verifier",
         value=code_verifier,
-        httponly=True,
-        secure=settings.FRONTEND_URL.startswith("https"),
-        samesite="lax",
-        max_age=600,
+        **_oauth_cookie_options(max_age=600),
     )
     return GitHubAuthUrlResponse(authorization_url=url)
 
