@@ -13,6 +13,7 @@ SEQUENCE_GRAMMAR = r"""
              | note
              | alt_block
              | loop_block
+             | par_block
 
     title_def: TITLE_KW label
 
@@ -30,18 +31,21 @@ SEQUENCE_GRAMMAR = r"""
            | participant_name arrow participant_name ":"          -> message_empty_label  
            | participant_name arrow participant_name              -> message_no_label
 
-    arrow:  SYNC_ARROW | ASYNC_ARROW | RETURN_ARROW | CREATE_ARROW
+    arrow:  SYNC_ARROW | ASYNC_ARROW | RETURN_ARROW | CREATE_ARROW | LEFT_RETURN_ARROW | LEFT_SYNC_ARROW
 
     activation: ACTIVATE_KW participant_name
               | DEACTIVATE_KW participant_name
 
     note: NOTE_KW position OF_KW participant_name ":" label
         | NOTE_KW position participant_name ":" label
+        | NOTE_KW OVER_KW participant_name "," participant_name ":" label
         | NOTE_KW OVER_KW participant_name ":" label
 
     alt_block: ALT_KW label statement* (ELSE_KW label statement*)? END_KW
 
     loop_block: LOOP_KW label statement* END_KW
+
+    par_block: PAR_KW label? statement* (AND_KW label? statement*)* END_KW
 
     position: LEFT_KW | RIGHT_KW
 
@@ -66,15 +70,19 @@ SEQUENCE_GRAMMAR = r"""
     ALT_KW: "alt"i
     ELSE_KW: "else"i
     LOOP_KW: "loop"i
+    PAR_KW: "par"i
+    AND_KW: "and"i
     END_KW: "end"i
 
     SYNC_ARROW: "->"
+    LEFT_SYNC_ARROW: "<-"
     ASYNC_ARROW: "->>"
     RETURN_ARROW: "-->"
+    LEFT_RETURN_ARROW: "<--"
     CREATE_ARROW:  "->*"
 
     QUOTED_STRING: /"[^"]+"/
-    NAME: /[A-Za-z_][A-Za-z0-9_]*/
+    NAME: /[A-Za-z_][A-Za-z0-9_ ]*/  
     LABEL_TEXT. 2: /[^\n]+/
 
     %import common.WS
@@ -226,7 +234,8 @@ class SequenceDiagramTransformer(Transformer):
                         from_participant = quoted_name
                     else:
                         to_participant = quoted_name
-                elif item.type in ['SYNC_ARROW', 'ASYNC_ARROW', 'RETURN_ARROW', 'CREATE_ARROW']:
+                elif item.type in ['SYNC_ARROW', 'ASYNC_ARROW', 'RETURN_ARROW', 'CREATE_ARROW', 'LEFT_RETURN_ARROW',
+                                   'LEFT_SYNC_ARROW']:
                     arrow_type = str(item)
                 elif item.type == 'LABEL_TEXT':
                     label = str(item).strip()
@@ -246,6 +255,10 @@ class SequenceDiagramTransformer(Transformer):
 
         if force_empty_label:
             label = ""
+
+        # Handle left arrows (swap from and to)
+        if arrow_type in ['<--', '<-']:
+            from_participant, to_participant = to_participant, from_participant
 
         # Resolve participant names to their aliases if they exist
         from_participant = self._resolve_participant(from_participant)
@@ -269,14 +282,14 @@ class SequenceDiagramTransformer(Transformer):
         """Resolve participant name to the canonical name used in participants list"""
         if not name:
             return name
-        
+
         # Check if this name matches any participant's name or alias
         for p in self.participants:
             if p.name == name:
                 return p.name
             if p.alias == name:
                 return p.name
-        
+
         # If not found, return as-is
         return name
 
@@ -352,6 +365,20 @@ class SequenceDiagramTransformer(Transformer):
         """Return label tree for later extraction"""
         return Tree('label', items)
 
+    def par_block(self, items):
+        """Parse par/and/end block - just process statements inside"""
+        # For now, we'll just process the statements inside the par block
+        # and ignore the parallel semantics (as they're visual/organizational)
+        return None
+
+    def alt_block(self, items):
+        """Parse alt/else/end block - just process statements inside"""
+        return None
+
+    def loop_block(self, items):
+        """Parse loop/end block - just process statements inside"""
+        return None
+
     def _extract_label(self, tree: Tree) -> str:
         """Extract label text from tree"""
         for child in tree.children:
@@ -365,8 +392,10 @@ class SequenceDiagramTransformer(Transformer):
             return MessageType.SYNC
         mapping = {
             '->': MessageType.SYNC,
+            '<-': MessageType.SYNC,
             '->>': MessageType.ASYNC,
             '-->': MessageType.RETURN,
+            '<--': MessageType.RETURN,
             '->*': MessageType.CREATE
         }
         return mapping.get(arrow, MessageType.SYNC)
