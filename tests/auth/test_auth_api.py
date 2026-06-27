@@ -96,6 +96,10 @@ async def test_github_connect_does_not_accept_token_in_query(client):
     )
     assert "access_token=" not in authorization_url
     assert params["redirect_uri"] == ["http://localhost:8000/api/v1/auth/github/callback"]
+    assert params["scope"] == ["repo"]
+    assert params["code_challenge_method"] == ["S256"]
+    assert params["code_challenge"][0]
+    assert "Path=/api/v1/auth" in authorize_response.headers["set-cookie"]
 
 
 @pytest.mark.asyncio
@@ -107,9 +111,10 @@ async def test_github_callback_handles_connect_state(client, monkeypatch):
     state = generate_state(extra=f"connect:{user_id}")
     calls = {}
 
-    async def fake_connect_github_by_user_id(db, connected_user_id, code):
+    async def fake_connect_github_by_user_id(db, connected_user_id, code, code_verifier):
         calls["user_id"] = connected_user_id
         calls["code"] = code
+        calls["code_verifier"] = code_verifier
 
     monkeypatch.setattr(
         api.auth_service,
@@ -118,6 +123,7 @@ async def test_github_callback_handles_connect_state(client, monkeypatch):
     )
 
     client.cookies.set("oauth_state", state)
+    client.cookies.set("oauth_pkce_verifier", "test-verifier")
     response = await client.get(
         f"/api/v1/auth/github/callback?code=test-code&state={state}",
         follow_redirects=False,
@@ -125,7 +131,11 @@ async def test_github_callback_handles_connect_state(client, monkeypatch):
 
     assert response.status_code == 302
     assert response.headers["location"] == "http://localhost:5173/auth/callback?connected=true"
-    assert calls == {"user_id": user_id, "code": "test-code"}
+    assert calls == {
+        "user_id": user_id,
+        "code": "test-code",
+        "code_verifier": "test-verifier",
+    }
 
 
 @pytest.mark.asyncio
@@ -139,8 +149,9 @@ async def test_github_callback_redirects_with_temporary_code(client, monkeypatch
     state = generate_state()
     calls = {}
 
-    async def fake_signup_or_login_github(db, code):
+    async def fake_signup_or_login_github(db, code, code_verifier):
         calls["code"] = code
+        calls["code_verifier"] = code_verifier
         user = UserRead(
             id=uuid.uuid4(),
             username="githubuser",
@@ -157,6 +168,7 @@ async def test_github_callback_redirects_with_temporary_code(client, monkeypatch
     )
 
     client.cookies.set("oauth_state", state)
+    client.cookies.set("oauth_pkce_verifier", "login-verifier")
     response = await client.get(
         f"/api/v1/auth/github/callback?code=github-code&state={state}",
         follow_redirects=False,
@@ -169,26 +181,33 @@ async def test_github_callback_redirects_with_temporary_code(client, monkeypatch
     parsed = urlparse(location)
     code_in_query = parse_qs(parsed.query)["code"][0]
     assert code_in_query is not None
+    assert calls == {"code": "github-code", "code_verifier": "login-verifier"}
+    assert response.cookies.get("oauth_result_nonce")
+    assert "Path=/api/v1/auth" in response.headers["set-cookie"]
 
 
 @pytest.mark.asyncio
-async def test_exchange_code_success_and_expiry(client, session_factory):
+async def test_oauth_result_success_and_one_time_use(client, session_factory):
     from app.modules.auth.models import OAuthExchangeCode
     from datetime import datetime, timedelta, timezone
+    from app.modules.auth import service as auth_service
     
     code = uuid.uuid4()
+    result_nonce = "result-nonce"
     async with session_factory() as session:
         exchange = OAuthExchangeCode(
             code=code,
             access_token="test-access",
             refresh_token="test-refresh",
+            result_nonce_hash=auth_service._sha256(result_nonce),
             expires_at=datetime.now(timezone.utc) + timedelta(minutes=1),
         )
         session.add(exchange)
         await session.commit()
 
+    client.cookies.set("oauth_result_nonce", result_nonce)
     response = await client.post(
-        "/api/v1/auth/github/exchange-code",
+        "/api/v1/auth/oauth/result",
         json={"code": str(code)},
     )
     assert response.status_code == 200
@@ -196,35 +215,173 @@ async def test_exchange_code_success_and_expiry(client, session_factory):
     assert body["access_token"] == "test-access"
     assert body["refresh_token"] == "test-refresh"
 
+    client.cookies.set("oauth_result_nonce", result_nonce)
     response2 = await client.post(
-        "/api/v1/auth/github/exchange-code",
+        "/api/v1/auth/oauth/result",
         json={"code": str(code)},
     )
     assert response2.status_code == 400
 
 
 @pytest.mark.asyncio
-async def test_exchange_code_expired(client, session_factory):
+async def test_oauth_result_expired(client, session_factory):
     from app.modules.auth.models import OAuthExchangeCode
     from datetime import datetime, timedelta, timezone
+    from app.modules.auth import service as auth_service
     
+    code = uuid.uuid4()
+    result_nonce = "expired-nonce"
+    async with session_factory() as session:
+        exchange = OAuthExchangeCode(
+            code=code,
+            access_token="test-access",
+            refresh_token="test-refresh",
+            result_nonce_hash=auth_service._sha256(result_nonce),
+            expires_at=datetime.now(timezone.utc) - timedelta(minutes=1),
+        )
+        session.add(exchange)
+        await session.commit()
+
+    client.cookies.set("oauth_result_nonce", result_nonce)
+    response = await client.post(
+        "/api/v1/auth/oauth/result",
+        json={"code": str(code)},
+    )
+    assert response.status_code == 400
+    assert response.json()["detail"] == "Exchange code has expired."
+
+
+@pytest.mark.asyncio
+async def test_oauth_result_rejects_binding_mismatch(client, session_factory):
+    from app.modules.auth.models import OAuthExchangeCode
+    from datetime import datetime, timedelta, timezone
+    from app.modules.auth import service as auth_service
+
     code = uuid.uuid4()
     async with session_factory() as session:
         exchange = OAuthExchangeCode(
             code=code,
             access_token="test-access",
             refresh_token="test-refresh",
-            expires_at=datetime.now(timezone.utc) - timedelta(minutes=1),
+            result_nonce_hash=auth_service._sha256("expected-nonce"),
+            expires_at=datetime.now(timezone.utc) + timedelta(minutes=1),
         )
         session.add(exchange)
         await session.commit()
 
+    client.cookies.set("oauth_result_nonce", "wrong-nonce")
+    response = await client.post(
+        "/api/v1/auth/oauth/result",
+        json={"code": str(code)},
+    )
+    assert response.status_code == 400
+    assert response.json()["detail"] == "OAuth result binding mismatch."
+
+
+@pytest.mark.asyncio
+async def test_deprecated_github_exchange_code_alias(client, session_factory):
+    from app.modules.auth.models import OAuthExchangeCode
+    from datetime import datetime, timedelta, timezone
+    from app.modules.auth import service as auth_service
+
+    code = uuid.uuid4()
+    result_nonce = "alias-nonce"
+    async with session_factory() as session:
+        exchange = OAuthExchangeCode(
+            code=code,
+            access_token="alias-access",
+            refresh_token="alias-refresh",
+            result_nonce_hash=auth_service._sha256(result_nonce),
+            expires_at=datetime.now(timezone.utc) + timedelta(minutes=1),
+        )
+        session.add(exchange)
+        await session.commit()
+
+    client.cookies.set("oauth_result_nonce", result_nonce)
     response = await client.post(
         "/api/v1/auth/github/exchange-code",
         json={"code": str(code)},
     )
-    assert response.status_code == 400
-    assert response.json()["detail"] == "Exchange code has expired."
+    assert response.status_code == 200
+    assert response.json()["access_token"] == "alias-access"
+
+
+@pytest.mark.asyncio
+async def test_github_login_uses_repo_scope_and_pkce(client):
+    from app.core.config import settings
+
+    settings.GITHUB_REDIRECT_URI = "http://localhost:8000/api/v1/auth/github/callback"
+
+    response = await client.get("/api/v1/auth/github", follow_redirects=False)
+    assert response.status_code == 302
+    parsed_url = urlparse(response.headers["location"])
+    params = parse_qs(parsed_url.query)
+    assert params["scope"] == ["repo"]
+    assert params["redirect_uri"] == ["http://localhost:8000/api/v1/auth/github/callback"]
+    assert params["code_challenge_method"] == ["S256"]
+    assert params["code_challenge"][0]
+    assert response.cookies.get("oauth_pkce_verifier")
+
+
+@pytest.mark.asyncio
+async def test_oauth_cookies_use_cross_site_attributes_in_deployment(client):
+    from app.core.config import settings
+
+    original_frontend_url = settings.FRONTEND_URL
+    original_redirect_uri = settings.GITHUB_REDIRECT_URI
+    settings.FRONTEND_URL = "https://frontend.example.com"
+    settings.GITHUB_REDIRECT_URI = "https://api.example.com/api/v1/auth/github/callback"
+    try:
+        response = await client.get("/api/v1/auth/github", follow_redirects=False)
+    finally:
+        settings.FRONTEND_URL = original_frontend_url
+        settings.GITHUB_REDIRECT_URI = original_redirect_uri
+
+    assert response.status_code == 302
+    set_cookie = response.headers["set-cookie"].lower()
+    assert "path=/api/v1/auth" in set_cookie
+    assert "secure" in set_cookie
+    assert "samesite=none" in set_cookie
+
+
+@pytest.mark.asyncio
+async def test_github_disconnect_revokes_and_clears_link(client, session_factory, monkeypatch):
+    from app.core.security import encrypt_github_token
+    from app.modules.auth import github_service
+    from app.modules.auth.models import User
+
+    signup_response = await client.post(
+        "/api/v1/auth/signup",
+        json={"username": "disconnectuser", "password": "StrongPass1!"},
+    )
+    access_token = signup_response.json()["access_token"]
+
+    me_response = await client.get(
+        "/api/v1/auth/me",
+        headers={"Authorization": f"Bearer {access_token}"},
+    )
+    user_id = me_response.json()["id"]
+
+    async with session_factory() as session:
+        user = await session.get(User, uuid.UUID(user_id))
+        user.github_id = 12345
+        user.github_token_encrypted = encrypt_github_token("github-token")
+        await session.commit()
+
+    revoked = {}
+
+    async def fake_revoke_oauth_token(token):
+        revoked["token"] = token
+
+    monkeypatch.setattr(github_service, "revoke_oauth_token", fake_revoke_oauth_token)
+
+    response = await client.delete(
+        "/api/v1/auth/github/disconnect",
+        headers={"Authorization": f"Bearer {access_token}"},
+    )
+    assert response.status_code == 200
+    assert response.json()["github_id"] is None
+    assert revoked == {"token": "github-token"}
 
 
 @pytest.mark.asyncio

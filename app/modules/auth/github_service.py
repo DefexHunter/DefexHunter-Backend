@@ -9,9 +9,14 @@ GITHUB_AUTH_URL = "https://github.com/login/oauth/authorize"
 GITHUB_TOKEN_URL = "https://github.com/login/oauth/access_token"
 GITHUB_USER_URL = "https://api.github.com/user"
 GITHUB_OAUTH_SCOPE = "repo"
+GITHUB_API_VERSION = "2022-11-28"
 
 
-def _build_auth_params(redirect_uri: str, state: str | None = None) -> dict[str, str]:
+def _build_auth_params(
+    redirect_uri: str,
+    state: str | None = None,
+    code_challenge: str | None = None,
+) -> dict[str, str]:
     params: dict[str, str] = {
         "client_id": settings.GITHUB_CLIENT_ID,
         "redirect_uri": redirect_uri,
@@ -19,29 +24,54 @@ def _build_auth_params(redirect_uri: str, state: str | None = None) -> dict[str,
     }
     if state:
         params["state"] = state
+    if code_challenge:
+        params["code_challenge"] = code_challenge
+        params["code_challenge_method"] = "S256"
     return params
 
 
-def get_github_auth_url(state: str | None = None) -> str:
-    params = _build_auth_params(settings.GITHUB_REDIRECT_URI, state)
+def get_github_auth_url(
+    state: str | None = None,
+    code_challenge: str | None = None,
+) -> str:
+    params = _build_auth_params(
+        settings.GITHUB_REDIRECT_URI,
+        state,
+        code_challenge,
+    )
     return f"{GITHUB_AUTH_URL}?{urlencode(params)}"
 
 
-def get_github_connect_url(state: str | None = None) -> str:
-    params = _build_auth_params(settings.GITHUB_REDIRECT_URI, state)
+def get_github_connect_url(
+    state: str | None = None,
+    code_challenge: str | None = None,
+) -> str:
+    params = _build_auth_params(
+        settings.GITHUB_REDIRECT_URI,
+        state,
+        code_challenge,
+    )
     return f"{GITHUB_AUTH_URL}?{urlencode(params)}"
 
 
-async def exchange_code_for_token(code: str, redirect_uri: str | None = None) -> str:
+async def exchange_code_for_token(
+    code: str,
+    redirect_uri: str | None = None,
+    code_verifier: str | None = None,
+) -> str:
+    payload = {
+        "client_id": settings.GITHUB_CLIENT_ID,
+        "client_secret": settings.GITHUB_CLIENT_SECRET,
+        "code": code,
+        "redirect_uri": redirect_uri or settings.GITHUB_REDIRECT_URI,
+    }
+    if code_verifier:
+        payload["code_verifier"] = code_verifier
+
     async with httpx.AsyncClient(timeout=20.0) as client:
         response = await client.post(
             GITHUB_TOKEN_URL,
-            data={
-                "client_id": settings.GITHUB_CLIENT_ID,
-                "client_secret": settings.GITHUB_CLIENT_SECRET,
-                "code": code,
-                "redirect_uri": redirect_uri or settings.GITHUB_REDIRECT_URI,
-            },
+            data=payload,
             headers={"Accept": "application/json"},
         )
 
@@ -58,13 +88,15 @@ async def exchange_code_for_token(code: str, redirect_uri: str | None = None) ->
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Failed to obtain GitHub access token.",
         )
+
     return access_token
 
 
 async def get_github_user(access_token: str) -> dict:
     headers = {
         "Authorization": f"Bearer {access_token}",
-        "Accept": "application/json",
+        "Accept": "application/vnd.github+json",
+        "X-GitHub-Api-Version": GITHUB_API_VERSION,
     }
 
     async with httpx.AsyncClient() as client:
@@ -93,3 +125,25 @@ async def get_github_user(access_token: str) -> dict:
         "github_id": github_id,
         "login": login,
     }
+
+
+async def revoke_oauth_token(access_token: str) -> None:
+    if not settings.GITHUB_CLIENT_ID or not settings.GITHUB_CLIENT_SECRET:
+        return
+
+    async with httpx.AsyncClient(timeout=20.0) as client:
+        response = await client.delete(
+            f"https://api.github.com/applications/{settings.GITHUB_CLIENT_ID}/token",
+            auth=(settings.GITHUB_CLIENT_ID, settings.GITHUB_CLIENT_SECRET),
+            json={"access_token": access_token},
+            headers={
+                "Accept": "application/vnd.github+json",
+                "X-GitHub-Api-Version": GITHUB_API_VERSION,
+            },
+        )
+
+    if response.status_code not in {204, 404, 401}:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="GitHub token revocation failed.",
+        )
