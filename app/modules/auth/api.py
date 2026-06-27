@@ -2,6 +2,7 @@
 
 import urllib.parse
 import uuid
+from urllib.parse import urlparse
 
 from fastapi import APIRouter, Cookie, Depends, File, HTTPException, Response, UploadFile, status
 from fastapi.responses import FileResponse, RedirectResponse
@@ -30,6 +31,32 @@ from app.modules.auth.schemas import (
 
 router = APIRouter()
 
+OAUTH_COOKIE_PATH = f"{settings.API_V1_STR}/auth"
+
+
+def _frontend_backend_cross_site() -> bool:
+    frontend = urlparse(settings.FRONTEND_URL)
+    backend = urlparse(settings.GITHUB_REDIRECT_URI)
+    if not frontend.hostname or not backend.hostname:
+        return False
+    return frontend.scheme != backend.scheme or frontend.hostname != backend.hostname
+
+
+def _oauth_cookie_options(max_age: int) -> dict:
+    cross_site = _frontend_backend_cross_site()
+    secure = settings.FRONTEND_URL.startswith("https") or settings.GITHUB_REDIRECT_URI.startswith("https")
+    return {
+        "httponly": True,
+        "secure": secure,
+        "samesite": "none" if cross_site else "lax",
+        "max_age": max_age,
+        "path": OAUTH_COOKIE_PATH,
+    }
+
+
+def _delete_oauth_cookie(response: Response, key: str) -> None:
+    response.delete_cookie(key, path=OAUTH_COOKIE_PATH)
+
 
 @router.post(
     "/signup",
@@ -50,15 +77,18 @@ async def signup(
     summary="Redirect to GitHub OAuth",
 )
 async def github_login(response: Response):
-    url, state = auth_service.get_github_auth_url_and_state()
+    code_verifier = auth_service.create_pkce_verifier()
+    url, state = auth_service.get_github_auth_url_and_state(code_verifier)
     redirect_resp = RedirectResponse(url=url, status_code=status.HTTP_302_FOUND)
     redirect_resp.set_cookie(
         key="oauth_state",
         value=state,
-        httponly=True,
-        secure=settings.FRONTEND_URL.startswith("https"),
-        samesite="lax",
-        max_age=600,
+        **_oauth_cookie_options(max_age=600),
+    )
+    redirect_resp.set_cookie(
+        key="oauth_pkce_verifier",
+        value=code_verifier,
+        **_oauth_cookie_options(max_age=600),
     )
     return redirect_resp
 
@@ -73,19 +103,23 @@ async def github_callback(
     state: str | None = None,
     error: str | None = None,
     oauth_state: str | None = Cookie(None),
+    oauth_pkce_verifier: str | None = Cookie(None),
     db: AsyncSession = Depends(get_db),
 ):
     def _error_redirect(message: str, *, connect: bool = False) -> RedirectResponse:
         path = "/auth/callback" if connect else "/login"
         url = f"{settings.FRONTEND_URL}{path}?error={urllib.parse.quote(message)}"
         resp = RedirectResponse(url=url, status_code=status.HTTP_302_FOUND)
-        resp.delete_cookie("oauth_state")
+        _delete_oauth_cookie(resp, "oauth_state")
+        _delete_oauth_cookie(resp, "oauth_pkce_verifier")
         return resp
 
     if error:
         return _error_redirect(error)
     if not code or not state:
         return _error_redirect("Missing code or state parameter from GitHub.")
+    if not oauth_pkce_verifier:
+        return _error_redirect("Missing OAuth PKCE verifier. Please restart the login flow.")
 
     if not oauth_state or state != oauth_state:
         return _error_redirect(
@@ -96,6 +130,7 @@ async def github_callback(
     connect_flow = False
     try:
         extra = validate_state(state, expected_extra_prefix="")
+        await auth_service.consume_oauth_state(db, state)
         if extra.startswith("connect:"):
             connect_flow = True
             user_id_str = extra[len("connect:"):]
@@ -106,38 +141,72 @@ async def github_callback(
                 db,
                 uuid.UUID(user_id_str),
                 code,
+                oauth_pkce_verifier,
             )
             redirect_url = f"{settings.FRONTEND_URL}/auth/callback?connected=true"
             resp = RedirectResponse(url=redirect_url, status_code=status.HTTP_302_FOUND)
-            resp.delete_cookie("oauth_state")
+            _delete_oauth_cookie(resp, "oauth_state")
+            _delete_oauth_cookie(resp, "oauth_pkce_verifier")
             return resp
 
-        tokens, _user = await auth_service.signup_or_login_github(db, code)
+        tokens, _user = await auth_service.signup_or_login_github(
+            db,
+            code,
+            oauth_pkce_verifier,
+        )
     except HTTPException as exc:
         return _error_redirect(exc.detail, connect=connect_flow)
     except Exception as exc:
         return _error_redirect(str(exc), connect=connect_flow)
 
+    result_nonce = auth_service.create_result_nonce()
     temp_code = await auth_service.create_exchange_code(
-        db, tokens.access_token, tokens.refresh_token
+        db, tokens.access_token, tokens.refresh_token, result_nonce
     )
     redirect_url = f"{settings.FRONTEND_URL}/auth/callback?code={temp_code}"
     resp = RedirectResponse(url=redirect_url, status_code=status.HTTP_302_FOUND)
-    resp.delete_cookie("oauth_state")
+    _delete_oauth_cookie(resp, "oauth_state")
+    _delete_oauth_cookie(resp, "oauth_pkce_verifier")
+    resp.set_cookie(
+        key="oauth_result_nonce",
+        value=result_nonce,
+        **_oauth_cookie_options(max_age=60),
+    )
     return resp
 
 
 
 @router.post(
+    "/oauth/result",
+    response_model=TokenResponse,
+    summary="Exchange a one-time OAuth result code for app tokens",
+)
+async def oauth_result(
+    body: TokenExchangeRequest,
+    response: Response,
+    oauth_result_nonce: str | None = Cookie(None),
+    db: AsyncSession = Depends(get_db),
+):
+    tokens = await auth_service.exchange_temp_code(db, body.code, oauth_result_nonce)
+    _delete_oauth_cookie(response, "oauth_result_nonce")
+    return tokens
+
+
+@router.post(
     "/github/exchange-code",
     response_model=TokenResponse,
-    summary="Exchange temporary OAuth code for access and refresh tokens",
+    summary="Deprecated alias for exchanging a one-time OAuth result code",
+    deprecated=True,
 )
 async def github_exchange_code(
     body: TokenExchangeRequest,
+    response: Response,
+    oauth_result_nonce: str | None = Cookie(None),
     db: AsyncSession = Depends(get_db),
 ):
-    return await auth_service.exchange_temp_code(db, body.code)
+    tokens = await auth_service.exchange_temp_code(db, body.code, oauth_result_nonce)
+    _delete_oauth_cookie(response, "oauth_result_nonce")
+    return tokens
 
 
 
@@ -151,16 +220,35 @@ async def github_connect_authorize(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    url, state = await auth_service.get_github_connect_url_and_state_for_user(db, current_user.id)
+    code_verifier = auth_service.create_pkce_verifier()
+    url, state = await auth_service.get_github_connect_url_and_state_for_user(
+        db,
+        current_user.id,
+        code_verifier,
+    )
     response.set_cookie(
         key="oauth_state",
         value=state,
-        httponly=True,
-        secure=settings.FRONTEND_URL.startswith("https"),
-        samesite="lax",
-        max_age=600,
+        **_oauth_cookie_options(max_age=600),
+    )
+    response.set_cookie(
+        key="oauth_pkce_verifier",
+        value=code_verifier,
+        **_oauth_cookie_options(max_age=600),
     )
     return GitHubAuthUrlResponse(authorization_url=url)
+
+
+@router.delete(
+    "/github/disconnect",
+    response_model=UserRead,
+    summary="Disconnect GitHub from the current user",
+)
+async def github_disconnect(
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    return await auth_service.disconnect_github(db, current_user)
 
 
 

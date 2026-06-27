@@ -1,6 +1,9 @@
 import anyio
+import base64
+import hashlib
 import mimetypes
 import re
+import secrets
 import time
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -25,7 +28,7 @@ from app.core.security import (
     verify_password,
 )
 from app.modules.auth import github_service, repository
-from app.modules.auth.models import OAuthExchangeCode, User, UserRole
+from app.modules.auth.models import OAuthConsumedState, OAuthExchangeCode, User, UserRole
 from app.modules.auth.schemas import (
     AuthMessage,
     LoginRequest,
@@ -41,6 +44,25 @@ _STRONG_PASSWORD_RE = re.compile(
     r"^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[!@#$%^&*()_\-+=]).{8,}$"
 )
 _USERNAME_RE = re.compile(r"^[a-zA-Z0-9_\-]{3,64}$")
+OAUTH_RESULT_TTL = timedelta(minutes=1)
+OAUTH_STATE_TTL = timedelta(minutes=10)
+
+
+def _sha256(value: str) -> str:
+    return hashlib.sha256(value.encode()).hexdigest()
+
+
+def create_pkce_verifier() -> str:
+    return secrets.token_urlsafe(64)
+
+
+def create_result_nonce() -> str:
+    return secrets.token_urlsafe(32)
+
+
+def pkce_challenge(verifier: str) -> str:
+    digest = hashlib.sha256(verifier.encode()).digest()
+    return base64.urlsafe_b64encode(digest).rstrip(b"=").decode()
 
 
 def _validate_strong_password(password: str) -> None:
@@ -91,9 +113,12 @@ def _validate_username(username: str) -> None:
         ])
 
 
-def get_github_auth_url_and_state() -> tuple[str, str]:
+def get_github_auth_url_and_state(code_verifier: str) -> tuple[str, str]:
     state = generate_state()
-    url = github_service.get_github_auth_url(state=state)
+    url = github_service.get_github_auth_url(
+        state=state,
+        code_challenge=pkce_challenge(code_verifier),
+    )
     return url, state
 
 
@@ -178,8 +203,12 @@ async def signup(db: AsyncSession, data: SignupRequest) -> tuple[TokenResponse, 
 async def signup_or_login_github(
     db: AsyncSession,
     code: str,
+    code_verifier: str,
 ) -> tuple[TokenResponse, UserRead]:
-    github_access_token = await github_service.exchange_code_for_token(code)
+    github_access_token = await github_service.exchange_code_for_token(
+        code,
+        code_verifier=code_verifier,
+    )
     github_user = await github_service.get_github_user(github_access_token)
     github_id: int = github_user["github_id"]
     github_login: str = github_user["login"]
@@ -220,6 +249,7 @@ async def connect_github(
     db: AsyncSession,
     current_user: User,
     code: str,
+    code_verifier: str,
 ) -> UserRead:
     if current_user.github_id is not None:
         raise HTTPException(
@@ -230,12 +260,13 @@ async def connect_github(
     github_access_token = await github_service.exchange_code_for_token(
         code,
         redirect_uri=settings.GITHUB_REDIRECT_URI,
+        code_verifier=code_verifier,
     )
     github_user = await github_service.get_github_user(github_access_token)
     github_id: int = github_user["github_id"]
 
     existing = await repository.get_by_github_id(db, github_id)
-    if existing:
+    if existing and existing.id != current_user.id:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="This GitHub account is already linked to another user.",
@@ -271,6 +302,7 @@ async def get_github_connect_url_for_user(
 async def get_github_connect_url_and_state_for_user(
     db: AsyncSession,
     user_id: uuid.UUID,
+    code_verifier: str,
 ) -> tuple[str, str]:
     user = await _get_user_by_id(
         db,
@@ -284,7 +316,10 @@ async def get_github_connect_url_and_state_for_user(
         )
 
     state = generate_state(extra=f"connect:{user.id}")
-    url = github_service.get_github_connect_url(state=state)
+    url = github_service.get_github_connect_url(
+        state=state,
+        code_challenge=pkce_challenge(code_verifier),
+    )
     return url, state
 
 
@@ -321,9 +356,10 @@ async def connect_github_by_user_id(
     db: AsyncSession,
     user_id: uuid.UUID,
     code: str,
+    code_verifier: str,
 ) -> UserRead:
     user = await _get_user_by_id(db, user_id)
-    return await connect_github(db, user, code)
+    return await connect_github(db, user, code, code_verifier)
 
 
 def get_optional_github_token(user: User) -> str | None:
@@ -336,14 +372,16 @@ async def create_exchange_code(
     db: AsyncSession,
     access_token: str,
     refresh_token: str,
+    result_nonce: str,
 ) -> str:
     code = uuid.uuid4()
-    expires_at = datetime.now(timezone.utc) + timedelta(minutes=1)
+    expires_at = datetime.now(timezone.utc) + OAUTH_RESULT_TTL
 
     exchange_code_obj = OAuthExchangeCode(
         code=code,
         access_token=access_token,
         refresh_token=refresh_token,
+        result_nonce_hash=_sha256(result_nonce),
         expires_at=expires_at,
     )
     db.add(exchange_code_obj)
@@ -351,7 +389,17 @@ async def create_exchange_code(
     return str(code)
 
 
-async def exchange_temp_code(db: AsyncSession, code_str: str) -> TokenResponse:
+async def exchange_temp_code(
+    db: AsyncSession,
+    code_str: str,
+    result_nonce: str | None,
+) -> TokenResponse:
+    if not result_nonce:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Missing OAuth result binding cookie.",
+        )
+
     try:
         code_uuid = uuid.UUID(code_str)
     except ValueError:
@@ -371,6 +419,15 @@ async def exchange_temp_code(db: AsyncSession, code_str: str) -> TokenResponse:
             detail="Exchange code not found or already used.",
         )
 
+    if not exchange_code_obj.result_nonce_hash or not secrets.compare_digest(
+        exchange_code_obj.result_nonce_hash,
+        _sha256(result_nonce),
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="OAuth result binding mismatch.",
+        )
+
     if datetime.now(timezone.utc) > exchange_code_obj.expires_at:
         await db.delete(exchange_code_obj)
         await db.commit()
@@ -388,6 +445,57 @@ async def exchange_temp_code(db: AsyncSession, code_str: str) -> TokenResponse:
     await db.commit()
 
     return tokens
+
+
+async def consume_oauth_state(db: AsyncSession, state: str) -> None:
+    state_hash = _sha256(state)
+    now = datetime.now(timezone.utc)
+    await db.execute(
+        OAuthConsumedState.__table__.delete().where(
+            OAuthConsumedState.expires_at <= now
+        )
+    )
+    existing = await db.get(OAuthConsumedState, state_hash)
+    if existing:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="OAuth state has already been used.",
+        )
+    db.add(
+        OAuthConsumedState(
+            state_hash=state_hash,
+            expires_at=now + OAUTH_STATE_TTL,
+        )
+    )
+    await db.commit()
+
+
+async def disconnect_github(db: AsyncSession, current_user: User) -> UserRead:
+    if current_user.github_id is None and not current_user.github_token_encrypted:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="No GitHub account is linked to your profile.",
+        )
+
+    if current_user.password_hash is None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Set a password before disconnecting GitHub to avoid losing account access.",
+        )
+
+    github_token = None
+    if current_user.github_token_encrypted:
+        github_token = decrypt_github_token(current_user.github_token_encrypted)
+
+    if github_token:
+        await github_service.revoke_oauth_token(github_token)
+
+    current_user.github_id = None
+    current_user.github_token_encrypted = None
+    updated_user = await repository.update_user(db, current_user)
+    await db.commit()
+    await db.refresh(updated_user)
+    return UserRead.model_validate(updated_user)
 
 
 
