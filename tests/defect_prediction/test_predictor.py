@@ -16,7 +16,7 @@ def test_predict_files_batch_chunking():
         
         assert mock_post.call_count == 2
         assert len(results) == 110
-        assert results[0]["defect_probability"] == 0.7
+        assert results[0]["defect_probability"] == 0.3
         assert results[0]["is_defective"] is False
         assert results[105]["defect_probability"] == 0.8
         assert results[105]["is_defective"] is True
