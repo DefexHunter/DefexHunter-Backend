@@ -27,13 +27,19 @@ PLANTUML_GRAMMAR = r"""
 
     class_body: "{" member* "}"
 
-    member: attribute
+    member: stereotype
+          | attribute
           | method
+
+    stereotype: "<<" STEREOTYPE_NAME ">>"
+    STEREOTYPE_NAME: /[a-zA-Z_][a-zA-Z0-9_]*/
 
     attribute: visibility? NAME ":" NAME    -> attribute_with_type
              | visibility? NAME              -> attribute_no_type
 
-    method: visibility? NAME "(" params? ")" (":" NAME)?
+    method: visibility? NAME "(" params? ")" NAME    -> method_with_return_after
+          | visibility? NAME "(" params? ")" ":" NAME -> method_with_return_colon
+          | visibility? NAME "(" params? ")"           -> method_no_return
 
     params: param ("," param)*
           |
@@ -120,6 +126,12 @@ class PlantUMLTransformer(Transformer):
                 elif item.type == 'NAME':
                     if class_name is None:
                         class_name = str(item)
+            elif isinstance(item, str):
+                # Stereotypes can come as strings
+                if 'interface' in item:
+                    is_interface = True
+                elif 'abstract' in item:
+                    is_abstract = True
             elif isinstance(item, (Attribute, Method)):
                 members.append(item)
             elif isinstance(item, list):
@@ -180,6 +192,15 @@ class PlantUMLTransformer(Transformer):
         """Return the member (attribute or method)"""
         return items[0] if items else None
 
+    def stereotype(self, items):
+        """Handle stereotype - mark the parent class"""
+        # Return the stereotype name to be picked up by class_def
+        if items:
+            for item in items:
+                if isinstance(item, Token) and item.type == 'STEREOTYPE_NAME':
+                    return str(item).lower()
+        return None
+
     def attribute_with_type(self, items):
         """Parse attribute with type: visibility? NAME : NAME"""
         visibility = Visibility.PRIVATE
@@ -210,8 +231,8 @@ class PlantUMLTransformer(Transformer):
 
         return Attribute(name=name, type="Object", visibility=visibility)
 
-    def method(self, items):
-        """Parse method"""
+    def method_with_return_after(self, items):
+        """Parse method with return type after params: visibility? NAME ( params? ) ReturnType"""
         visibility = Visibility.PUBLIC
         name = None
         return_type = None
@@ -231,6 +252,52 @@ class PlantUMLTransformer(Transformer):
         return Method(
             name=name,
             return_type=return_type,
+            visibility=visibility,
+            parameters=params
+        )
+
+    def method_with_return_colon(self, items):
+        """Parse method with return type after colon: visibility? NAME ( params? ) : ReturnType"""
+        visibility = Visibility.PUBLIC
+        name = None
+        return_type = None
+        params = []
+
+        for item in items:
+            if isinstance(item, str) and item in ['+', '-', '#', '~']:
+                visibility = self._map_visibility(item)
+            elif isinstance(item, Token) and item.type == 'NAME':
+                if name is None:
+                    name = str(item)
+                else:
+                    return_type = str(item)
+            elif isinstance(item, list):
+                params = item
+
+        return Method(
+            name=name,
+            return_type=return_type,
+            visibility=visibility,
+            parameters=params
+        )
+
+    def method_no_return(self, items):
+        """Parse method without return type: visibility? NAME ( params? )"""
+        visibility = Visibility.PUBLIC
+        name = None
+        params = []
+
+        for item in items:
+            if isinstance(item, str) and item in ['+', '-', '#', '~']:
+                visibility = self._map_visibility(item)
+            elif isinstance(item, Token) and item.type == 'NAME':
+                name = str(item)
+            elif isinstance(item, list):
+                params = item
+
+        return Method(
+            name=name,
+            return_type="void",
             visibility=visibility,
             parameters=params
         )

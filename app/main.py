@@ -17,7 +17,6 @@ from app.modules.projects.service import (
     InProcessPredictionAdapter,
     InProcessRiskAdapter,
 )
-from app.modules.scans.service import InProcessStaticAnalysisAdapter
 from app.modules.textual_analysis.api import limiter as requirements_limiter
 
 import asyncio
@@ -46,11 +45,6 @@ async def lifespan(application: FastAPI):
 
     application.state.prediction_service = InProcessPredictionAdapter()
     application.state.risk_service = InProcessRiskAdapter()
-    application.state.static_analysis_service = InProcessStaticAnalysisAdapter()
-
-    application.state.prediction_port = application.state.prediction_service
-    application.state.risk_port = application.state.risk_service
-    application.state.static_analysis_port = application.state.static_analysis_service
 
     yield
 

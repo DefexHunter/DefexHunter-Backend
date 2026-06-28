@@ -1,7 +1,7 @@
 import re
 import uuid
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.deps import get_db
@@ -21,7 +21,6 @@ router = APIRouter()
 )
 async def export_combined_report(
     project_id: uuid.UUID,
-    request: Request,
     format: str = "pdf",
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
@@ -30,7 +29,6 @@ async def export_combined_report(
         db=db,
         current_user=current_user,
         project_id=project_id,
-        prediction_service=request.app.state.prediction_service,
     )
     export_format = format.lower().strip()
     filename = _filename(f"{_repo_name(report.project)}-report")

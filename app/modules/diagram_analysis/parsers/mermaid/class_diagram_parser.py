@@ -28,11 +28,15 @@ MERMAID_CLASS_GRAMMAR = r"""
 
     class_body: "{" class_member_internal* "}"
 
-    class_member_internal: visibility? NAME "(" param_list ")" NAME?  -> method
+    class_member_internal: stereotype                                       -> class_stereotype_internal
+                         | visibility? NAME "(" param_list ")" return_type?  -> method
                          | visibility? NAME NAME                       -> attribute
 
-    class_member_external: NAME ":" visibility? NAME "(" param_list ")" NAME? -> external_method
+    class_member_external: NAME ":" visibility? NAME "(" param_list ")" return_type? -> external_method
                          | NAME ":" visibility? NAME NAME                      -> external_attribute
+
+    return_type: NAME generic_params?
+    generic_params: "~" NAME ("," NAME)* "~"
 
     relationship_stmt: NAME arrow NAME label?
 
@@ -42,7 +46,8 @@ MERMAID_CLASS_GRAMMAR = r"""
     ARROW_TOKEN: "<|--" | "--|>" | "*--" | "--*" | "o--" | "--o" 
                | "-->" | "<--" | "..>" | "<.." | "--"
 
-    param_list: (NAME NAME? ("," NAME NAME?)*)?
+    param_list: (param ("," param)*)?
+    param: NAME (":" NAME)?
 
     visibility: VISIBILITY_TOKEN
     VISIBILITY_TOKEN: "+" | "-" | "#" | "~"
@@ -94,6 +99,14 @@ class MermaidClassTransformer(Transformer):
                 class_name = str(item)
                 break
 
+        # Check for stereotypes in members
+        for item in items:
+            if isinstance(item, str):
+                if 'interface' in item:
+                    is_interface = True
+                elif 'abstract' in item:
+                    is_abstract = True
+
         # Collect members
         for item in items:
             if isinstance(item, list):
@@ -109,6 +122,16 @@ class MermaidClassTransformer(Transformer):
                 elif isinstance(member, Method):
                     self.class_dict[class_name].methods.append(member)
 
+        return None
+
+    def class_stereotype_internal(self, items):
+        """Handle stereotype inside class body (e.g., <<interface>>)"""
+        # Return the stereotype type for the parent class to handle
+        for item in items:
+            if isinstance(item, str):
+                return item
+            elif isinstance(item, Token):
+                return str(item)
         return None
 
     def class_stereotype(self, items):
@@ -185,20 +208,16 @@ class MermaidClassTransformer(Transformer):
         method_name = "unknown"
         return_type = "void"
         params = []
-        names = []
 
         for item in items:
             if isinstance(item, str) and item in ['+', '-', '#', '~']:
                 visibility = self._str_to_visibility(item)
             elif isinstance(item, Token) and item.type == 'NAME':
-                names.append(str(item))
+                method_name = str(item)
             elif isinstance(item, list):
                 params = item
-
-        if len(names) > 0:
-            method_name = names[0]
-        if len(names) > 1:
-            return_type = names[-1]
+            elif isinstance(item, dict) and 'return_type' in item:
+                return_type = item['return_type']
 
         return Method(
             name=method_name,
@@ -253,12 +272,12 @@ class MermaidClassTransformer(Transformer):
                 names.append(str(item))
             elif isinstance(item, list):
                 params = item
+            elif isinstance(item, dict) and 'return_type' in item:
+                return_type = item['return_type']
 
         if len(names) >= 2:
             class_name = names[0]
             method_name = names[1]
-        if len(names) >= 3:
-            return_type = names[2]
 
         if class_name:
             self._ensure_class(class_name)
@@ -272,25 +291,51 @@ class MermaidClassTransformer(Transformer):
 
         return None
 
-    def param_list(self, items):
-        """Parse parameters"""
-        params = []
-        current_type = None
+    def param(self, items):
+        """Parse single parameter: name or name: type"""
+        param_name = None
+        param_type = None
 
         for item in items:
             if isinstance(item, Token) and item.type == 'NAME':
-                name = str(item)
-                if current_type is None:
-                    current_type = name
+                if param_name is None:
+                    param_name = str(item)
                 else:
-                    params.append({"name": name, "type": current_type})
-                    current_type = None
+                    param_type = str(item)
 
-        # Handle single param without type
-        if current_type:
-            params.append({"name": current_type, "type": None})
+        return {"name": param_name or "unknown", "type": param_type}
 
+    def param_list(self, items):
+        """Parse parameter list"""
+        params = []
+        for item in items:
+            if isinstance(item, dict):
+                params.append(item)
         return params
+
+    def return_type(self, items):
+        """Parse return type with optional generics"""
+        type_name = None
+        generics = []
+
+        for item in items:
+            if isinstance(item, Token) and item.type == 'NAME':
+                if type_name is None:
+                    type_name = str(item)
+            elif isinstance(item, list):
+                generics = item
+
+        if generics:
+            return {"return_type": f"{type_name}~{'~'.join(generics)}~"}
+        return {"return_type": type_name or "void"}
+
+    def generic_params(self, items):
+        """Parse generic parameters: ~Type1, Type2~"""
+        generics = []
+        for item in items:
+            if isinstance(item, Token) and item.type == 'NAME':
+                generics.append(str(item))
+        return generics
 
     def arrow(self, items):
         """Extract arrow token"""
