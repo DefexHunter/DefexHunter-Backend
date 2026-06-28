@@ -7,11 +7,11 @@ from fastapi import HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.auth.models import User
+from app.modules.defect_prediction import service as prediction_service
 from app.modules.fuzzy_logic import service as fuzzy_logic_service
 from app.modules.metrics.models import ExtractionStatus, FileMetrics
 from app.modules.projects.models import Project
 from app.modules.projects import service as project_service
-from app.modules.projects.service import PredictionInput, PredictionService
 from app.modules.reports.schemas import (
     CombinedReport,
     ReportChapter,
@@ -79,7 +79,6 @@ def _build_metrics_section(
 
 
 async def _build_prediction_section(
-        prediction_service: PredictionService,
         project_id: uuid.UUID,
         counts: dict[str, int],
         rows: list[FileMetrics],
@@ -100,19 +99,19 @@ async def _build_prediction_section(
         )
 
     try:
-        model_info = await prediction_service.get_model_info()
+        model_info = prediction_service.describe_model().model_dump(mode="json")
         if model_info.get("status") not in {"ok", "loaded"}:
             return ReportSection(
                 status="Unavailable",
                 notes=["The defect prediction model is not loaded."],
             )
-        result = await prediction_service.predict_batch(
+        result = prediction_service.predict_batch(
             project_id=str(project_id),
             files=[
-                PredictionInput(file_path=row.file_path, metrics=row.metrics_json)
+                {"file_path": row.file_path, "metrics": row.metrics_json}
                 for row in completed_rows
             ],
-        )
+        ).model_dump(mode="json")
     except Exception as exc:
         return ReportSection(
             status="Unavailable",
@@ -382,7 +381,6 @@ async def build_combined_report(
         db: AsyncSession,
         current_user: User,
         project_id: uuid.UUID,
-        prediction_service: PredictionService,
 ) -> CombinedReport:
     """Build the combined 4-chapter project report.
 
@@ -403,7 +401,7 @@ async def build_combined_report(
     )
 
     defect_section = await _build_prediction_section(
-        prediction_service, project_id, metric_counts, metrics_rows
+        project_id, metric_counts, metrics_rows
     )
     sca_section = _build_sca_section(latest_scan)
     fuzzy_section = _build_fuzzy_section(
