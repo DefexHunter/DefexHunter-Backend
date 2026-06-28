@@ -7,6 +7,10 @@ from pydantic import BaseModel, Field
 class SegmentedRequirement(BaseModel):
     id: str = Field(..., description="Simple requirement ID (e.g., REQ-001)")
     text: str = Field(..., description="Raw requirement text as written in the document")
+    requirement_type: Literal["functional", "non-functional"] = Field(
+        "functional",
+        description="Whether the requirement describes system behavior or a quality/constraint",
+    )
 
 
 class SegmentationResponse(BaseModel):
@@ -19,12 +23,7 @@ class RequirementIssue(BaseModel):
         "Ambiguity",
         "Incompleteness",
         "Non-testability",
-        "Implementation leakage",
-        "Unrealistic constraints",
-        "Hidden dependencies",
-        "Compound requirement",
-        "Terminology inconsistency",
-        "Scope risk",
+        "Missing measurements",
     ]
     requirement_id: str
     evaluation_reasoning: str = Field(..., description="Chain of thought explaining why this issue exists")
@@ -66,6 +65,11 @@ class InconsistencyReport(BaseModel):
 class AnalysisReport(BaseModel):
     file_name: str
     requirements: List[SegmentedRequirement]
+    issues: List[Issue]
+
+
+class IssueAnalysisResponse(BaseModel):
+    file_name: str
     issues: List[Issue]
 
 
