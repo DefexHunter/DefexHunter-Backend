@@ -2,6 +2,7 @@ import anyio
 import base64
 import hashlib
 import mimetypes
+import logging
 import re
 import secrets
 import time
@@ -46,6 +47,7 @@ _STRONG_PASSWORD_RE = re.compile(
 _USERNAME_RE = re.compile(r"^[a-zA-Z0-9_\-]{3,64}$")
 OAUTH_RESULT_TTL = timedelta(minutes=1)
 OAUTH_STATE_TTL = timedelta(minutes=10)
+logger = logging.getLogger(__name__)
 
 
 def _sha256(value: str) -> str:
@@ -565,7 +567,14 @@ async def refresh_access_token(db: AsyncSession, refresh_token: str) -> str:
         )
 
     subject: str = payload.get("sub", "")
-    user = await repository.get_by_id(db, uuid.UUID(subject))
+    try:
+        user_id = uuid.UUID(subject)
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid refresh token payload.",
+        ) from exc
+    user = await repository.get_by_id(db, user_id)
     if not user:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -594,8 +603,15 @@ async def update_profile(db: AsyncSession, user: User, update_data: UserUpdate) 
             )
         user.username = update_data.username
 
-    updated_user = await repository.update_user(db, user)
-    await db.commit()
+    try:
+        updated_user = await repository.update_user(db, user)
+        await db.commit()
+    except IntegrityError as exc:
+        await db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Username already taken.",
+        ) from exc
     await db.refresh(updated_user)
     return UserRead.model_validate(updated_user)
 
@@ -678,22 +694,52 @@ async def upload_profile_picture(
 
     new_filename = f"{user.id}{suffix}"
     destination = storage_dir / new_filename
+    temporary = storage_dir / f".{user.id}{suffix}.upload"
+    backup = storage_dir / f".{user.id}{suffix}.backup"
 
-    # Clean up any old files starting with this user ID (to prevent orphaned files/storage leaks)
     def cleanup_old_files():
         for ext in allowed_extensions:
             old_path = storage_dir / f"{user.id}{ext}"
             if old_path.is_file() and old_path != destination:
                 old_path.unlink(missing_ok=True)
 
-    await anyio.to_thread.run_sync(cleanup_old_files)
+    def install_file() -> None:
+        temporary.unlink(missing_ok=True)
+        backup.unlink(missing_ok=True)
+        temporary.write_bytes(image_bytes)
+        if destination.exists():
+            destination.replace(backup)
+        temporary.replace(destination)
 
-    # Write file content without blocking the event loop
-    await anyio.to_thread.run_sync(lambda: destination.write_bytes(image_bytes))
+    def restore_file() -> None:
+        temporary.unlink(missing_ok=True)
+        destination.unlink(missing_ok=True)
+        if backup.exists():
+            backup.replace(destination)
+
+    try:
+        await anyio.to_thread.run_sync(install_file)
+    except OSError as exc:
+        logger.exception("Could not store profile picture for user %s", user.id)
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Profile picture could not be stored.",
+        ) from exc
 
     user.profile_picture_url = f"{settings.API_V1_STR}/auth/users/{user.id}/profile-picture?v={int(time.time())}"
-    updated_user = await repository.update_user(db, user)
-    await db.commit()
+    try:
+        updated_user = await repository.update_user(db, user)
+        await db.commit()
+    except Exception as exc:
+        await db.rollback()
+        await anyio.to_thread.run_sync(restore_file)
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Profile picture could not be saved.",
+        ) from exc
+
+    await anyio.to_thread.run_sync(lambda: backup.unlink(missing_ok=True))
+    await anyio.to_thread.run_sync(cleanup_old_files)
     await db.refresh(updated_user)
     return UserRead.model_validate(updated_user)
 

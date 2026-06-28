@@ -2,6 +2,7 @@
 
 import urllib.parse
 import uuid
+import logging
 from urllib.parse import urlparse
 
 from fastapi import APIRouter, Cookie, Depends, File, HTTPException, Response, UploadFile, status
@@ -30,6 +31,7 @@ from app.modules.auth.schemas import (
 )
 
 router = APIRouter()
+logger = logging.getLogger(__name__)
 
 OAUTH_COOKIE_PATH = f"{settings.API_V1_STR}/auth"
 
@@ -156,8 +158,12 @@ async def github_callback(
         )
     except HTTPException as exc:
         return _error_redirect(exc.detail, connect=connect_flow)
-    except Exception as exc:
-        return _error_redirect(str(exc), connect=connect_flow)
+    except Exception:
+        logger.exception("Unexpected GitHub OAuth callback failure")
+        return _error_redirect(
+            "GitHub sign-in failed unexpectedly. Please try again.",
+            connect=connect_flow,
+        )
 
     result_nonce = auth_service.create_result_nonce()
     temp_code = await auth_service.create_exchange_code(
