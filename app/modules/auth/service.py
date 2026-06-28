@@ -721,6 +721,10 @@ async def upload_profile_picture(
         await anyio.to_thread.run_sync(install_file)
     except OSError as exc:
         logger.exception("Could not store profile picture for user %s", user.id)
+        try:
+            await anyio.to_thread.run_sync(restore_file)
+        except OSError:
+            logger.exception("Could not restore profile picture for user %s", user.id)
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Profile picture could not be stored.",
@@ -732,7 +736,10 @@ async def upload_profile_picture(
         await db.commit()
     except Exception as exc:
         await db.rollback()
-        await anyio.to_thread.run_sync(restore_file)
+        try:
+            await anyio.to_thread.run_sync(restore_file)
+        except OSError:
+            logger.exception("Could not restore profile picture for user %s", user.id)
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Profile picture could not be saved.",
