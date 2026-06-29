@@ -417,7 +417,7 @@ class ParallelAnalyzer:
                     completed += 1
 
                     try:
-                        file_result = future.result(timeout=120)
+                        file_result = future.result(timeout=180)
                         results.append(file_result)
 
                         if file_result.error:

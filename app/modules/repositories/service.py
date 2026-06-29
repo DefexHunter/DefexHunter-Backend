@@ -63,6 +63,7 @@ def _clone_blocking(
 
     clone_errors: list[str] = []
     for clone_url in _clone_url_candidates(repo_full_name, access_token):
+        shutil.rmtree(target_dir, ignore_errors=True)
         try:
             git.Repo.clone_from(
                 clone_url,
@@ -75,6 +76,7 @@ def _clone_blocking(
             return
         except Exception as exc:
             clone_errors.append(_sanitize_git_error(exc, access_token))
+            shutil.rmtree(target_dir, ignore_errors=True)
             try:
                 git.Repo.clone_from(
                     clone_url,
