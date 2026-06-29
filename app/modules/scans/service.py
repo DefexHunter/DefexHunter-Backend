@@ -99,19 +99,35 @@ async def start_scan(
         project_id=body.project_id,
     )
 
-    launch_scan(
-        scan_id=scan.id,
-        source=body.source,
-        source_type=body.source_type,
-        language=body.language,
-        enable_llm=body.enable_llm,
-        llm_workers=body.llm_workers,
-        github_token=github_token,
-        branch=body.branch,
-        commit_sha=body.commit_sha,
-        build_mode=body.build_mode,
-        build_command=body.build_command,
-    )
+    try:
+        launch_scan(
+            scan_id=scan.id,
+            source=body.source,
+            source_type=body.source_type,
+            language=body.language,
+            enable_llm=body.enable_llm,
+            llm_workers=body.llm_workers,
+            github_token=github_token,
+            branch=body.branch,
+            commit_sha=body.commit_sha,
+            build_mode=body.build_mode,
+            build_command=body.build_command,
+        )
+    except Exception as exc:
+        await repository.update_scan_failed(
+            db,
+            scan.id,
+            error_message="Static analysis could not be started.",
+            error_details={
+                "status_code": 500,
+                "message": "Static analysis could not be started.",
+                "stage": "launching",
+            },
+        )
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Static analysis could not be started.",
+        ) from exc
 
     return ScanCreatedResponse(
         scan_id=scan.id,

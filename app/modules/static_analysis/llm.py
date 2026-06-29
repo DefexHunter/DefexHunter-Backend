@@ -113,7 +113,7 @@ async def get_llm_explanation(issue: dict, code: str) -> str:
         return content
     except Exception as exc:
         logger.error("LLM service error for %s: %s", issue.get("file", "?"), exc)
-        return f"[!] LLM service error: {exc}"
+        return "[!] LLM service error: request failed"
 
 
 async def close_llm_client() -> None:
@@ -297,6 +297,7 @@ async def enrich_issues_with_llm(
 
     sem = asyncio.Semaphore(max_workers)
     tasks = []
+    task_indexes: list[int] = []
     code_to_representative: dict[tuple[str, str, str], int] = {}
     representative_to_dupes: dict[int, list[int]] = {}
 
@@ -313,15 +314,33 @@ async def enrich_issues_with_llm(
             code_to_representative[dedup_key] = index
             representative_to_dupes[index] = []
             tasks.append(_process_single_issue(index, issue, sem))
+            task_indexes.append(index)
 
     results = await asyncio.gather(*tasks, return_exceptions=True)
-    for result in results:
-        if isinstance(result, Exception):
+    for task_index, result in zip(task_indexes, results):
+        if isinstance(result, BaseException):
             logger.error("LLM task error: %s", result)
+            analysis = {
+                "summary": "[!] LLM analysis failed.",
+                "classification": "",
+                "fix": "",
+            }
+            issues[task_index]["llm_analysis"] = analysis
+            for duplicate_index in representative_to_dupes.get(task_index, []):
+                issues[duplicate_index]["llm_analysis"] = dict(analysis)
             continue
         index, analysis = result
         issues[index]["llm_analysis"] = analysis
         for duplicate_index in representative_to_dupes.get(index, []):
             issues[duplicate_index]["llm_analysis"] = dict(analysis)
 
+    attempted = [issue for issue in issues if str(issue.get("code", "")).strip()]
+    successful = sum(
+        _is_complete_analysis(issue.get("llm_analysis", {}))
+        for issue in attempted
+    )
+    if attempted and successful == 0:
+        return issues, "failed"
+    if successful < len(attempted):
+        return issues, "partial"
     return issues, "completed"

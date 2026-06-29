@@ -227,6 +227,27 @@ async def update_scan_failed(
     await session.commit()
 
 
+async def fail_incomplete_scans(session: AsyncSession) -> None:
+    """Mark in-process jobs abandoned by a backend restart as failed."""
+    now = datetime.now(timezone.utc)
+    await session.execute(
+        update(ScanAnalysis)
+        .where(ScanAnalysis.status.not_in(("completed", "failed")))
+        .values(
+            status="failed",
+            progress=None,
+            error_message="Scan interrupted by backend restart.",
+            error_details={
+                "status_code": 503,
+                "message": "Scan interrupted by backend restart.",
+                "stage": "interrupted",
+            },
+            completed_at=now,
+        )
+    )
+    await session.commit()
+
+
 async def clone_scan(
     session: AsyncSession,
     *,

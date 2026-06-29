@@ -272,6 +272,13 @@ async def _mark_failed(scan_id: uuid.UUID, error: dict) -> None:
         )
 
 
+async def _safe_mark_failed(scan_id: uuid.UUID, error: dict) -> None:
+    try:
+        await _mark_failed(scan_id, error)
+    except Exception:
+        logger.exception("Could not persist failure state for scan %s", scan_id)
+
+
 async def _persist_risk_ready(
     scan_id: uuid.UUID,
     total_issues: int,
@@ -926,6 +933,12 @@ async def _run_pipeline(
                 "Set OLLAMA_BASE_URL and OLLAMA_MODEL in the backend environment."
             )
             logger.warning("Scan %s: %s", scan_id, llm_warning)
+        elif llm_status == "partial":
+            llm_warning = "Static analysis completed, but some LLM explanations failed."
+            logger.warning("Scan %s: %s", scan_id, llm_warning)
+        elif llm_status == "failed":
+            llm_warning = "Static analysis completed, but all LLM explanations failed."
+            logger.warning("Scan %s: %s", scan_id, llm_warning)
 
         await _persist_results(
             scan_id,
@@ -938,11 +951,11 @@ async def _run_pipeline(
         )
         logger.info("Scan %s completed with %d issues", scan_id, len(report))
     except asyncio.CancelledError:
-        await _mark_failed(scan_id, _cancelled_scan_response(stage))
+        await _safe_mark_failed(scan_id, _cancelled_scan_response(stage))
         raise
     except Exception as exc:
         logger.exception("Scan %s failed", scan_id)
-        await _mark_failed(
+        await _safe_mark_failed(
             scan_id,
             _scan_error_response(
                 exc,
@@ -998,10 +1011,7 @@ async def wait_for_scan_task(scan_id: uuid.UUID) -> None:
     entry = _active_tasks.get(scan_id)
     if entry is not None:
         task, _ = entry
-        try:
-            await task
-        except Exception:
-            pass
+        await task
 
 
 async def cancel_scan(scan_id: uuid.UUID) -> bool:
