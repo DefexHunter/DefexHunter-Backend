@@ -1,11 +1,14 @@
 """File extraction helpers for textual analysis."""
 
 import io
+import logging
 
 import pandas as pd
 from docx import Document
 from fastapi import HTTPException
 from pypdf import PdfReader
+
+logger = logging.getLogger(__name__)
 
 
 def extract_text_from_docx(file_bytes: bytes) -> str:
@@ -22,7 +25,8 @@ def extract_text_from_docx(file_bytes: bytes) -> str:
 
         return "\n".join(lines)
     except Exception as exc:
-        raise HTTPException(status_code=400, detail=f"Error reading .docx: {exc}") from exc
+        logger.warning("DOCX extraction failed: %s", exc)
+        raise HTTPException(status_code=400, detail="Invalid or unreadable DOCX file.") from exc
 
 
 def extract_text_from_excel(file_bytes: bytes) -> str:
@@ -35,7 +39,8 @@ def extract_text_from_excel(file_bytes: bytes) -> str:
             lines.append(dataframe.to_markdown(index=False))
         return "\n".join(lines)
     except Exception as exc:
-        raise HTTPException(status_code=400, detail=f"Error reading .xlsx: {exc}") from exc
+        logger.warning("XLSX extraction failed: %s", exc)
+        raise HTTPException(status_code=400, detail="Invalid or unreadable XLSX file.") from exc
 
 
 def extract_text_from_csv(file_bytes: bytes) -> str:
@@ -43,7 +48,8 @@ def extract_text_from_csv(file_bytes: bytes) -> str:
         dataframe = pd.read_csv(io.BytesIO(file_bytes))
         return dataframe.to_markdown(index=False)
     except Exception as exc:
-        raise HTTPException(status_code=400, detail=f"Error reading .csv: {exc}") from exc
+        logger.warning("CSV extraction failed: %s", exc)
+        raise HTTPException(status_code=400, detail="Invalid or unreadable CSV file.") from exc
 
 
 def extract_text_from_pdf(file_bytes: bytes) -> str:
@@ -56,4 +62,5 @@ def extract_text_from_pdf(file_bytes: bytes) -> str:
                 pages.append(text)
         return "\n".join(pages)
     except Exception as exc:
-        raise HTTPException(status_code=400, detail=f"Error reading .pdf: {exc}") from exc
+        logger.warning("PDF extraction failed: %s", exc)
+        raise HTTPException(status_code=400, detail="Invalid or unreadable PDF file.") from exc

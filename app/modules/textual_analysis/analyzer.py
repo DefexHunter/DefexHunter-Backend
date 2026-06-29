@@ -166,7 +166,7 @@ def _call_llm_json(prompt: str, schema: Type[BaseModel]) -> BaseModel:
         _validate_llm_result(validated)
         return validated
     except (json.JSONDecodeError, ValueError) as exc:
-        logger.error("LLM JSON parsing/validation failed. Raw content: %s", content)
+        logger.error("LLM JSON parsing/validation failed: %s", exc)
         raise LLMResponseError(f"LLM returned invalid analysis JSON: {exc}") from exc
     except Exception as exc:
         if not _is_transient_llm_error(exc):
