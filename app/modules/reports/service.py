@@ -147,6 +147,11 @@ async def _build_prediction_section(
 def _build_fuzzy_section(result: dict | None) -> ReportSection:
     if not result:
         return ReportSection(status="Not Started")
+    if result.get("status") == "failed":
+        return ReportSection(
+            status="Failed",
+            notes=[result.get("error_message") or "Risk assessment failed."],
+        )
 
     summary = result.get("project_summary") or {}
     file_results = result.get("file_results") or []

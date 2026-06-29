@@ -1,5 +1,6 @@
 import re
 import uuid
+import logging
 
 from fastapi import APIRouter, Depends, HTTPException, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -13,6 +14,7 @@ from app.modules.reports.pdf_generator import generate_combined_pdf
 from app.modules.reports.service import build_combined_report
 
 router = APIRouter()
+logger = logging.getLogger(__name__)
 
 
 @router.get(
@@ -25,36 +27,42 @@ async def export_combined_report(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
+    export_format = format.lower().strip()
+    exporters = {
+        "pdf": (generate_combined_pdf, "application/pdf"),
+        "docx": (
+            generate_combined_docx,
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        ),
+        "csv": (generate_combined_csv, "text/csv"),
+    }
+    if export_format not in exporters:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Unsupported report format. Supported: pdf, docx, csv.",
+        )
+
     report = await build_combined_report(
         db=db,
         current_user=current_user,
         project_id=project_id,
     )
-    export_format = format.lower().strip()
     filename = _filename(f"{_repo_name(report.project)}-report")
-
-    if export_format == "pdf":
-        return Response(
-            content=generate_combined_pdf(report),
-            media_type="application/pdf",
-            headers={"Content-Disposition": f'attachment; filename="{filename}.pdf"'},
-        )
-    if export_format == "docx":
-        return Response(
-            content=generate_combined_docx(report),
-            media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-            headers={"Content-Disposition": f'attachment; filename="{filename}.docx"'},
-        )
-    if export_format == "csv":
-        return Response(
-            content=generate_combined_csv(report),
-            media_type="text/csv",
-            headers={"Content-Disposition": f'attachment; filename="{filename}.csv"'},
-        )
-
-    raise HTTPException(
-        status_code=status.HTTP_400_BAD_REQUEST,
-        detail="Unsupported report format. Supported: pdf, docx, csv.",
+    generator, media_type = exporters[export_format]
+    try:
+        content = generator(report)
+    except Exception as exc:
+        logger.exception("Failed to generate %s report for project %s", export_format, project_id)
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Report generation failed.",
+        ) from exc
+    return Response(
+        content=content,
+        media_type=media_type,
+        headers={
+            "Content-Disposition": f'attachment; filename="{filename}.{export_format}"'
+        },
     )
 
 
