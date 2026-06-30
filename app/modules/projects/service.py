@@ -1,22 +1,24 @@
 """Project service layer."""
 
 import base64
+import binascii
 from app.db.session import SessionLocal
 from app.modules.metrics.models import FileMetrics
 from datetime import datetime, timezone
 import logging
 import uuid
-from dataclasses import dataclass
-from typing import Any, Protocol
+from typing import Any
 import asyncio
 from fastapi import HTTPException, status
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
+from pydantic import ValidationError
 
 from app.core.security import decrypt_github_token
 from app.modules.auth.models import User
 from app.modules.defect_prediction import service as prediction_service_module
-from app.modules.defect_prediction.service import describe_model, predict_batch
+from app.modules.defect_prediction.service import predict_batch
+from app.modules.defect_prediction.predictor import PredictionUnavailableError
 from app.modules.fuzzy_logic.schemas import FileRiskInput, RiskAssessmentRequest
 from app.modules.fuzzy_logic import service as fuzzy_logic_service
 from app.modules.textual_analysis import service as textual_analysis_service
@@ -49,79 +51,20 @@ from app.modules.metrics import service as metrics_service
 logger = logging.getLogger("app.modules.projects.service")
 
 
-@dataclass(slots=True)
-class PredictionInput:
-    file_path: str
-    metrics: dict[str, Any]
-
-
-@dataclass(slots=True)
-class RiskInput:
-    file_path: str
-    defect_probability: float
-    alert_severity: float
-    security_severity: float
-
-
-class PredictionService(Protocol):
-    async def predict_batch(
-            self,
-            project_id: str | None,
-            files: list[PredictionInput],
-    ) -> dict[str, Any]: ...
-
-    async def get_model_info(self) -> dict[str, Any]:
-        pass
-
-
-class RiskService(Protocol):
-    async def assess(
-            self,
-            project_id: str | None,
-            files: list[RiskInput],
-    ) -> dict[str, Any]: ...
-
-
-class InProcessPredictionAdapter(PredictionService):
-    async def predict_batch(
-            self,
-            project_id: str | None,
-            files: list[PredictionInput],
-    ) -> dict[str, Any]:
-        response = predict_batch(
-            project_id=project_id,
-            files=[
-                {"file_path": file.file_path, "metrics": file.metrics}
-                for file in files
-            ],
+def _branch_sha(branch_data: Any) -> str:
+    try:
+        sha = branch_data["commit"]["sha"]
+    except (KeyError, TypeError) as exc:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="GitHub returned invalid branch data.",
+        ) from exc
+    if not isinstance(sha, str) or not sha:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="GitHub returned invalid branch data.",
         )
-        return response.model_dump(mode="json")
-
-    async def get_model_info(self) -> dict[str, Any]:
-        return describe_model().model_dump(mode="json")
-
-
-class InProcessRiskAdapter(RiskService):
-    async def assess(
-            self,
-            project_id: str | None,
-            files: list[RiskInput],
-    ) -> dict[str, Any]:
-        response = await assess_fuzzy_logic_risk(
-            RiskAssessmentRequest(
-                project_id=project_id,
-                files=[
-                    FileRiskInput(
-                        file_path=file.file_path,
-                        defect_probability=file.defect_probability,
-                        alert_severity=file.alert_severity,
-                        security_severity=file.security_severity,
-                    )
-                    for file in files
-                ],
-            )
-        )
-        return response.model_dump(mode="json")
+    return sha
 
 
 def _get_github_token(user: User) -> str:
@@ -143,26 +86,28 @@ def _get_github_token(user: User) -> str:
 async def list_github_repos(user: User) -> list[GitHubRepoRead]:
     token = _get_github_token(user)
     raw = await github_client.list_repos(token)
-    return [
-        GitHubRepoRead(
-            id=item["id"],
-            full_name=item["full_name"],
-            private=item["private"],
-            default_branch=item["default_branch"],
-            description=item.get("description"),
-            html_url=item["html_url"],
-        )
-        for item in raw
-    ]
+    try:
+        return [GitHubRepoRead.model_validate(item) for item in raw]
+    except (TypeError, ValidationError) as exc:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="GitHub returned invalid repository data.",
+        ) from exc
 
 
 async def list_github_branches(user: User, owner: str, repo: str) -> list[GitHubBranchRead]:
     token = _get_github_token(user)
     raw = await github_client.list_branches(token, owner, repo)
-    return [
-        GitHubBranchRead(name=item["name"], commit_sha=item["commit"]["sha"])
-        for item in raw
-    ]
+    try:
+        return [
+            GitHubBranchRead(name=item["name"], commit_sha=_branch_sha(item))
+            for item in raw
+        ]
+    except (KeyError, TypeError, ValidationError) as exc:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="GitHub returned invalid branch data.",
+        ) from exc
 
 
 async def create_project(
@@ -180,7 +125,7 @@ async def create_project(
         )
 
     branch_data = await github_client.get_branch(token, owner, repo, data.branch)
-    last_commit_sha: str = branch_data["commit"]["sha"]
+    last_commit_sha = _branch_sha(branch_data)
 
     project = Project(
         name=data.name,
@@ -192,6 +137,18 @@ async def create_project(
 
     try:
         project = await repository.create(db, project)
+        db.add(
+            FileMetrics(
+                id=uuid.uuid4(),
+                project_id=project.id,
+                file_path="__placeholder__",
+                commit_sha=last_commit_sha,
+                metrics_json=None,
+                function_metrics=None,
+                status=ExtractionStatus.PENDING,
+                created_at=datetime.now(timezone.utc),
+            )
+        )
         await db.commit()
     except IntegrityError:
         await db.rollback()
@@ -393,7 +350,6 @@ async def predict_project_defects(
         db: AsyncSession,
         current_user: User,
         project_id: uuid.UUID,
-        prediction_service: PredictionService,
 ) -> ProjectPredictionResponse:
     project = await get_project(db, current_user, project_id)
 
@@ -433,22 +389,30 @@ async def predict_project_defects(
         )
 
     try:
-        result = await prediction_service.predict_batch(
-            project_id=str(project_id),
-            files=[
-                PredictionInput(file_path=row.file_path, metrics=row.metrics_json)
-                for row in completed_rows
-            ],
-        )
+        result = (
+            await predict_batch(
+                project_id=str(project_id),
+                files=[
+                    {"file_path": row.file_path, "metrics": row.metrics_json}
+                    for row in completed_rows
+                ],
+            )
+        ).model_dump(mode="json")
         response = ProjectPredictionResponse.model_validate(result)
     except HTTPException:
         raise
+    except PredictionUnavailableError as exc:
+        logger.warning("Prediction unavailable for project %s: %s", project_id, exc)
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Defect prediction is temporarily unavailable.",
+        ) from exc
     except Exception as exc:
         logger.error(f"Prediction service failure for project {project_id}: {exc}", exc_info=True)
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Defect prediction failed: {str(exc)}",
-        )
+            detail="Defect prediction failed due to an internal error.",
+        ) from exc
 
     try:
         await prediction_service_module.upsert_for_project_commit(
@@ -478,22 +442,19 @@ async def start_project_analysis(
     project = await get_project(db, current_user, project_id)
     scan_id: str | None = None
 
-    try:
-        sca_result = await scans_service.start_scan(
-            db=db,
-            body=ScanRequest(
-                source=project.repo_full_name,
-                source_type="github",
-                enable_llm=True,
-                branch=project.branch,
-                commit_sha=project.last_commit_sha,
-                project_id=project_id,
-            ),
-            github_token=github_token,
-        )
-        scan_id = str(sca_result.scan_id)
-    except HTTPException:
-        pass
+    sca_result = await scans_service.start_scan(
+        db=db,
+        body=ScanRequest(
+            source=project.repo_full_name,
+            source_type="github",
+            enable_llm=True,
+            branch=project.branch,
+            commit_sha=project.last_commit_sha,
+            project_id=project_id,
+        ),
+        github_token=github_token,
+    )
+    scan_id = str(sca_result.scan_id)
 
     return AnalyzeStartedResponse(
         project_id=str(project_id),
@@ -572,8 +533,6 @@ async def assess_project_risk(
         db: AsyncSession,
         current_user: User,
         project_id: uuid.UUID,
-        risk_service: RiskService,
-        prediction_service: PredictionService,
         scan_id: str | None = None,
 ) -> ProjectRiskAssessmentResponse:
     project = await repository.get_by_id(db, project_id, current_user.id)
@@ -589,7 +548,7 @@ async def assess_project_risk(
         commit_sha=project.last_commit_sha,
         scan_id=scan_id,
     )
-    if cached_analysis:
+    if cached_analysis and cached_analysis.result_json.get("status") != "failed":
         return ProjectRiskAssessmentResponse.model_validate(
             cached_analysis.result_json
         )
@@ -622,21 +581,29 @@ async def assess_project_risk(
         )
 
     try:
-        ml_result = await prediction_service.predict_batch(
-            project_id=str(project_id),
-            files=[
-                PredictionInput(file_path=row.file_path, metrics=row.metrics_json)
-                for row in completed_rows
-            ],
-        )
+        ml_result = (
+            await predict_batch(
+                project_id=str(project_id),
+                files=[
+                    {"file_path": row.file_path, "metrics": row.metrics_json}
+                    for row in completed_rows
+                ],
+            )
+        ).model_dump(mode="json")
     except HTTPException:
         raise
+    except PredictionUnavailableError as exc:
+        logger.warning("Prediction unavailable for project %s: %s", project_id, exc)
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Defect prediction is temporarily unavailable.",
+        ) from exc
     except Exception as exc:
         logger.error(f"Prediction service failure during risk assessment for project {project_id}: {exc}", exc_info=True)
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Defect prediction failed: {str(exc)}",
-        )
+            detail="Defect prediction failed due to an internal error.",
+        ) from exc
 
     try:
         await prediction_service_module.upsert_for_project_commit(
@@ -649,7 +616,14 @@ async def assess_project_risk(
         sca_per_file: dict[str, dict[str, float]] = {}
         if scan_id:
             try:
-                scan = await scans_service.get_scan(db=db, scan_id=uuid.UUID(scan_id))
+                try:
+                    parsed_scan_id = uuid.UUID(scan_id)
+                except ValueError as exc:
+                    raise HTTPException(
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                        detail="Invalid scan ID.",
+                    ) from exc
+                scan = await scans_service.get_scan(db=db, scan_id=parsed_scan_id)
                 if scan is None:
                     raise HTTPException(
                         status_code=status.HTTP_404_NOT_FOUND,
@@ -691,8 +665,8 @@ async def assess_project_risk(
                 logger.error(f"Failed to fetch SCA scan status for scan ID {scan_id}: {exc}", exc_info=True)
                 raise HTTPException(
                     status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                    detail=f"Failed to fetch SCA scan details: {str(exc)}",
-                )
+                    detail="Failed to fetch SCA scan details.",
+                ) from exc
 
         sca_normalised = {
             path.replace("\\", "/").lstrip("./").lower(): values
@@ -703,7 +677,7 @@ async def assess_project_risk(
             norm_path = prediction["file_path"].replace("\\", "/").lstrip("./").lower()
             sca_entry = sca_normalised.get(norm_path, {})
             files.append(
-                RiskInput(
+                FileRiskInput(
                     file_path=prediction["file_path"],
                     defect_probability=prediction["defect_probability"],
                     alert_severity=sca_entry.get(
@@ -718,16 +692,20 @@ async def assess_project_risk(
             )
 
         try:
-            result = await risk_service.assess(project_id=str(project_id), files=files)
-            response = ProjectRiskAssessmentResponse.model_validate(result)
+            result = await assess_fuzzy_logic_risk(
+                RiskAssessmentRequest(project_id=str(project_id), files=files)
+            )
+            response = ProjectRiskAssessmentResponse.model_validate(
+                result.model_dump(mode="json")
+            )
         except HTTPException:
             raise
         except Exception as exc:
             logger.error(f"Fuzzy logic risk service failure for project {project_id}: {exc}", exc_info=True)
             raise HTTPException(
                 status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                detail=f"Risk assessment failed: {str(exc)}",
-            )
+                detail="Risk assessment failed due to an internal error.",
+            ) from exc
 
         await fuzzy_logic_service.upsert_for_project_snapshot(
             db,
@@ -777,6 +755,11 @@ async def get_project_risk_assessment(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="No saved FL analysis found for this project commit.",
         )
+    if cached_analysis.result_json.get("status") == "failed":
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="The latest risk assessment failed. Retry the project analysis.",
+        )
 
     return ProjectRiskAssessmentResponse.model_validate(cached_analysis.result_json)
 
@@ -820,12 +803,36 @@ async def get_latest_project_prediction_result(
     )
 
 
+async def _persist_pipeline_failure(
+        project_id: uuid.UUID,
+        commit_sha: str,
+        scan_id: uuid.UUID | None,
+) -> None:
+    try:
+        async with SessionLocal() as db:
+            await fuzzy_logic_service.upsert_for_project_snapshot(
+                db,
+                project_id=project_id,
+                commit_sha=commit_sha,
+                scan_id=str(scan_id) if scan_id else None,
+                file_count=0,
+                result_json={
+                    "status": "failed",
+                    "error_message": "Automatic project analysis failed.",
+                },
+            )
+            await db.commit()
+    except Exception:
+        logger.exception("Could not persist pipeline failure for project %s", project_id)
+
+
 async def _run_full_analysis_pipeline_on_new_commit(
         current_user: User,
         project_id: uuid.UUID,
         new_sha: str,
 ) -> None:
     logger.info(f"Starting automatic concurrent analysis pipeline for project {project_id} at commit {new_sha}")
+    scan_id: uuid.UUID | None = None
 
     async def run_metrics_and_prediction() -> None:
         token_encrypted = current_user.github_token_encrypted
@@ -864,17 +871,16 @@ async def _run_full_analysis_pipeline_on_new_commit(
         logger.info(f"Metrics extraction completed for project {project_id}")
 
         # Defect Prediction (runs immediately after metrics extraction)
-        prediction_service = InProcessPredictionAdapter()
         async with SessionLocal() as db:
             await predict_project_defects(
                 db=db,
                 current_user=current_user,
                 project_id=project_id,
-                prediction_service=prediction_service,
             )
             logger.info(f"Defect prediction completed for project {project_id}")
 
     async def run_sca_scan() -> uuid.UUID:
+        nonlocal scan_id
         async with SessionLocal() as db:
             project = await get_project_model(db, current_user, project_id)
             repo_full_name = project.repo_full_name
@@ -916,21 +922,18 @@ async def _run_full_analysis_pipeline_on_new_commit(
         scan_id = results[1]
 
         # 3. Risk Assessment (runs after both Metrics/Prediction and SCA are done)
-        risk_service = InProcessRiskAdapter()
-        prediction_service = InProcessPredictionAdapter()
         async with SessionLocal() as db:
             await assess_project_risk(
                 db=db,
                 current_user=current_user,
                 project_id=project_id,
-                risk_service=risk_service,
-                prediction_service=prediction_service,
                 scan_id=str(scan_id),
             )
             logger.info(f"Fuzzy logic risk assessment completed successfully for project {project_id}")
 
     except Exception as exc:
         logger.error(f"Failed to run automatic full analysis pipeline for project {project_id}: {exc}", exc_info=True)
+        await _persist_pipeline_failure(project_id, new_sha, scan_id)
 
 
 async def get_latest_commit(
@@ -943,12 +946,16 @@ async def get_latest_commit(
     token = _get_github_token(current_user)
     owner, repo = project.repo_full_name.split("/", 1)
     branch_data = await github_client.get_branch(token, owner, repo, project.branch)
-    new_sha = branch_data["commit"]["sha"]
+    new_sha = _branch_sha(branch_data)
 
     if project.last_commit_sha != new_sha:
         project.last_commit_sha = new_sha
-        await db.commit()
-        await db.refresh(project)
+        try:
+            await db.commit()
+            await db.refresh(project)
+        except Exception:
+            await db.rollback()
+            raise
 
         # Trigger the full analysis pipeline after the tracked commit is current.
         asyncio.create_task(
@@ -991,7 +998,13 @@ async def get_project_file_content(
     content_text: str | None = None
     is_binary = False
     if content_base64 and encoding == "base64":
-        raw = base64.b64decode(content_base64)
+        try:
+            raw = base64.b64decode("".join(content_base64.split()), validate=True)
+        except (binascii.Error, ValueError) as exc:
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail="GitHub returned invalid file content.",
+            ) from exc
         try:
             content_text = raw.decode("utf-8")
         except UnicodeDecodeError:

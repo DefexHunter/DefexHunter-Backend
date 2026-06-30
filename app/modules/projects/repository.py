@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -111,3 +111,15 @@ async def delete_by_project(db: AsyncSession, project_id: uuid.UUID) -> None:
     await db.execute(
         delete(FileMetrics).where(FileMetrics.project_id == project_id)
     )
+
+
+async def fail_incomplete_metrics(db: AsyncSession) -> None:
+    await db.execute(
+        update(FileMetrics)
+        .where(FileMetrics.status == ExtractionStatus.PENDING)
+        .values(
+            status=ExtractionStatus.FAILED,
+            error_message="Metrics extraction interrupted by backend restart.",
+        )
+    )
+    await db.commit()

@@ -2,7 +2,7 @@
 
 import uuid
 
-from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, Request, status
+from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.deps import get_db
@@ -146,7 +146,6 @@ async def get_metrics_status(
 )
 async def predict_defects(
     project_id: uuid.UUID,
-    request: Request,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
@@ -154,7 +153,6 @@ async def predict_defects(
         db=db,
         current_user=current_user,
         project_id=project_id,
-        prediction_service=request.app.state.prediction_service,
     )
 
 
@@ -167,7 +165,6 @@ async def predict_defects(
 async def run_project_sca_scan(
     project_id: uuid.UUID,
     body: ProjectScanRunRequest,
-    request: Request,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
     x_github_token: str | None = Header(default=None, alias="X-GitHub-Token"),
@@ -263,7 +260,6 @@ async def get_project_latest_commit(
 )
 async def assess_project_risk(
     project_id: uuid.UUID,
-    request: Request,
     scan_id: str | None = None,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
@@ -272,8 +268,6 @@ async def assess_project_risk(
         db=db,
         current_user=current_user,
         project_id=project_id,
-        risk_service=request.app.state.risk_service,
-        prediction_service=request.app.state.prediction_service,
         scan_id=scan_id,
     )
 
