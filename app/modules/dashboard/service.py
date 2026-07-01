@@ -1,9 +1,11 @@
 """Dashboard workflow aggregation service."""
 
 import uuid
+import logging
 from datetime import datetime, timezone
 
 from sqlalchemy.ext.asyncio import AsyncSession
+from pydantic import ValidationError
 
 from app.modules.auth.models import User
 from app.modules.defect_prediction import service as prediction_service
@@ -28,6 +30,7 @@ from app.modules.dashboard.schemas import (
 )
 
 READY_SCAN_STATUSES = {"risk_ready", "completed"}
+logger = logging.getLogger(__name__)
 RUNNING_SCAN_STATUSES = {
     "fetching",
     "detecting",
@@ -53,10 +56,16 @@ async def list_dashboard_projects(
     current_user: User,
 ) -> DashboardProjectsResponse:
     projects = await project_service.list_project_models(db, current_user)
-    summaries = [
-        await build_project_summary(db=db, current_user=current_user, project=project)
-        for project in projects
-    ]
+    summaries = []
+    errors = {}
+    for project in projects:
+        try:
+            summaries.append(
+                await build_project_summary(db=db, current_user=current_user, project=project)
+            )
+        except (AttributeError, KeyError, TypeError, ValidationError, ValueError):
+            logger.exception("Invalid dashboard data for project %s", project.id)
+            errors[str(project.id)] = "Project analysis data is invalid."
     summaries.sort(
         key=lambda item: item.project.last_activity_at or item.project.updated_at,
         reverse=True,
@@ -64,6 +73,7 @@ async def list_dashboard_projects(
     return DashboardProjectsResponse(
         generated_at=datetime.now(timezone.utc),
         projects=summaries,
+        errors=errors,
     )
 
 
@@ -355,6 +365,21 @@ def _risk_step(
 ) -> DashboardStepStatus:
     if analysis is None:
         return _step("not_started", "Risk assessment not generated", project.last_commit_sha)
+
+    if analysis.result_json.get("status") == "failed":
+        return DashboardStepStatus(
+            status="failed",
+            label="Risk assessment failed",
+            commit_sha=analysis.commit_sha,
+            current_commit_sha=project.last_commit_sha,
+            is_current_commit=analysis.commit_sha == project.last_commit_sha,
+            completed_at=analysis.updated_at,
+            updated_at=analysis.updated_at,
+            progress_percent=100,
+            error_message=analysis.result_json.get("error_message"),
+            artifact_id=str(analysis.id),
+            artifact_available=False,
+        )
 
     commit_current = analysis.commit_sha == project.last_commit_sha
     scan_current = (

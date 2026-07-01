@@ -98,6 +98,7 @@ class DashboardProjectSummary(BaseModel):
 class DashboardProjectsResponse(BaseModel):
     generated_at: datetime
     projects: list[DashboardProjectSummary]
+    errors: dict[str, str] = Field(default_factory=dict)
 
 
 class LatestMlPredictionSummary(BaseModel):

@@ -105,12 +105,14 @@ async def _build_prediction_section(
                 status="Unavailable",
                 notes=["The defect prediction model is not loaded."],
             )
-        result = prediction_service.predict_batch(
-            project_id=str(project_id),
-            files=[
-                {"file_path": row.file_path, "metrics": row.metrics_json}
-                for row in completed_rows
-            ],
+        result = (
+            await prediction_service.predict_batch(
+                project_id=str(project_id),
+                files=[
+                    {"file_path": row.file_path, "metrics": row.metrics_json}
+                    for row in completed_rows
+                ],
+            )
         ).model_dump(mode="json")
     except Exception as exc:
         return ReportSection(
