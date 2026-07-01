@@ -75,7 +75,11 @@ def _configure_environment(test_database_url: str) -> None:
 
     os.environ["DATABASE_URL"] = test_database_url
     os.environ.setdefault("SECRET_KEY", "test-secret-key")
-    os.environ.setdefault("FERNET_KEY", TEST_FERNET_KEY)
+    os.environ["FERNET_KEY"] = TEST_FERNET_KEY
+    os.environ.setdefault("POSTGRES_SERVER", "localhost")
+    os.environ.setdefault("POSTGRES_USER", "postgres")
+    os.environ.setdefault("POSTGRES_PASSWORD", "postgres")
+    os.environ.setdefault("POSTGRES_DB", "defexhunter_db")
     os.environ.setdefault("FRONTEND_URL", "http://localhost:5173")
     os.environ.setdefault("PROFILE_PICTURE_DIR", str(artifacts_dir / "profile_pictures"))
     os.environ.setdefault("REPO_WORKSPACE_DIR", str(artifacts_dir / "repos"))
