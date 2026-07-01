@@ -23,6 +23,7 @@ from typing import Any
 import numpy as np
 import skfuzzy as fuzz
 from skfuzzy import control as ctrl
+from skfuzzy.control.exceptions import EmptyMembershipError, NoTermMembershipsError
 
 from .rules import get_rules
 
@@ -153,7 +154,7 @@ class FuzzyRiskEngine:
         try:
             self._sim.compute()
             risk_value = float(self._sim.output["risk"])
-        except Exception:
+        except (EmptyMembershipError, NoTermMembershipsError):
             # Weighted fallback when no rule fires (e.g. edge inputs)
             # Weights: 30% ML defect_prob, 45% security, 25% alert severity
             risk_value = 0.30 * dp + 0.45 * sc + 0.25 * sv
