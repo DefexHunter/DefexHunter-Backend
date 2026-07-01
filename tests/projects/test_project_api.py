@@ -1,6 +1,25 @@
 import pytest
 
 
+@pytest.fixture(autouse=True)
+def stub_prediction_backend(monkeypatch):
+    from app.modules.defect_prediction import service
+
+    monkeypatch.setattr(
+        service,
+        "predict_files_batch",
+        lambda files, model=None: [
+            {
+                "file_path": item["file_path"],
+                "defect_probability": 0.75,
+                "is_defective": True,
+                "source": "test",
+            }
+            for item in files
+        ],
+    )
+
+
 @pytest.mark.asyncio
 async def test_project_predict_reads_real_metrics_and_model(
     client,

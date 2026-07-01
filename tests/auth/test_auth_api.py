@@ -541,3 +541,15 @@ async def test_profile_picture_url_null_if_file_missing(client):
     )
     assert me_response.status_code == 200
     assert me_response.json()["profile_picture_url"] is None
+
+
+@pytest.mark.asyncio
+async def test_access_token_with_invalid_subject_returns_401(client):
+    from app.core.security import create_access_token
+
+    token = create_access_token(subject="not-a-uuid", role="USER")
+    response = await client.get(
+        "/api/v1/auth/me",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert response.status_code == 401

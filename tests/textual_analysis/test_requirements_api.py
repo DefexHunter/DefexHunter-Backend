@@ -225,3 +225,15 @@ def test_validate_llm_result_analysis_verbatim():
     report = AnalysisReport(file_name="test.txt", requirements=[req], issues=[issue])
     with pytest.raises(LLMResponseError, match="flagged phrase 'fast' is not verbatim"):
         _validate_llm_result(report)
+
+
+@pytest.mark.asyncio
+async def test_requirements_route_rejects_oversized_stream(client, monkeypatch):
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "MAX_FILE_SIZE_MB", 0)
+    response = await client.post(
+        "/api/v1/requirements/analyze",
+        files={"file": ("requirements.csv", b"requirement", "text/csv")},
+    )
+    assert response.status_code == 413
