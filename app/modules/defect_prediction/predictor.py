@@ -25,6 +25,10 @@ from app.core.config import settings
 
 logger = logging.getLogger("ml.predictor")
 
+
+class PredictionUnavailableError(RuntimeError):
+    """Raised when neither prediction backend can produce valid results."""
+
 # ---------------------------------------------------------------------------
 # Feature-name mapping: JM1 backend names  →  ML service field names
 # ---------------------------------------------------------------------------
@@ -100,11 +104,19 @@ def _call_ml_service_batch(
             payload = {"requests": _build_batch_payload(chunk, model)}
             response = client.post(f"{base_url}/predict/batch", json=payload)
             response.raise_for_status()
-            service_results: list[dict] = response.json()
+            service_results = response.json()
+            if not isinstance(service_results, list) or len(service_results) != len(chunk):
+                raise PredictionUnavailableError(
+                    "ML service returned an invalid number of predictions."
+                )
 
             for file, sr in zip(chunk, service_results):
+                if not isinstance(sr, dict):
+                    raise PredictionUnavailableError("ML service returned an invalid prediction.")
                 prediction = int(sr.get("prediction", 0))
                 raw_prob = float(sr.get("probability", 0.0))
+                if prediction not in {0, 1} or not 0.0 <= raw_prob <= 1.0:
+                    raise PredictionUnavailableError("ML service returned an invalid prediction.")
                 # The ML service returns confidence score for the predicted class.
                 # For the backend, we want defect_probability to consistently represent class 1 (defective).
                 defect_prob = raw_prob if prediction == 1 else (1.0 - raw_prob)
@@ -153,17 +165,7 @@ def _call_local_fallback(files: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Run predictions using the local random_forest.pkl model."""
     model = _load_fallback_model()
     if model is None:
-        # Nothing we can do — return zeroed-out results
-        logger.error("Local fallback model unavailable; returning zero predictions.")
-        return [
-            {
-                "file_path": f["file_path"],
-                "defect_probability": 0.0,
-                "is_defective": False,
-                "source": "unavailable",
-            }
-            for f in files
-        ]
+        raise PredictionUnavailableError("Local fallback model is unavailable.")
 
     # Build feature matrix in ML_FEATURE_ORDER
     rows: list[list[float]] = []
@@ -179,16 +181,10 @@ def _call_local_fallback(files: list[dict[str, Any]]) -> list[dict[str, Any]]:
         # Find the column index for class 1 (defective)
         defect_idx = classes.index(1) if 1 in classes else len(classes) - 1
     except Exception as exc:
-        logger.error("Local fallback predict_proba failed: %s", exc)
-        return [
-            {
-                "file_path": f["file_path"],
-                "defect_probability": 0.0,
-                "is_defective": False,
-                "source": "fallback_error",
-            }
-            for f in files
-        ]
+        raise PredictionUnavailableError("Local fallback prediction failed.") from exc
+
+    if len(proba) != len(files):
+        raise PredictionUnavailableError("Local fallback returned an invalid number of predictions.")
 
     results = []
     for file, prob_row in zip(files, proba):
@@ -242,7 +238,12 @@ def predict_files_batch(
             type(exc).__name__,
             exc,
         )
-        return _call_local_fallback(files)
+        try:
+            return _call_local_fallback(files)
+        except Exception as fallback_exc:
+            raise PredictionUnavailableError(
+                "Defect prediction is temporarily unavailable."
+            ) from fallback_exc
 
 
 def get_ml_service_health() -> dict[str, Any]:

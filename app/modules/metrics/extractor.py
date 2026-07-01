@@ -103,8 +103,7 @@ async def run_extraction(
             analyzer = ParallelAnalyzer()
             results = await asyncio.to_thread(analyzer.analyze, str(clone_dir))
             if not results:
-                logger.warning("No files analyzed for project=%s", project_id)
-                return
+                raise RuntimeError("No analyzable source files were found.")
 
             file_metrics_dict = aggregate_file_metrics(results)
             results_by_path = {
@@ -119,6 +118,29 @@ async def run_extraction(
                 results_by_path,
                 clone_dir,
             )
+            for result in results:
+                if not result.error:
+                    continue
+                try:
+                    relative_path = Path(result.file_path).relative_to(clone_dir).as_posix()
+                except ValueError:
+                    relative_path = Path(result.file_path).name
+                rows.append(
+                    FileMetrics(
+                        id=uuid.uuid4(),
+                        project_id=project_id,
+                        file_path=relative_path,
+                        commit_sha=analyzed_commit_sha,
+                        metrics_json=None,
+                        function_metrics=None,
+                        status=ExtractionStatus.FAILED,
+                        error_message=str(result.error)[:2000],
+                        created_at=datetime.now(timezone.utc),
+                    )
+                )
+
+            if not any(row.status == ExtractionStatus.COMPLETED for row in rows):
+                raise RuntimeError("Metrics extraction failed for every source file.")
 
             async with SessionLocal() as db:
                 await repository.delete_by_project(db, project_id)
@@ -132,19 +154,22 @@ async def run_extraction(
         )
     except Exception as exc:
         logger.exception("Metrics extraction failed for project=%s: %s", project_id, exc)
-        async with SessionLocal() as db:
-            await repository.delete_by_project(db, project_id)
-            db.add(
-                FileMetrics(
-                    id=uuid.uuid4(),
-                    project_id=project_id,
-                    file_path="__extraction_error__",
-                    commit_sha=analyzed_commit_sha,
-                    metrics_json=None,
-                    function_metrics=None,
-                    status=ExtractionStatus.FAILED,
-                    error_message=str(exc)[:2000],
-                    created_at=datetime.now(timezone.utc),
+        try:
+            async with SessionLocal() as db:
+                await repository.delete_by_project(db, project_id)
+                db.add(
+                    FileMetrics(
+                        id=uuid.uuid4(),
+                        project_id=project_id,
+                        file_path="__extraction_error__",
+                        commit_sha=analyzed_commit_sha,
+                        metrics_json=None,
+                        function_metrics=None,
+                        status=ExtractionStatus.FAILED,
+                        error_message=str(exc)[:2000],
+                        created_at=datetime.now(timezone.utc),
+                    )
                 )
-            )
-            await db.commit()
+                await db.commit()
+        except Exception:
+            logger.exception("Could not persist metrics failure for project=%s", project_id)

@@ -4,6 +4,7 @@ Delegates batch inference to the DefexHunter-ML API service (with local
 random_forest.pkl fallback handled inside predictor.py).
 """
 
+import asyncio
 import uuid
 from typing import Any
 
@@ -24,7 +25,7 @@ from app.core.config import settings
 # Prediction
 # ---------------------------------------------------------------------------
 
-def predict_batch(
+async def predict_batch(
     project_id: str | None,
     files: list[dict[str, Any]],
 ) -> PredictionResponse:
@@ -37,7 +38,11 @@ def predict_batch(
     Returns:
         PredictionResponse with per-file predictions and summary stats.
     """
-    predictions = predict_files_batch(files, model=settings.ML_SERVICE_MODEL)
+    predictions = await asyncio.to_thread(
+        predict_files_batch,
+        files,
+        model=settings.ML_SERVICE_MODEL,
+    )
 
     defective = [p for p in predictions if p["is_defective"]]
     total = len(predictions)
