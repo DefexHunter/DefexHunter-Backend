@@ -219,16 +219,7 @@ async def validate_diagram_upload(
         diagram = result["diagram"]
         violations = result["violations"]
         
-        # Calculate defect score with error handling
-        try:
-            score_data = defect_scorer.calculate_score(violations)
-        except Exception:
-            # Fallback to safe defaults if scoring fails
-            score_data = {
-                "total_score": 0,
-                "severity_counts": {"high": 0, "medium": 0, "low": 0},
-                "violation_types": {}
-            }
+        score_data = defect_scorer.calculate_score(violations)
 
         # Calculate metrics based on diagram type with error handling
         metrics = defect_scorer.calculate_metrics(diagram, detected_type)
@@ -574,32 +565,23 @@ class DefectScorer:
     SEVERITY_WEIGHTS = {"high": 3, "medium": 2, "low": 1}
 
     def calculate_score(self, violations: list[dict]) -> dict:
-        """Calculate defect score from violations with error handling"""
-        try:
-            total_score = 0
-            severity_counts = {"high": 0, "medium": 0, "low": 0}
-            violation_types: dict[str, int] = {}
+        total_score = 0
+        severity_counts = {"high": 0, "medium": 0, "low": 0}
+        violation_types: dict[str, int] = {}
 
-            for violation in violations:
-                severity = violation.get("severity", "low")
-                violation_type = violation.get("category") or violation.get("type", "unknown")
-                total_score += self.SEVERITY_WEIGHTS.get(severity, 1)
-                if severity in severity_counts:
-                    severity_counts[severity] += 1
-                violation_types[violation_type] = violation_types.get(violation_type, 0) + 1
+        for violation in violations:
+            severity = violation.get("severity", "low")
+            violation_type = violation.get("category") or violation.get("type", "unknown")
+            total_score += self.SEVERITY_WEIGHTS.get(severity, 1)
+            if severity in severity_counts:
+                severity_counts[severity] += 1
+            violation_types[violation_type] = violation_types.get(violation_type, 0) + 1
 
-            return {
-                "total_score": total_score,
-                "severity_counts": severity_counts,
-                "violation_types": violation_types,
-            }
-        except Exception:
-            # Return safe defaults if scoring fails
-            return {
-                "total_score": 0,
-                "severity_counts": {"high": 0, "medium": 0, "low": 0},
-                "violation_types": {},
-            }
+        return {
+            "total_score": total_score,
+            "severity_counts": severity_counts,
+            "violation_types": violation_types,
+        }
 
     def calculate_metrics(self, diagram, diagram_type: str) -> MetricsResponse:
         """

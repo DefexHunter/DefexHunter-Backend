@@ -12,6 +12,7 @@ from .service import (
 )
 
 router = APIRouter(prefix="/diagram-validation", tags=["Diagram Validation"])
+MAX_DIAGRAM_BYTES = 400_000
 
 
 class SupportedFormatsResponse(BaseModel):
@@ -87,6 +88,7 @@ def _raise_validation_error(result: DiagramValidationResponse) -> None:
     responses={
         200: {"description": "Diagram validated successfully", "model": DiagramValidationResponse},
         400: {"description": "Bad request - invalid format, type, or syntax error", "model": DiagramValidationErrorResponse},
+        413: {"description": "Uploaded diagram is too large"},
         422: {"description": "Unprocessable entity - file type, encoding, or size issue", "model": DiagramValidationErrorResponse},
         500: {"description": "Internal server error", "model": DiagramValidationErrorResponse},
     },
@@ -105,13 +107,21 @@ async def validate_diagram(
     
     Returns HTTP 200 with validation results if successful.
     Raises HTTPException with appropriate status code on errors:
+    - 413: Uploaded file is too large
     - 422: File type, encoding, or size issues
     - 400: Invalid format/type or syntax errors
     - 500: Unexpected system errors
     """
+    content = await diagram_file.read(MAX_DIAGRAM_BYTES + 1)
+    if len(content) > MAX_DIAGRAM_BYTES:
+        raise HTTPException(
+            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            detail="Diagram file exceeds the 400000-byte limit.",
+        )
+
     result = await validate_diagram_upload(
         file_name=diagram_file.filename,
-        content=await diagram_file.read(),
+        content=content,
         diagram_name=diagram_name,
         format=format,
         diagram_type=diagram_type,
