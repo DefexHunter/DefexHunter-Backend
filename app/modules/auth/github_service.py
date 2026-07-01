@@ -12,6 +12,48 @@ GITHUB_OAUTH_SCOPE = "repo"
 GITHUB_API_VERSION = "2022-11-28"
 
 
+async def _request(method: str, url: str, **kwargs) -> httpx.Response:
+    try:
+        async with httpx.AsyncClient(timeout=20.0) as client:
+            return await client.request(method, url, **kwargs)
+    except httpx.RequestError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="GitHub is temporarily unreachable.",
+        ) from exc
+
+
+def _json_object(response: httpx.Response) -> dict:
+    try:
+        payload = response.json()
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="GitHub returned an invalid response.",
+        ) from exc
+    if not isinstance(payload, dict):
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="GitHub returned an invalid response.",
+        )
+    return payload
+
+
+def _raise_github_status(response: httpx.Response, detail: str) -> None:
+    if response.status_code == 429:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="GitHub rate limit exceeded. Please try again later.",
+        )
+    mapped_status = {
+        400: status.HTTP_400_BAD_REQUEST,
+        401: status.HTTP_401_UNAUTHORIZED,
+        403: status.HTTP_403_FORBIDDEN,
+        404: status.HTTP_404_NOT_FOUND,
+    }.get(response.status_code, status.HTTP_502_BAD_GATEWAY)
+    raise HTTPException(status_code=mapped_status, detail=detail)
+
+
 def _build_auth_params(
     redirect_uri: str,
     state: str | None = None,
@@ -68,20 +110,17 @@ async def exchange_code_for_token(
     if code_verifier:
         payload["code_verifier"] = code_verifier
 
-    async with httpx.AsyncClient(timeout=20.0) as client:
-        response = await client.post(
-            GITHUB_TOKEN_URL,
-            data=payload,
-            headers={"Accept": "application/json"},
-        )
+    response = await _request(
+        "POST",
+        GITHUB_TOKEN_URL,
+        data=payload,
+        headers={"Accept": "application/json"},
+    )
 
     if response.status_code != 200:
-        raise HTTPException(
-            status_code=status.HTTP_502_BAD_GATEWAY,
-            detail="GitHub token exchange failed.",
-        )
+        _raise_github_status(response, "GitHub token exchange failed.")
 
-    data = response.json()
+    data = _json_object(response)
     access_token = data.get("access_token")
     if not access_token:
         raise HTTPException(
@@ -99,19 +138,12 @@ async def get_github_user(access_token: str) -> dict:
         "X-GitHub-Api-Version": GITHUB_API_VERSION,
     }
 
-    async with httpx.AsyncClient() as client:
-        user_response = await client.get(GITHUB_USER_URL, headers=headers)
+    user_response = await _request("GET", GITHUB_USER_URL, headers=headers)
 
     if user_response.status_code != 200:
-        raise HTTPException(
-            status_code=status.HTTP_502_BAD_GATEWAY,
-            detail=(
-                f"GitHub API returned {user_response.status_code} "
-                "while fetching user profile."
-            ),
-        )
+        _raise_github_status(user_response, "GitHub user lookup failed.")
 
-    user_data = user_response.json()
+    user_data = _json_object(user_response)
     github_id: int = user_data.get("id")
     login: str = user_data.get("login", "")
 
@@ -131,19 +163,16 @@ async def revoke_oauth_token(access_token: str) -> None:
     if not settings.GITHUB_CLIENT_ID or not settings.GITHUB_CLIENT_SECRET:
         return
 
-    async with httpx.AsyncClient(timeout=20.0) as client:
-        response = await client.delete(
-            f"https://api.github.com/applications/{settings.GITHUB_CLIENT_ID}/token",
-            auth=(settings.GITHUB_CLIENT_ID, settings.GITHUB_CLIENT_SECRET),
-            json={"access_token": access_token},
-            headers={
-                "Accept": "application/vnd.github+json",
-                "X-GitHub-Api-Version": GITHUB_API_VERSION,
-            },
-        )
+    response = await _request(
+        "DELETE",
+        f"https://api.github.com/applications/{settings.GITHUB_CLIENT_ID}/token",
+        auth=(settings.GITHUB_CLIENT_ID, settings.GITHUB_CLIENT_SECRET),
+        json={"access_token": access_token},
+        headers={
+            "Accept": "application/vnd.github+json",
+            "X-GitHub-Api-Version": GITHUB_API_VERSION,
+        },
+    )
 
     if response.status_code not in {204, 404, 401}:
-        raise HTTPException(
-            status_code=status.HTTP_502_BAD_GATEWAY,
-            detail="GitHub token revocation failed.",
-        )
+        _raise_github_status(response, "GitHub token revocation failed.")

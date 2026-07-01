@@ -1,5 +1,6 @@
 from contextlib import asynccontextmanager
 from pathlib import Path
+import logging
 
 from fastapi import FastAPI
 from fastapi.exceptions import RequestValidationError
@@ -13,17 +14,16 @@ from slowapi.errors import RateLimitExceeded
 from app.api.router import api_router
 from app.core.config import settings
 from app.core.logging import configure_logging
-from app.modules.projects.service import (
-    InProcessPredictionAdapter,
-    InProcessRiskAdapter,
-)
 from app.modules.textual_analysis.api import limiter as requirements_limiter
 
 import asyncio
 from app.db.session import SessionLocal
 from app.modules.auth import repository as auth_repository
+from app.modules.scans import repository as scan_repository
+from app.modules.projects import repository as project_repository
 
 configure_logging()
+logger = logging.getLogger(__name__)
 
 
 async def periodic_purge_expired():
@@ -33,18 +33,19 @@ async def periodic_purge_expired():
             async with SessionLocal() as db:
                 await auth_repository.purge_expired(db)
         except Exception:
-            pass
+            logger.exception("Failed to purge expired refresh tokens")
         # Sleep for 24 hours (86400 seconds)
         await asyncio.sleep(86400)
 
 
 @asynccontextmanager
 async def lifespan(application: FastAPI):
+    async with SessionLocal() as db:
+        await scan_repository.fail_incomplete_scans(db)
+        await project_repository.fail_incomplete_metrics(db)
+
     # Start periodic refresh token purging in the background
     purge_task = asyncio.create_task(periodic_purge_expired())
-
-    application.state.prediction_service = InProcessPredictionAdapter()
-    application.state.risk_service = InProcessRiskAdapter()
 
     yield
 
