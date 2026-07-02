@@ -6,8 +6,7 @@ from app.modules.metrics.models import FileMetrics
 from datetime import datetime, timezone
 import logging
 import uuid
-from dataclasses import dataclass
-from typing import Any, Protocol
+from typing import Any
 import asyncio
 from fastapi import HTTPException, status
 from sqlalchemy.exc import IntegrityError
@@ -16,12 +15,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.security import decrypt_github_token
 from app.modules.auth.models import User
 from app.modules.defect_prediction import service as prediction_service_module
-from app.modules.defect_prediction.service import describe_model, predict_batch
 from app.modules.fuzzy_logic.schemas import FileRiskInput, RiskAssessmentRequest
 from app.modules.fuzzy_logic import service as fuzzy_logic_service
 from app.modules.textual_analysis import service as textual_analysis_service
 from app.modules.diagram_analysis import service as diagram_analysis_service
-from app.modules.fuzzy_logic.service import assess_project_risk_async as assess_fuzzy_logic_risk
 from app.modules.dashboard import service as dashboard_service
 from app.modules.auth import service as auth_service
 from app.modules.scans import service as scans_service
@@ -47,81 +44,6 @@ from app.modules.repositories import github_client
 from app.modules.metrics import service as metrics_service
 
 logger = logging.getLogger("app.modules.projects.service")
-
-
-@dataclass(slots=True)
-class PredictionInput:
-    file_path: str
-    metrics: dict[str, Any]
-
-
-@dataclass(slots=True)
-class RiskInput:
-    file_path: str
-    defect_probability: float
-    alert_severity: float
-    security_severity: float
-
-
-class PredictionService(Protocol):
-    async def predict_batch(
-            self,
-            project_id: str | None,
-            files: list[PredictionInput],
-    ) -> dict[str, Any]: ...
-
-    async def get_model_info(self) -> dict[str, Any]:
-        pass
-
-
-class RiskService(Protocol):
-    async def assess(
-            self,
-            project_id: str | None,
-            files: list[RiskInput],
-    ) -> dict[str, Any]: ...
-
-
-class InProcessPredictionAdapter(PredictionService):
-    async def predict_batch(
-            self,
-            project_id: str | None,
-            files: list[PredictionInput],
-    ) -> dict[str, Any]:
-        response = predict_batch(
-            project_id=project_id,
-            files=[
-                {"file_path": file.file_path, "metrics": file.metrics}
-                for file in files
-            ],
-        )
-        return response.model_dump(mode="json")
-
-    async def get_model_info(self) -> dict[str, Any]:
-        return describe_model().model_dump(mode="json")
-
-
-class InProcessRiskAdapter(RiskService):
-    async def assess(
-            self,
-            project_id: str | None,
-            files: list[RiskInput],
-    ) -> dict[str, Any]:
-        response = await assess_fuzzy_logic_risk(
-            RiskAssessmentRequest(
-                project_id=project_id,
-                files=[
-                    FileRiskInput(
-                        file_path=file.file_path,
-                        defect_probability=file.defect_probability,
-                        alert_severity=file.alert_severity,
-                        security_severity=file.security_severity,
-                    )
-                    for file in files
-                ],
-            )
-        )
-        return response.model_dump(mode="json")
 
 
 def _get_github_token(user: User) -> str:
@@ -393,7 +315,6 @@ async def predict_project_defects(
         db: AsyncSession,
         current_user: User,
         project_id: uuid.UUID,
-        prediction_service: PredictionService,
 ) -> ProjectPredictionResponse:
     project = await get_project(db, current_user, project_id)
 
@@ -433,13 +354,15 @@ async def predict_project_defects(
         )
 
     try:
-        result = await prediction_service.predict_batch(
+        prediction = await asyncio.to_thread(
+            prediction_service_module.predict_batch,
             project_id=str(project_id),
             files=[
-                PredictionInput(file_path=row.file_path, metrics=row.metrics_json)
+                {"file_path": row.file_path, "metrics": row.metrics_json}
                 for row in completed_rows
             ],
         )
+        result = prediction.model_dump(mode="json")
         response = ProjectPredictionResponse.model_validate(result)
     except HTTPException:
         raise
@@ -572,8 +495,6 @@ async def assess_project_risk(
         db: AsyncSession,
         current_user: User,
         project_id: uuid.UUID,
-        risk_service: RiskService,
-        prediction_service: PredictionService,
         scan_id: str | None = None,
 ) -> ProjectRiskAssessmentResponse:
     project = await repository.get_by_id(db, project_id, current_user.id)
@@ -622,13 +543,15 @@ async def assess_project_risk(
         )
 
     try:
-        ml_result = await prediction_service.predict_batch(
+        prediction = await asyncio.to_thread(
+            prediction_service_module.predict_batch,
             project_id=str(project_id),
             files=[
-                PredictionInput(file_path=row.file_path, metrics=row.metrics_json)
+                {"file_path": row.file_path, "metrics": row.metrics_json}
                 for row in completed_rows
             ],
         )
+        ml_result = prediction.model_dump(mode="json")
     except HTTPException:
         raise
     except Exception as exc:
@@ -703,7 +626,7 @@ async def assess_project_risk(
             norm_path = prediction["file_path"].replace("\\", "/").lstrip("./").lower()
             sca_entry = sca_normalised.get(norm_path, {})
             files.append(
-                RiskInput(
+                FileRiskInput(
                     file_path=prediction["file_path"],
                     defect_probability=prediction["defect_probability"],
                     alert_severity=sca_entry.get(
@@ -718,7 +641,10 @@ async def assess_project_risk(
             )
 
         try:
-            result = await risk_service.assess(project_id=str(project_id), files=files)
+            result = await fuzzy_logic_service.assess_project_risk_async(
+                RiskAssessmentRequest(project_id=str(project_id), files=files)
+            )
+            result = result.model_dump(mode="json")
             response = ProjectRiskAssessmentResponse.model_validate(result)
         except HTTPException:
             raise
@@ -864,13 +790,11 @@ async def _run_full_analysis_pipeline_on_new_commit(
         logger.info(f"Metrics extraction completed for project {project_id}")
 
         # Defect Prediction (runs immediately after metrics extraction)
-        prediction_service = InProcessPredictionAdapter()
         async with SessionLocal() as db:
             await predict_project_defects(
                 db=db,
                 current_user=current_user,
                 project_id=project_id,
-                prediction_service=prediction_service,
             )
             logger.info(f"Defect prediction completed for project {project_id}")
 
@@ -916,15 +840,11 @@ async def _run_full_analysis_pipeline_on_new_commit(
         scan_id = results[1]
 
         # 3. Risk Assessment (runs after both Metrics/Prediction and SCA are done)
-        risk_service = InProcessRiskAdapter()
-        prediction_service = InProcessPredictionAdapter()
         async with SessionLocal() as db:
             await assess_project_risk(
                 db=db,
                 current_user=current_user,
                 project_id=project_id,
-                risk_service=risk_service,
-                prediction_service=prediction_service,
                 scan_id=str(scan_id),
             )
             logger.info(f"Fuzzy logic risk assessment completed successfully for project {project_id}")

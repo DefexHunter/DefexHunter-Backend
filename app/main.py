@@ -13,10 +13,6 @@ from slowapi.errors import RateLimitExceeded
 from app.api.router import api_router
 from app.core.config import settings
 from app.core.logging import configure_logging
-from app.modules.projects.service import (
-    InProcessPredictionAdapter,
-    InProcessRiskAdapter,
-)
 from app.modules.textual_analysis.api import limiter as requirements_limiter
 
 import asyncio
@@ -42,9 +38,6 @@ async def periodic_purge_expired():
 async def lifespan(application: FastAPI):
     # Start periodic refresh token purging in the background
     purge_task = asyncio.create_task(periodic_purge_expired())
-
-    application.state.prediction_service = InProcessPredictionAdapter()
-    application.state.risk_service = InProcessRiskAdapter()
 
     yield
 
