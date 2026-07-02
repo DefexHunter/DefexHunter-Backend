@@ -225,3 +225,195 @@ def test_validate_llm_result_analysis_verbatim():
     report = AnalysisReport(file_name="test.txt", requirements=[req], issues=[issue])
     with pytest.raises(LLMResponseError, match="flagged phrase 'fast' is not verbatim"):
         _validate_llm_result(report)
+
+
+def test_missing_measurements_issue_type_is_supported():
+    from app.modules.textual_analysis.schemas import AnalysisReport, SegmentedRequirement, RequirementIssue
+
+    req = SegmentedRequirement(
+        id="REQ-001",
+        text="The system shall respond quickly.",
+        requirement_type="non-functional",
+    )
+    issue = RequirementIssue(
+        type="Missing measurements",
+        requirement_id="REQ-001",
+        evaluation_reasoning="The performance target has no measurable threshold.",
+        flagged_phrase="quickly",
+        severity="medium",
+        explanation="The requirement cannot be objectively verified without a response-time target.",
+        suggested_rewrite="The system shall respond within [defined threshold] for [defined workload].",
+        impacted_quality_attribute="performance",
+    )
+
+    report = AnalysisReport(file_name="test.txt", requirements=[req], issues=[issue])
+
+    assert report.issues[0].type == "Missing measurements"
+    assert report.requirements[0].requirement_type == "non-functional"
+
+
+@pytest.mark.parametrize(
+    "issue_type",
+    [
+        "Implementation leakage",
+        "Unrealistic constraints",
+        "Hidden dependencies",
+        "Compound requirement",
+        "Terminology inconsistency",
+        "Scope risk",
+    ],
+)
+def test_unsupported_issue_types_are_not_supported(issue_type):
+    from pydantic import ValidationError
+    from app.modules.textual_analysis.schemas import RequirementIssue
+
+    with pytest.raises(ValidationError):
+        RequirementIssue(
+            type=issue_type,
+            requirement_id="REQ-001",
+            evaluation_reasoning="This type is no longer part of the taxonomy.",
+            flagged_phrase="PostgreSQL",
+            severity="medium",
+            explanation="Unsupported issue type.",
+            suggested_rewrite="Use a supported issue type.",
+            impacted_quality_attribute="maintainability",
+        )
+
+
+def test_call_llm_json_retries_transient_provider_failure(monkeypatch):
+    import httpx
+    from app.modules.textual_analysis import analyzer
+    from app.modules.textual_analysis.schemas import SegmentationResponse
+
+    attempts = {"count": 0}
+
+    def fake_chat(prompt: str):
+        attempts["count"] += 1
+        if attempts["count"] == 1:
+            raise httpx.TimeoutException("timed out")
+        return {
+            "message": {
+                "content": (
+                    '{"file_name":"requirements.csv","requirements":['
+                    '{"id":"REQ-001","text":"The system shall authenticate users.",'
+                    '"requirement_type":"functional"}]}'
+                )
+            }
+        }
+
+    monkeypatch.setattr(analyzer, "_chat_with_ollama", fake_chat)
+    monkeypatch.setattr(analyzer.time, "sleep", lambda delay: None)
+
+    result = analyzer._call_llm_json("prompt", SegmentationResponse, pass_name="test pass")
+
+    assert attempts["count"] == 2
+    assert result.requirements[0].id == "REQ-001"
+
+
+def test_call_llm_json_retries_invalid_response_shape(monkeypatch):
+    from app.modules.textual_analysis import analyzer
+    from app.modules.textual_analysis.schemas import SegmentationResponse
+
+    attempts = {"count": 0}
+
+    def fake_chat(prompt: str):
+        attempts["count"] += 1
+        if attempts["count"] == 1:
+            return {"message": {"content": '{"file_name":"requirements.csv","requirements":[]}'}}
+        return {
+            "message": {
+                "content": (
+                    '{"file_name":"requirements.csv","requirements":['
+                    '{"id":"REQ-001","text":"The system shall authenticate users.",'
+                    '"requirement_type":"functional"}]}'
+                )
+            }
+        }
+
+    monkeypatch.setattr(analyzer, "_chat_with_ollama", fake_chat)
+    monkeypatch.setattr(analyzer.time, "sleep", lambda delay: None)
+
+    result = analyzer._call_llm_json("prompt", SegmentationResponse, pass_name="test pass")
+
+    assert attempts["count"] == 2
+    assert result.requirements[0].text == "The system shall authenticate users."
+
+
+def test_sync_evaluate_accepts_issues_only_llm_response(monkeypatch):
+    from app.modules.textual_analysis import analyzer
+    from app.modules.textual_analysis.schemas import IssueAnalysisResponse, SegmentationResponse, SegmentedRequirement
+
+    segmented = SegmentationResponse(
+        file_name="requirements.csv",
+        requirements=[
+            SegmentedRequirement(
+                id="REQ-001",
+                text="The system shall respond quickly.",
+                requirement_type="non-functional",
+            )
+        ],
+    )
+
+    def fake_call(prompt, schema, *, pass_name):
+        assert schema is IssueAnalysisResponse
+        assert '"requirements"' not in prompt.split("Return JSON with this shape:", 1)[1].split("CRITICAL RULES:", 1)[0]
+        return IssueAnalysisResponse(
+            file_name="requirements.csv",
+            issues=[
+                {
+                    "type": "Missing measurements",
+                    "requirement_id": "REQ-001",
+                    "evaluation_reasoning": "No measurable threshold is specified.",
+                    "flagged_phrase": "quickly",
+                    "severity": "medium",
+                    "explanation": "The response-time target is subjective.",
+                    "suggested_rewrite": "The system shall respond within [defined threshold].",
+                    "impacted_quality_attribute": "performance",
+                }
+            ],
+        )
+
+    monkeypatch.setattr(analyzer, "_call_llm_json", fake_call)
+
+    report = analyzer._sync_evaluate(segmented)
+
+    assert report.requirements == segmented.requirements
+    assert report.issues[0].type == "Missing measurements"
+
+
+def test_sync_evaluate_prompt_uses_qa_lead_and_limited_taxonomy(monkeypatch):
+    from app.modules.textual_analysis import analyzer
+    from app.modules.textual_analysis.schemas import IssueAnalysisResponse, SegmentationResponse, SegmentedRequirement
+
+    segmented = SegmentationResponse(
+        file_name="requirements.csv",
+        requirements=[
+            SegmentedRequirement(
+                id="REQ-001",
+                text="The system shall authenticate users.",
+                requirement_type="functional",
+            )
+        ],
+    )
+
+    def fake_call(prompt, schema, *, pass_name):
+        assert "expert QA Lead" in prompt
+        allowed_line = prompt.split('Every issue must have a "type" field matching EXACTLY one of:', 1)[1]
+        allowed_line = allowed_line.split("\n", 2)[1]
+        assert "Ambiguity" in allowed_line
+        assert "Incompleteness" in allowed_line
+        assert "Non-testability" in allowed_line
+        assert "Missing measurements" in allowed_line
+        assert "Inconsistency" in allowed_line
+        assert "Unrealistic constraints" not in allowed_line
+        assert "Hidden dependencies" not in allowed_line
+        assert "Compound requirement" not in allowed_line
+        assert "Terminology inconsistency" not in allowed_line
+        assert "Scope risk" not in allowed_line
+        return IssueAnalysisResponse(file_name="requirements.csv", issues=[])
+
+    monkeypatch.setattr(analyzer, "_call_llm_json", fake_call)
+
+    report = analyzer._sync_evaluate(segmented)
+
+    assert report.issues == []
