@@ -437,6 +437,48 @@ async def test_profile_picture_upload_and_download_flow(client):
 
 
 @pytest.mark.asyncio
+async def test_profile_picture_survives_username_change(client):
+    signup_response = await client.post(
+        "/api/v1/auth/signup",
+        json={"username": "picrenameuser", "password": "StrongPass1!"},
+    )
+    assert signup_response.status_code == 201
+    access_token = signup_response.json()["access_token"]
+
+    me_response = await client.get(
+        "/api/v1/auth/me",
+        headers={"Authorization": f"Bearer {access_token}"},
+    )
+    user_id = me_response.json()["id"]
+
+    png_content = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06\x00\x00\x00\x1f\x15\xc4\x89"
+    upload_response = await client.post(
+        "/api/v1/auth/me/profile-picture",
+        headers={"Authorization": f"Bearer {access_token}"},
+        files={"file": ("avatar.png", png_content, "image/png")},
+    )
+    assert upload_response.status_code == 200
+
+    update_response = await client.patch(
+        "/api/v1/auth/me",
+        headers={"Authorization": f"Bearer {access_token}"},
+        json={"username": "picrenameduser"},
+    )
+    assert update_response.status_code == 200
+    update_data = update_response.json()
+    expected_url = f"/api/v1/auth/users/{user_id}/profile-picture"
+    assert update_data["username"] == "picrenameduser"
+    assert update_data["profile_picture_url"].startswith(expected_url)
+
+    get_me_pic = await client.get(
+        "/api/v1/auth/me/profile-picture",
+        headers={"Authorization": f"Bearer {access_token}"},
+    )
+    assert get_me_pic.status_code == 200
+    assert get_me_pic.content == png_content
+
+
+@pytest.mark.asyncio
 async def test_profile_picture_size_limit(client):
     signup_response = await client.post(
         "/api/v1/auth/signup",
