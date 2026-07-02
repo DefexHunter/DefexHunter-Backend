@@ -46,6 +46,7 @@ _STRONG_PASSWORD_RE = re.compile(
 _USERNAME_RE = re.compile(r"^[a-zA-Z0-9_\-]{3,64}$")
 OAUTH_RESULT_TTL = timedelta(minutes=1)
 OAUTH_STATE_TTL = timedelta(minutes=10)
+_PROFILE_PICTURE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".gif", ".webp"}
 
 
 def _sha256(value: str) -> str:
@@ -594,6 +595,7 @@ async def update_profile(db: AsyncSession, user: User, update_data: UserUpdate) 
             )
         user.username = update_data.username
 
+    _sync_profile_picture_url(user)
     updated_user = await repository.update_user(db, user)
     await db.commit()
     await db.refresh(updated_user)
@@ -658,9 +660,8 @@ async def upload_profile_picture(
             detail="Invalid image format. The file content does not match allowed image signatures.",
         )
 
-    allowed_extensions = {".jpg", ".jpeg", ".png", ".gif", ".webp"}
     suffix = Path(file.filename).suffix.lower()
-    if suffix not in allowed_extensions:
+    if suffix not in _PROFILE_PICTURE_EXTENSIONS:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="File extension must be one of: .jpg, .jpeg, .png, .gif, .webp",
@@ -681,7 +682,7 @@ async def upload_profile_picture(
 
     # Clean up any old files starting with this user ID (to prevent orphaned files/storage leaks)
     def cleanup_old_files():
-        for ext in allowed_extensions:
+        for ext in _PROFILE_PICTURE_EXTENSIONS:
             old_path = storage_dir / f"{user.id}{ext}"
             if old_path.is_file() and old_path != destination:
                 old_path.unlink(missing_ok=True)
@@ -691,11 +692,25 @@ async def upload_profile_picture(
     # Write file content without blocking the event loop
     await anyio.to_thread.run_sync(lambda: destination.write_bytes(image_bytes))
 
-    user.profile_picture_url = f"{settings.API_V1_STR}/auth/users/{user.id}/profile-picture?v={int(time.time())}"
+    user.profile_picture_url = _profile_picture_url(user.id)
     updated_user = await repository.update_user(db, user)
     await db.commit()
     await db.refresh(updated_user)
     return UserRead.model_validate(updated_user)
+
+
+def _profile_picture_url(user_id: uuid.UUID) -> str:
+    return f"{settings.API_V1_STR}/auth/users/{user_id}/profile-picture?v={int(time.time())}"
+
+
+def _profile_picture_file_exists(user_id: uuid.UUID) -> bool:
+    storage_dir = Path(settings.PROFILE_PICTURE_DIR)
+    return any((storage_dir / f"{user_id}{ext}").is_file() for ext in _PROFILE_PICTURE_EXTENSIONS)
+
+
+def _sync_profile_picture_url(user: User) -> None:
+    if user.profile_picture_url and _profile_picture_file_exists(user.id):
+        user.profile_picture_url = _profile_picture_url(user.id)
 
 
 def resolve_profile_picture_path(user: User) -> tuple[Path, str | None]:
@@ -706,10 +721,9 @@ def resolve_profile_picture_path(user: User) -> tuple[Path, str | None]:
         )
 
     storage_dir = Path(settings.PROFILE_PICTURE_DIR)
-    allowed_extensions = {".jpg", ".jpeg", ".png", ".gif", ".webp"}
     
     path = None
-    for ext in allowed_extensions:
+    for ext in _PROFILE_PICTURE_EXTENSIONS:
         candidate = storage_dir / f"{user.id}{ext}"
         if candidate.is_file():
             path = candidate
