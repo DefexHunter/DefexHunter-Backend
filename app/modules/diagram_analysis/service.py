@@ -1,6 +1,8 @@
 """App-owned diagram analysis services."""
 
 import asyncio
+import multiprocessing as mp
+import queue
 import re
 import uuid
 import xml.etree.ElementTree as ET
@@ -28,6 +30,75 @@ _validation_engine = None
 _defect_scorer = None
 _format_detector = None
 _type_detector = None
+
+DIAGRAM_ANALYSIS_TIMEOUT_SECONDS = 10
+
+
+class DiagramAnalysisTimeoutError(ValueError):
+    """Raised when diagram parsing or validation exceeds the configured timeout."""
+
+
+def _run_validation_engine_child(
+    content: str,
+    diagram_type: str,
+    format: str,
+    result_queue,
+) -> None:
+    """Run expensive parsing and validation in a child process."""
+    try:
+        result = ValidationEngine().validate(
+            content=content,
+            diagram_type=diagram_type,
+            format=format,
+        )
+        result_queue.put(("ok", result))
+    except Exception as exc:
+        result_queue.put(("error", exc.__class__.__name__, str(exc)))
+
+
+def _validate_with_process_timeout(
+    *,
+    content: str,
+    diagram_type: str,
+    format: str,
+    timeout_seconds: int = DIAGRAM_ANALYSIS_TIMEOUT_SECONDS,
+) -> dict:
+    """Run validation with a hard timeout so pathological diagrams cannot hang the API."""
+    context = mp.get_context("spawn" if "spawn" in mp.get_all_start_methods() else None)
+    result_queue = context.Queue(maxsize=1)
+    process = context.Process(
+        target=_run_validation_engine_child,
+        args=(content, diagram_type, format, result_queue),
+    )
+
+    process.start()
+    process.join(timeout_seconds)
+
+    if process.is_alive():
+        process.terminate()
+        process.join(2)
+        if process.is_alive():
+            process.kill()
+            process.join(2)
+        raise DiagramAnalysisTimeoutError(
+            f"Diagram analysis timed out after {timeout_seconds} seconds"
+        )
+
+    try:
+        status, *payload = result_queue.get_nowait()
+    except queue.Empty as exc:
+        raise ValueError("Diagram analysis failed without returning a result") from exc
+    finally:
+        result_queue.close()
+        result_queue.join_thread()
+
+    if status == "ok":
+        return payload[0]
+
+    error_type, error_message = payload
+    if error_type == "ValueError":
+        raise ValueError(error_message)
+    raise ValueError(f"{error_type}: {error_message}")
 
 
 def get_validation_engine():
@@ -125,7 +196,6 @@ async def validate_diagram_upload(
 
         format_detector = get_format_detector()
         type_detector = get_type_detector()
-        validation_engine = get_validation_engine()
         defect_scorer = get_defect_scorer()
 
         if format:
@@ -184,10 +254,21 @@ async def validate_diagram_upload(
         # Validate and parse diagram
         try:
             result = await asyncio.to_thread(
-                validation_engine.validate,
+                _validate_with_process_timeout,
                 content=diagram_content,
                 diagram_type=detected_type,
                 format=detected_format,
+            )
+        except DiagramAnalysisTimeoutError as e:
+            return DiagramValidationResponse(
+                detected_format=detected_format,
+                detected_type=detected_type,
+                detection_method=detection_method,
+                detection_successful=False,
+                error=str(e),
+                suggestion=(
+                    "Simplify the diagram or split it into smaller diagrams before validation"
+                ),
             )
         except ValueError as e:
             # Parser or validation setup errors with specific messages
