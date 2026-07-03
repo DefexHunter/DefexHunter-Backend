@@ -95,22 +95,100 @@ alembic upgrade head
 uvicorn app.main:app --reload
 ```
 
+## Docker Commands
+
+Start the backend stack:
+
+```bash
+docker compose up -d db api
+```
+
+Rebuild the API image and recreate the API container after code or dependency changes:
+
+```bash
+docker compose up -d --build api
+```
+
+Check container status:
+
+```bash
+docker compose ps
+```
+
+Follow API logs:
+
+```bash
+docker compose logs -f api
+```
+
+Run a quick health check:
+
+```bash
+curl http://localhost:8000/health
+```
+
+Stop the stack:
+
+```bash
+docker compose down
+```
+
+Stop the stack and remove named volumes, including the local PostgreSQL data volume:
+
+```bash
+docker compose down -v
+```
+
 ## Tests
 
-The test suite is organized under `tests/` by module. Real DB-backed API and repository tests were added during the migration work, including coverage for:
+Run tests inside the backend Docker container. The current compose override bind-mounts `app/`, `tests/`, `migrations/`, and `alembic.ini`; root-level files such as `pytest.ini` may not be visible in an already-running container until the image/container is rebuilt. For reliable runs in the current container, use `PYTHONPATH=/app`.
 
-- auth
-- projects
-- defect prediction
-- scans
-- fuzzy logic
-- textual analysis
-- static analysis helpers
+Run the full test suite:
 
-Run tests locally with the repo tooling already added for this project:
+```bash
+docker compose exec -T api sh -c 'PYTHONPATH=/app pytest -q'
+```
 
-```powershell
-.\tools\run_tests.ps1
+Run only unit tests:
+
+```bash
+docker compose exec -T api sh -c 'PYTHONPATH=/app pytest tests/unit tests/defect_prediction -q'
+```
+
+Run integration-focused API tests:
+
+```bash
+docker compose exec -T api sh -c 'PYTHONPATH=/app pytest tests/auth tests/projects tests/diagram_analysis tests/dashboard -q'
+```
+
+Run requirements/textual-analysis tests:
+
+```bash
+docker compose exec -T api sh -c 'PYTHONPATH=/app pytest tests/textual_analysis -q'
+```
+
+Collect tests without running them:
+
+```bash
+docker compose exec -T api sh -c 'PYTHONPATH=/app pytest --collect-only -q'
+```
+
+Run one test file:
+
+```bash
+docker compose exec -T api sh -c 'PYTHONPATH=/app pytest tests/auth/test_auth_api.py -q'
+```
+
+Run one test by name:
+
+```bash
+docker compose exec -T api sh -c 'PYTHONPATH=/app pytest tests/auth/test_auth_api.py -q -k profile_picture'
+```
+
+Current verified result:
+
+```text
+91 tests collected
 ```
 
 ## Notes
