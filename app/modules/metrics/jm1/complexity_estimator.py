@@ -68,18 +68,6 @@ def estimate_essential_complexity(
         - Multiple return/break/continue that disrupt structured flow
         - Labeled breaks (Java)
         - Early returns from nested blocks
-
-    For purely structured code, ev(G) = 1.
-    Must satisfy: 1 <= ev(G) <= v(G) (cyclomatic complexity).
-
-    Args:
-        source: Function source code.
-        lexer: Pygments lexer for tokenization.
-        cyclomatic_complexity: The function's cyclomatic complexity v(G).
-        language: Language identifier for language-specific rules.
-
-    Returns:
-        Estimated essential complexity (integer >= 1).
     """
     if not source.strip():
         return 1
@@ -143,16 +131,6 @@ def estimate_design_complexity(
     A decision point "bears a call" if any branch of that decision contains
     a function or method call.
 
-    Must satisfy: 1 <= iv(G) <= v(G).
-
-    Args:
-        source: Function source code.
-        lexer: Pygments lexer for tokenization.
-        cyclomatic_complexity: The function's cyclomatic complexity v(G).
-        language: Language identifier.
-
-    Returns:
-        Estimated design complexity (integer >= 1).
     """
     if not source.strip():
         return 1
@@ -188,8 +166,6 @@ def estimate_design_complexity(
             call_lines.add(i)
 
     # Count decision points where nearby lines (within a scope window) contain calls
-    # Heuristic: a decision on line L "bears a call" if any line in [L, L+scope_window]
-    # contains a call. scope_window approximates the block governed by the decision.
     scope_window = _estimate_scope_window(lines)
     call_bearing_decisions = 0
 
@@ -219,11 +195,6 @@ def compute_branch_count(cyclomatic_complexity: int) -> int:
     In JM1 dataset, BRANCH_COUNT counts the total number of branches
     (each decision point contributes 2 branches: true and false).
 
-    Args:
-        cyclomatic_complexity: McCabe's cyclomatic complexity v(G).
-
-    Returns:
-        Branch count (integer >= 0).
     """
     if cyclomatic_complexity <= 1:
         return 0
@@ -254,16 +225,7 @@ def merge_codeql_complexity(
     function_metrics: dict,
     codeql_results: Optional[Dict[str, dict]] = None
 ) -> dict:
-    """
-    Override estimated complexity with CodeQL-computed values if available.
 
-    Args:
-        function_metrics: Dict with estimated ESSENTIAL_COMPLEXITY and DESIGN_COMPLEXITY.
-        codeql_results: Optional dict mapping function/class names to CodeQL metrics.
-
-    Returns:
-        Updated metrics dict (modified in place and returned).
-    """
     if codeql_results is None:
         return function_metrics
 

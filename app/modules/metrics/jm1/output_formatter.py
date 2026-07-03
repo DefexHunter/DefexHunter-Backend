@@ -1,11 +1,5 @@
 """
 Output Formatter — JSON output builder for JM1 metrics.
-
-Structures analysis results into a clean JSON format with:
-    - metadata (repo info, timestamp, tool versions)
-    - function_metrics (flat list of per-function JM1 records)
-    - file_metrics (per-file aggregated JM1 + optional process metrics)
-    - summary (repo-level aggregate statistics)
 """
 
 import json
@@ -25,16 +19,6 @@ def format_output(
 ) -> dict:
     """
     Format all analysis results into the final JSON structure.
-
-    Args:
-        results: Raw FileResult list from parallel analysis.
-        file_metrics: Aggregated file-level metrics (may include PyDriller data).
-        summary: Repo-level summary statistics.
-        source_dir: Source directory that was analyzed.
-        source_base: Base path for computing relative file paths.
-
-    Returns:
-        Complete output dictionary ready for JSON serialization.
     """
     # Collect all function metrics from all files
     all_function_metrics = []
@@ -86,14 +70,6 @@ def format_output(
 def write_json(output: dict, output_path: str, indent: int = 2) -> str:
     """
     Write the output dictionary to a JSON file.
-
-    Args:
-        output: The complete output dictionary.
-        output_path: Path to the output JSON file.
-        indent: JSON indentation level.
-
-    Returns:
-        Absolute path to the written file.
     """
     os.makedirs(os.path.dirname(os.path.abspath(output_path)), exist_ok=True)
 

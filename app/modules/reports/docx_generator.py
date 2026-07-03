@@ -23,10 +23,6 @@ _ZEBRA_RGB      = (242, 247, 255)  # very light alternate rows
 _BLACK          = (0, 0, 0)
 _GRAY           = (128, 128, 128)
 
-
-# -----------------------------------------------------------------------------
-# Public entry points
-# -----------------------------------------------------------------------------
 def generate_combined_docx(report: CombinedReport) -> bytes:
     """Generate a combined 4-chapter DOCX styled like the reference document."""
     from docx import Document
