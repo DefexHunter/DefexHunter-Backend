@@ -56,16 +56,12 @@ def create_refresh_token(subject: str) -> tuple[str, datetime]:
 
 
 def decode_token(token: str) -> dict[str, Any]:
-    """Decode and validate a JWT. Raises jwt.PyJWTError on failure."""
+    """Decode and validate a JWT."""
     return jwt.decode(token, settings.SECRET_KEY, algorithms=[settings.JWT_ALGORITHM])
 
 
 def hash_token(token: str) -> str:
-    """Return the SHA-256 hex digest of a token.
-
-    Store this in the DB instead of the raw JWT so a DB leak never exposes
-    live tokens.  Always hash before any DB read/write involving a token.
-    """
+    """Return the SHA-256 hex digest of a token."""
     return sha256(token.encode()).hexdigest()
 
 
@@ -73,10 +69,7 @@ def hash_token(token: str) -> str:
 # Fernet encryption for GitHub tokens
 # ---------------------------------------------------------------------------
 
-# Build the Fernet instance once at module load so we don't pay key-parsing
-# cost on every encrypt/decrypt call.  The lambda defers construction until
-# the first call so the module can be imported even before settings are loaded
-# (e.g. during Alembic env.py startup when FERNET_KEY may be empty).
+
 _fernet_instance: Fernet | None = None
 
 

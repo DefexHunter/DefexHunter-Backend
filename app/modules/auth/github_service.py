@@ -42,18 +42,6 @@ def get_github_auth_url(
     return f"{GITHUB_AUTH_URL}?{urlencode(params)}"
 
 
-def get_github_connect_url(
-    state: str | None = None,
-    code_challenge: str | None = None,
-) -> str:
-    params = _build_auth_params(
-        settings.GITHUB_REDIRECT_URI,
-        state,
-        code_challenge,
-    )
-    return f"{GITHUB_AUTH_URL}?{urlencode(params)}"
-
-
 async def exchange_code_for_token(
     code: str,
     redirect_uri: str | None = None,
