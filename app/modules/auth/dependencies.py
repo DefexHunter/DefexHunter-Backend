@@ -52,33 +52,3 @@ async def get_current_user(
             headers={"WWW-Authenticate": "Bearer"},
         )
     return user
-
-
-def extract_bearer_token(headers: dict[str, str]) -> str | None:
-    """Extract bearer token from request headers without raising."""
-    auth = headers.get("authorization", "")
-    if not auth:
-        return None
-
-    prefix = "bearer "
-    if not auth.lower().startswith(prefix):
-        return None
-
-    token = auth[len(prefix):].strip()
-    return token or None
-
-
-def require_role(*roles: UserRole):
-    """Return a dependency that checks the current user has one of the specified roles."""
-
-    async def _role_checker(
-        current_user: User = Depends(get_current_user),
-    ) -> User:
-        if current_user.role not in roles:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="Insufficient permissions.",
-            )
-        return current_user
-
-    return _role_checker
