@@ -50,6 +50,19 @@ Important directories used by the backend:
 - profile pictures: `/data/profile_pictures`
 - static-analysis cache/workspace: `/data/sca`
 
+On Docker deployments, profile pictures are files, not database rows. The
+database stores only the URL path, while the image bytes are stored in the
+`defexhunter_profile_pictures_data` Docker volume mounted at
+`/data/profile_pictures`. Back up this volume on DigitalOcean Droplets and do
+not use `docker compose down -v` unless you intentionally want to delete
+uploaded profile pictures.
+
+If an older deployment used Compose's auto-generated volume name, migrate the
+existing data before recreating the stack with the explicit volume names in this
+repository. For example, copy from
+`<old-compose-project>_profile_pictures_data` into
+`defexhunter_profile_pictures_data`.
+
 ## Default Local Run
 
 Start the normal backend stack:
