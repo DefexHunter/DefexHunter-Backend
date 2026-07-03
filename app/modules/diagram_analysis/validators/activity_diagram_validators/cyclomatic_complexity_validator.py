@@ -1,6 +1,7 @@
 from app.modules.diagram_analysis.validators.base_validator import AbstractValidator
 from app.modules.diagram_analysis.diagram_defs.activity_diagram_schema import ActivityDiagram, NodeType
 from typing import List, Dict
+import networkx as nx
 
 
 class CyclomaticComplexityValidator(AbstractValidator):
@@ -94,44 +95,44 @@ class CyclomaticComplexityValidator(AbstractValidator):
                 suggestion="Many concurrent paths increase cognitive complexity. Consider grouping related activities."
             )
 
-    def _calculate_max_nesting_depth(self, diagram: ActivityDiagram, current_node_id: str = None, depth: int = 0,
-                                     visited: set = None) -> int:
-        """Calculate maximum nesting depth using DFS"""
-        if visited is None:
-            visited = set()
-            # Start from initial nodes
-            initial_nodes = [n for n in diagram.nodes if n.node_type == NodeType.INITIAL]
-            if not initial_nodes:
-                return 0
-            max_depth = 0
-            for initial in initial_nodes:
-                depth_result = self._calculate_max_nesting_depth(diagram, initial.id, 0, set())
-                max_depth = max(max_depth, depth_result)
-            return max_depth
+    def _calculate_max_nesting_depth(self, diagram: ActivityDiagram) -> int:
+        """Calculate structural depth without enumerating every simple path."""
+        graph = nx.DiGraph()
+        graph.add_nodes_from(node.id for node in diagram.nodes)
+        graph.add_edges_from((flow.from_node, flow.to_node) for flow in diagram.flows)
 
-        if current_node_id is None or current_node_id in visited:
-            return depth
+        initial_ids = [
+            node.id for node in diagram.nodes if node.node_type == NodeType.INITIAL
+        ]
+        if not initial_ids:
+            return 0
 
-        visited.add(current_node_id)
+        nesting_nodes = {
+            node.id
+            for node in diagram.nodes
+            if node.node_type in [NodeType.DECISION, NodeType.FORK]
+        }
 
-        node = diagram.get_node_by_id(current_node_id)
-        if not node:
-            return depth
+        # Condensation collapses cycles into a DAG. Dynamic programming over
+        # that DAG is linear in graph size instead of exponential in paths.
+        condensed = nx.condensation(graph)
+        component_by_node = condensed.graph['mapping']
+        weights = {
+            component: sum(node_id in nesting_nodes for node_id in data['members'])
+            for component, data in condensed.nodes(data=True)
+        }
+        initial_components = {component_by_node[node_id] for node_id in initial_ids}
+        depths = {component: -1 for component in condensed.nodes}
+        for component in initial_components:
+            depths[component] = weights[component]
 
-        current_depth = depth
+        for component in nx.topological_sort(condensed):
+            if depths[component] < 0:
+                continue
+            for successor in condensed.successors(component):
+                depths[successor] = max(
+                    depths[successor],
+                    depths[component] + weights[successor],
+                )
 
-        # Increase depth for decision and fork nodes
-        if node.node_type in [NodeType.DECISION, NodeType.FORK]:
-            current_depth += 1
-
-        outgoing = diagram.get_outgoing_flows(current_node_id)
-
-        if not outgoing:
-            return current_depth
-
-        max_child_depth = current_depth
-        for flow in outgoing:
-            child_depth = self._calculate_max_nesting_depth(diagram, flow.to_node, current_depth, visited.copy())
-            max_child_depth = max(max_child_depth, child_depth)
-
-        return max_child_depth
+        return max(depths.values(), default=0)

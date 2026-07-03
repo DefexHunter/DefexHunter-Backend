@@ -1,4 +1,5 @@
 import networkx as nx
+from itertools import islice
 from app.modules.diagram_analysis.validators.base_validator import AbstractValidator
 from app.modules.diagram_analysis.diagram_defs.activity_diagram_schema import ActivityDiagram, NodeType
 from typing import List, Dict, Tuple
@@ -16,10 +17,11 @@ class LoopDetectionValidator(AbstractValidator):
         if graph.number_of_nodes() == 0:
             return self.violations
 
-        # Get cycles
+        # Analyze a bounded sample. A graph can contain an exponential number
+        # of simple cycles, so materializing all of them is unsafe here.
         cycles = []
         try:
-            cycles = list(nx.simple_cycles(graph))
+            cycles = list(islice(nx.simple_cycles(graph), 101))
         except:
             cycles = self._find_cycles_manually(diagram)
 

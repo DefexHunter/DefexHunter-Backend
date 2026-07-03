@@ -1,5 +1,6 @@
 """App-owned diagram analysis services."""
 
+import asyncio
 import re
 import uuid
 import xml.etree.ElementTree as ET
@@ -16,6 +17,9 @@ from .models import (
     ViolationResponse,
 )
 from .parsers.parser_factory import ParserFactory
+from .parsers.mermaid.use_case_diagram_parser import (
+    MERMAID_USE_CASE_HEADER_PATTERN,
+)
 from .schemas import DiagramValidationResponse
 from .validators.validator_factory import ValidatorFactory
 
@@ -179,7 +183,8 @@ async def validate_diagram_upload(
 
         # Validate and parse diagram
         try:
-            result = validation_engine.validate(
+            result = await asyncio.to_thread(
+                validation_engine.validate,
                 content=diagram_content,
                 diagram_type=detected_type,
                 format=detected_format,
@@ -386,6 +391,10 @@ class FormatDetector:
             r"^\s*(sequenceDiagram|classDiagram|stateDiagram|flowchart|graph\s+)",
             content,
             re.MULTILINE | re.IGNORECASE,
+        ) or re.search(
+            MERMAID_USE_CASE_HEADER_PATTERN,
+            content,
+            re.MULTILINE | re.IGNORECASE,
         )
         if has_mermaid_header:
             return False
@@ -403,6 +412,7 @@ class FormatDetector:
             r"^\s*stateDiagram",
             r"^\s*flowchart",
             r"^\s*graph\s+(TD|TB|BT|RL|LR)",
+            MERMAID_USE_CASE_HEADER_PATTERN,
         ]
         return any(re.search(pattern, content, re.MULTILINE | re.IGNORECASE) for pattern in mermaid_patterns)
 
@@ -447,6 +457,13 @@ class DiagramTypeDetector:
 
     @staticmethod
     def _detect_mermaid_type(content: str) -> Optional[str]:
+        if re.search(
+            MERMAID_USE_CASE_HEADER_PATTERN,
+            content,
+            re.MULTILINE | re.IGNORECASE,
+        ):
+            return DiagramType.USECASE.value
+
         content_lower = content.lower().replace(" ", "")
         if "classdiagram" in content_lower:
             return DiagramType.CLASS.value
