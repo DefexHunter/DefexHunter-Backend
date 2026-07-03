@@ -125,7 +125,16 @@ class FlowValidator(AbstractValidator):
         graph = self._build_graph(diagram)
 
         try:
-            cycles = list(nx.simple_cycles(graph))
+            # Strongly connected components identify cyclic regions in linear
+            # time. Enumerating every simple cycle can be exponential.
+            cycles = []
+            for component in nx.strongly_connected_components(graph):
+                if len(component) > 1:
+                    cycles.append(list(component))
+                elif component:
+                    node_id = next(iter(component))
+                    if graph.has_edge(node_id, node_id):
+                        cycles.append([node_id])
 
             for cycle in cycles:
                 # Check if cycle has an exit path

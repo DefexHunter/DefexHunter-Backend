@@ -56,29 +56,41 @@ class PerformanceValidator(AbstractValidator):
         if not initial_nodes or not final_nodes:
             return
 
-        try:
-            for initial in initial_nodes:
-                for final in final_nodes:
-                    if nx.has_path(graph, initial.id, final.id):
-                        # Get all simple paths
-                        paths = list(nx.all_simple_paths(graph, initial.id, final.id))
-                        for path in paths:
-                            # Count only action nodes in path
-                            action_count = sum(1 for node_id in path
-                                               if diagram.get_node_by_id(node_id)
-                                               and diagram.get_node_by_id(node_id).node_type == NodeType.ACTION)
+        action_nodes = {
+            node.id for node in diagram.nodes if node.node_type == NodeType.ACTION
+        }
+        final_ids = {node.id for node in final_nodes}
 
-                            if action_count > 15:
-                                self._add_violation(
-                                    severity='medium',
-                                    category='complexity',
-                                    element='execution path',
-                                    description=f'Execution path has {action_count} actions',
-                                    suggestion='Consider breaking into smaller sub-activities or using call activity nodes'
-                                )
-                                break
-        except:
-            pass
+        # Enumerating every simple path is exponential on diagrams with many
+        # decisions/forks. Track only the action count needed to cross the
+        # threshold, making this O((V + E) * threshold), including for cycles.
+        threshold = 15
+        pending = [
+            (node.id, int(node.id in action_nodes)) for node in initial_nodes
+        ]
+        visited = set(pending)
+
+        while pending:
+            node_id, action_count = pending.pop()
+            if node_id in final_ids and action_count > threshold:
+                self._add_violation(
+                    severity='medium',
+                    category='complexity',
+                    element='execution path',
+                    description=f'Execution path has more than {threshold} actions',
+                    suggestion='Consider breaking into smaller sub-activities or using call activity nodes'
+                )
+                return
+
+            for next_id in graph.successors(node_id):
+                next_count = min(
+                    threshold + 1,
+                    action_count + int(next_id in action_nodes),
+                )
+                state = (next_id, next_count)
+                if state not in visited:
+                    visited.add(state)
+                    pending.append(state)
 
     def _check_bottlenecks(self, diagram: ActivityDiagram):
         """Check for potential bottlenecks (high fan-in nodes)"""
