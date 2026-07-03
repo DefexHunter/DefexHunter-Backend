@@ -1,19 +1,3 @@
-"""Data-driven Mamdani fuzzy inference engine for software defect risk assessment.
-
-Fuses three inputs into a risk score (0-100) and risk level using membership
-functions derived at assessment time from the project's own data distribution
-via the Five Number Summary method (Hasan & Sobhan, 2020).
-
-Inputs (all in [0, 1], scaled to [0, 100] internally):
-  - defect_probability  — ensemble-averaged ML defect score
-  - alert_severity               - weighted mean of CodeQL alert levels
-  - security_severity            - max CodeQL security-severity / 10
-
-Rule base: 22 expert-designed, standalone Mamdani rules (see rules.py).
-Outlier detection is a natural by-product: values with full membership in
-the VeryLow / VeryHigh states are extreme outliers; partial membership
-indicates mild outliers (Hasan & Sobhan, 2020, Section 4).
-"""
 
 from __future__ import annotations
 
@@ -34,10 +18,7 @@ logger = logging.getLogger("fl.engine")
 
 _STATES: tuple[str, ...] = ("very_low", "low", "medium", "high", "very_high")
 
-# Risk level thresholds applied to the crisp defuzzified output (0-100).
-# Format: (upper_bound_exclusive, label, rule-based confidence hint)
-# Adjusted thresholds (25/45/65/85) reduce false positives by requiring higher
-# scores to reach each risk level compared to original (20/40/60/80).
+# Risk level thresholds applied to the crisp defuzzified output (0-100) if not in those then very high.
 _THRESHOLDS: tuple[tuple[float, str, float], ...] = (
     (25.0, "VERY_LOW", 0.90),
     (45.0, "LOW", 0.85),
@@ -53,15 +34,6 @@ class FuzzyRiskEngine:
     submitted file data (adaptive mode) when enough samples are present,
     or from fixed expert-chosen breakpoints (fallback mode) otherwise.
 
-    Parameters
-    ----------
-    file_values:
-        List of ``(defect_probability, alert_severity,
-        security_severity)``
-        tuples — all values in ``[0, 1]``.
-    min_samples:
-        Minimum file count required to activate adaptive mode.
-        Defaults to ``FuzzyRiskEngine.MIN_SAMPLES`` (4).
     """
 
     MIN_SAMPLES: int = 4
@@ -277,9 +249,6 @@ def _assign_input_mfs(
     stats: dict[str, float] | None,
 ) -> None:
     """Assign five-state membership functions to an input variable.
-
-    Uses data-driven breakpoints derived from *stats* when available;
-    falls back to fixed expert-chosen breakpoints otherwise.
 
     Membership function shapes follow the paper directly:
       - VeryLow  : semi-trapezoidal (left shoulder)

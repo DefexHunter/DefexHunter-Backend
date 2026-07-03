@@ -2,8 +2,6 @@
 Function Extractor — Lizard wrapper for detecting functions and their boundaries.
 
 Uses lizard.analyze_file() to detect functions in any supported language and
-extract their source code, cyclomatic complexity, token count, and line ranges.
-Designed to be pickle-safe for ProcessPoolExecutor.
 """
 
 import os
@@ -46,13 +44,6 @@ def is_analyzable(filepath: str) -> bool:
 def extract_functions(filepath: str, source: Optional[str] = None) -> List[FunctionInfo]:
     """
     Extract all functions from a source file using Lizard.
-
-    Args:
-        filepath: Path to the source file.
-        source: Optional pre-read source code string. If None, file is read from disk.
-
-    Returns:
-        List of FunctionInfo objects with source code slices attached.
     """
     if not is_analyzable(filepath):
         return []
@@ -111,13 +102,6 @@ def extract_functions(filepath: str, source: Optional[str] = None) -> List[Funct
 def extract_functions_from_source(filename: str, source: str) -> List[FunctionInfo]:
     """
     Extract functions from a source code string (not a file on disk).
-
-    Args:
-        filename: Filename used to identify the language (e.g., "test.java").
-        source: The source code string.
-
-    Returns:
-        List of FunctionInfo objects.
     """
     return extract_functions(filename, source=source)
 

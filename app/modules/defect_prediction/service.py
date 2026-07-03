@@ -30,10 +30,6 @@ def predict_batch(
 ) -> PredictionResponse:
     """Run batch defect prediction via the ML service (or local fallback).
 
-    Args:
-        project_id: Optional project identifier echoed in the response.
-        files:      List of dicts with keys ``file_path`` and ``metrics``.
-
     Returns:
         PredictionResponse with per-file predictions and summary stats.
     """
@@ -88,7 +84,7 @@ def describe_model() -> ModelInfo:
 
 
 # ---------------------------------------------------------------------------
-# DB helpers (unchanged)
+# DB helpers
 # ---------------------------------------------------------------------------
 
 async def get_latest_for_project(

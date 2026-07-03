@@ -66,14 +66,6 @@ def classify_lines(source: str, lexer=None, filepath: str = "") -> LOCMetrics:
         - comment-only: contains only comment tokens (and whitespace)
         - code-and-comment: contains both code and comment tokens
         - executable: contains code but no comments
-
-    Args:
-        source: The source code string to classify.
-        lexer: Optional pre-created Pygments lexer. If None, guessed from filepath.
-        filepath: Used to guess lexer if not provided.
-
-    Returns:
-        LOCMetrics with counts for each category.
     """
     if not source or not source.strip():
         return LOCMetrics(loc_total=source.count("\n") + (1 if source and not source.endswith("\n") else 0))

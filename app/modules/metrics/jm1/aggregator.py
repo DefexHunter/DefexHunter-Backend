@@ -21,11 +21,6 @@ def aggregate_file_metrics(results: List[FileResult]) -> Dict[str, dict]:
     For files with functions: aggregates function-level metrics (sum LOC, sum/avg complexity).
     For files with no functions: uses file-level metrics directly.
 
-    Args:
-        results: List of FileResult objects from parallel analysis.
-
-    Returns:
-        Dict mapping normalized file paths to aggregated metric dicts.
     """
     file_metrics = {}
 
@@ -53,12 +48,6 @@ def aggregate_repo_summary(
     """
     Compute repository-level aggregate statistics.
 
-    Args:
-        file_metrics: Dict of file_path -> file-level metrics.
-        all_function_metrics: Flat list of all function-level metric dicts.
-
-    Returns:
-        Summary dict with totals, averages, and max values.
     """
     total_files = len(file_metrics)
     total_functions = len(all_function_metrics)
@@ -137,13 +126,6 @@ def merge_with_pydriller(
     Matches files by normalized relative paths. PyDriller metrics are appended
     under a 'process_metrics' key in each file's metric dict.
 
-    Args:
-        file_metrics: Dict of file_path -> JM1 metrics.
-        pydriller_path: Path to PyDriller metrics.json file.
-        source_base: Base directory to compute relative paths from.
-
-    Returns:
-        Updated file_metrics dict with merged process metrics.
     """
     try:
         with open(pydriller_path, "r", encoding="utf-8") as f:

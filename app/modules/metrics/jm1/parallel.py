@@ -31,7 +31,7 @@ logger = logging.getLogger(__name__)
 
 
 # ---------------------------------------------------------------------------
-# Data structures for results (must be pickle-safe for ProcessPoolExecutor)
+# Data structures for results
 # ---------------------------------------------------------------------------
 
 @dataclass
@@ -114,16 +114,6 @@ class FileResult:
 def analyze_single_file(filepath: str) -> FileResult:
     """
     Analyze a single source file and extract all JM1 metrics.
-
-    This function is designed to be called by ProcessPoolExecutor.
-    It reads the file once, then runs Lizard + Pygments analysis concurrently
-    using a ThreadPoolExecutor for the independent sub-tasks.
-
-    Args:
-        filepath: Absolute path to the source file.
-
-    Returns:
-        FileResult with both function-level and file-level metrics.
     """
     result = FileResult(file_path=filepath, language="")
 
@@ -289,14 +279,6 @@ def discover_source_files(
 ) -> List[str]:
     """
     Walk a directory tree and collect all analyzable source files.
-
-    Args:
-        source_dir: Root directory to scan.
-        languages: Optional list of language names to restrict to (e.g., ["java", "python"]).
-        skip_dirs: Directory names to skip (defaults to common non-source dirs).
-
-    Returns:
-        List of absolute file paths.
     """
     if skip_dirs is None:
         skip_dirs = {
@@ -348,14 +330,6 @@ def discover_source_files(
 class ParallelAnalyzer:
     """
     Multi-level parallel JM1 metrics extraction engine.
-
-    Level 1: Files are distributed across worker processes (ProcessPoolExecutor)
-    Level 2: Inside each process, Lizard/LOC/Halstead run concurrently (ThreadPoolExecutor)
-    Level 3: Optional CodeQL queries run as parallel subprocesses before file analysis
-
-    Usage:
-        analyzer = ParallelAnalyzer(workers=8)
-        results = analyzer.analyze(source_dir="/path/to/source")
     """
 
     def __init__(
@@ -376,13 +350,6 @@ class ParallelAnalyzer:
     ) -> List[FileResult]:
         """
         Run parallel analysis on all source files in a directory.
-
-        Args:
-            source_dir: Root directory to analyze.
-            codeql_results: Optional pre-computed CodeQL complexity data.
-
-        Returns:
-            List of FileResult objects, one per file.
         """
         # Discover files
         files = discover_source_files(source_dir, self.languages)
@@ -463,8 +430,6 @@ class ParallelAnalyzer:
     def analyze_sequential(self, source_dir: str) -> List[FileResult]:
         """
         Sequential analysis mode (for debugging / --no-parallel).
-
-        Same logic as analyze() but without ProcessPoolExecutor.
         """
         files = discover_source_files(source_dir, self.languages)
         total = len(files)
