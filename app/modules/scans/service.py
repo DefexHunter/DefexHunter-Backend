@@ -120,25 +120,6 @@ async def start_scan(
     )
 
 
-async def start_project_scan(
-    *,
-    db: AsyncSession,
-    body: ScanRequest,
-    current_user: User,
-    github_token: str | None = None,
-) -> ScanCreatedResponse:
-    project = await project_service.get_project(db, current_user, body.project_id)
-    body.source = project.repo_full_name
-    body.branch = project.branch
-    body.commit_sha = project.last_commit_sha
-    body.source_type = "github"
-
-    return await start_scan(
-        db=db,
-        body=body,
-        github_token=github_token or auth_service.get_optional_github_token(current_user),
-    )
-
 
 def _has_required_llm_analysis(scan: ScanAnalysis) -> bool:
     if not scan.enable_llm:
