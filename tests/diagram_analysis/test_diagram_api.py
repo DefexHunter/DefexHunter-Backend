@@ -40,3 +40,21 @@ async def test_diagram_validation_rejects_invalid_manual_format(client):
     assert response.status_code == 400
     assert response.json()["detail"]["detected_format"] == "unknown"
     assert "Invalid format" in response.json()["detail"]["error"]
+
+
+@pytest.mark.asyncio
+async def test_mermaid_usecase_is_auto_detected(client):
+    response = await client.post(
+        "/api/v1/diagram-validation/validate",
+        files={
+            "diagram_file": (
+                "usecase.txt",
+                b"useCaseDiagram\nactor Customer\nusecase SignIn\nCustomer --> SignIn\n",
+                "text/plain",
+            )
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.json()["detected_format"] == "mermaid"
+    assert response.json()["detected_type"] == "usecase"

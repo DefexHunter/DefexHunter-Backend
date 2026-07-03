@@ -1,11 +1,17 @@
+from pathlib import Path
 from typing import List, Union
 from pydantic import AliasChoices, Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
-        env_file=".env", case_sensitive=True, extra="ignore"
+        env_file=PROJECT_ROOT / ".env",
+        case_sensitive=True,
+        extra="ignore",
     )
 
     API_V1_STR: str = "/api/v1"
