@@ -58,6 +58,10 @@ services:
 
 volumes:
   postgres_data:
+    name: defexhunter_postgres_data
   repos_data:
+    name: defexhunter_repos_data
   sca_cache_data:
+    name: defexhunter_sca_cache_data
   profile_pictures_data:
+    name: defexhunter_profile_pictures_data

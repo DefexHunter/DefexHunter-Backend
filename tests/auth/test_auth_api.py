@@ -513,7 +513,7 @@ async def test_profile_picture_idor_patch_prevention(client):
 
 
 @pytest.mark.asyncio
-async def test_profile_picture_url_null_if_file_missing(client):
+async def test_profile_picture_url_survives_missing_file(client):
     signup_response = await client.post(
         "/api/v1/auth/signup",
         json={"username": "picuser_missing", "password": "StrongPass1!"},
@@ -548,10 +548,17 @@ async def test_profile_picture_url_null_if_file_missing(client):
     os.unlink(file_path)
     assert not file_path.is_file()
 
-    # 3. Retrieve profile again and check that profile_picture_url is null
+    # 3. Profile metadata should remain stable even if the backing file is missing.
     me_response = await client.get(
         "/api/v1/auth/me",
         headers={"Authorization": f"Bearer {access_token}"},
     )
     assert me_response.status_code == 200
-    assert me_response.json()["profile_picture_url"] is None
+    assert me_response.json()["profile_picture_url"] == upload_data["profile_picture_url"]
+
+    missing_file_response = await client.get(
+        "/api/v1/auth/me/profile-picture",
+        headers={"Authorization": f"Bearer {access_token}"},
+    )
+    assert missing_file_response.status_code == 404
+    assert missing_file_response.json()["detail"] == "Profile picture file not found."
