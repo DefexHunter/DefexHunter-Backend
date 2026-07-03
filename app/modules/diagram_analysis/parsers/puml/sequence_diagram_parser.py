@@ -82,7 +82,7 @@ SEQUENCE_GRAMMAR = r"""
     CREATE_ARROW:  "->*"
 
     QUOTED_STRING: /"[^"]+"/
-    NAME: /[A-Za-z_][A-Za-z0-9_ ]*/  
+    NAME: /[A-Za-z_][A-Za-z0-9_]*/
     LABEL_TEXT. 2: /[^\n]+/
 
     %import common.WS
@@ -197,9 +197,9 @@ class SequenceDiagramTransformer(Transformer):
         for child in tree.children:
             if isinstance(child, Token):
                 if child.type == 'QUOTED_STRING':
-                    return str(child).strip('"')
+                    return str(child).strip('"').strip()
                 elif child.type == 'NAME':
-                    return str(child)
+                    return str(child).strip()
         return "Unknown"
 
     def message_with_label(self, items):
@@ -283,6 +283,8 @@ class SequenceDiagramTransformer(Transformer):
         if not name:
             return name
 
+        name = name.strip()
+
         # Check if this name matches any participant's name or alias
         for p in self.participants:
             if p.name == name:
@@ -320,6 +322,11 @@ class SequenceDiagramTransformer(Transformer):
                     end_line=-1  # To be determined later
                 )
                 self.activations.append(activation)
+            else:
+                for act in reversed(self.activations):
+                    if act.participant == participant and act.end_line == -1:
+                        act.end_line = self.line_number
+                        break
 
         return None
 
