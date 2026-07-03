@@ -103,8 +103,7 @@ async def run_extraction(
             analyzer = ParallelAnalyzer()
             results = await asyncio.to_thread(analyzer.analyze, str(clone_dir))
             if not results:
-                logger.warning("No files analyzed for project=%s", project_id)
-                return
+                raise RuntimeError("No analyzable source files found in the repository.")
 
             file_metrics_dict = aggregate_file_metrics(results)
             results_by_path = {
@@ -119,6 +118,8 @@ async def run_extraction(
                 results_by_path,
                 clone_dir,
             )
+            if not rows:
+                raise RuntimeError("No metrics could be extracted from the repository.")
 
             async with SessionLocal() as db:
                 await repository.delete_by_project(db, project_id)
@@ -148,3 +149,4 @@ async def run_extraction(
                 )
             )
             await db.commit()
+        raise

@@ -1,5 +1,3 @@
-"""In-process SCA pipeline wired to the root app database."""
-
 from __future__ import annotations
 
 import asyncio
