@@ -9,6 +9,13 @@ from app.modules.diagram_analysis.diagram_defs.use_case_diagram_schema import (
 )
 from typing import List, Optional
 
+
+# Mermaid has no official use-case syntax, so this project accepts the common
+# compact, hyphenated, underscored, and spaced spellings of its custom header.
+MERMAID_USE_CASE_HEADER_PATTERN = (
+    r"^\s*use(?:[\s_-]*)case(?:[\s_-]*)diagram\s*$"
+)
+
 # Mermaid-style Use Case Diagram Grammar
 MERMAID_USE_CASE_GRAMMAR = r"""
     start: statement*
@@ -316,10 +323,14 @@ class MermaidUseCaseDiagramParser(AbstractDiagramParser):
             cleaned = self._preprocess(content)
 
             # ✅ STRICT CHECK: Mermaid use case diagrams should have "useCaseDiagram" header
-            # Note: This is a custom Mermaid extension, not standard Mermaid
-            if not re.search(r'^\s*useCaseDiagram\s*$', cleaned, re.MULTILINE | re.IGNORECASE):
+            # Accepted header variants are normalized during preprocessing.
+            if not re.search(
+                MERMAID_USE_CASE_HEADER_PATTERN,
+                cleaned,
+                re.MULTILINE | re.IGNORECASE,
+            ):
                 raise ValueError(
-                    "Invalid Mermaid use case diagram: Missing 'useCaseDiagram' header. "
+                    "Invalid Mermaid use case diagram: Missing a use-case diagram header. "
                     "If this is a PlantUML diagram, please specify format='plantuml' or add @startuml/@enduml tags."
                 )
 
@@ -342,6 +353,12 @@ class MermaidUseCaseDiagramParser(AbstractDiagramParser):
         for line in lines:
             line = line.strip()
             if line and not line.startswith('```'):
+                if re.fullmatch(
+                    MERMAID_USE_CASE_HEADER_PATTERN,
+                    line,
+                    re.IGNORECASE,
+                ):
+                    line = 'useCaseDiagram'
                 cleaned_lines.append(line)
 
         return '\n'.join(cleaned_lines)
