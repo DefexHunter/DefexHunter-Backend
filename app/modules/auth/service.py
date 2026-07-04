@@ -281,25 +281,6 @@ async def connect_github(
     return UserRead.model_validate(updated_user)
 
 
-async def get_github_connect_url_for_user(
-    db: AsyncSession,
-    user_id: uuid.UUID,
-) -> str:
-    user = await _get_user_by_id(
-        db,
-        user_id,
-        not_found_status=status.HTTP_401_UNAUTHORIZED,
-    )
-    if user.github_id is not None:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="A GitHub account is already linked to your profile.",
-        )
-
-    state = generate_state(extra=f"connect:{user.id}")
-    return github_service.get_github_connect_url(state=state)
-
-
 async def get_github_connect_url_and_state_for_user(
     db: AsyncSession,
     user_id: uuid.UUID,
@@ -317,40 +298,11 @@ async def get_github_connect_url_and_state_for_user(
         )
 
     state = generate_state(extra=f"connect:{user.id}")
-    url = github_service.get_github_connect_url(
+    url = github_service.get_github_auth_url(
         state=state,
         code_challenge=pkce_challenge(code_verifier),
     )
     return url, state
-
-
-
-async def get_github_connect_url_for_access_token(
-    db: AsyncSession,
-    access_token: str,
-) -> str:
-    try:
-        payload = decode_token(access_token)
-    except JWTError:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid or expired access token.",
-        )
-
-    if payload.get("type") != "access":
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid token type.",
-        )
-
-    user_id_str = payload.get("sub", "")
-    if not user_id_str:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid token payload.",
-        )
-
-    return await get_github_connect_url_for_user(db, uuid.UUID(user_id_str))
 
 
 async def connect_github_by_user_id(

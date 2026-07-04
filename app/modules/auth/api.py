@@ -192,23 +192,6 @@ async def oauth_result(
     return tokens
 
 
-@router.post(
-    "/github/exchange-code",
-    response_model=TokenResponse,
-    summary="Deprecated alias for exchanging a one-time OAuth result code",
-    deprecated=True,
-)
-async def github_exchange_code(
-    body: TokenExchangeRequest,
-    response: Response,
-    oauth_result_nonce: str | None = Cookie(None),
-    db: AsyncSession = Depends(get_db),
-):
-    tokens = await auth_service.exchange_temp_code(db, body.code, oauth_result_nonce)
-    _delete_oauth_cookie(response, "oauth_result_nonce")
-    return tokens
-
-
 
 @router.post(
     "/github/connect/authorize",

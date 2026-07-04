@@ -80,12 +80,6 @@ def tokenize_source(source: str, lexer) -> List[TokenInfo]:
 
     Tokens that are comments, whitespace, or newlines are skipped.
 
-    Args:
-        source: Source code string.
-        lexer: A Pygments lexer instance.
-
-    Returns:
-        List of TokenInfo objects with classification and line numbers.
     """
     tokens: List[TokenInfo] = []
     current_line = 1
@@ -129,14 +123,6 @@ def tokenize_source(source: str, lexer) -> List[TokenInfo]:
 def compute_halstead(source: str, lexer, precomputed_tokens: Optional[List[TokenInfo]] = None) -> HalsteadMetrics:
     """
     Compute all Halstead metrics for a source code string.
-
-    Args:
-        source: Source code string.
-        lexer: A Pygments lexer instance.
-        precomputed_tokens: Optional pre-tokenized list (avoids re-tokenizing).
-
-    Returns:
-        HalsteadMetrics with all raw counts and derived values.
     """
     tokens = precomputed_tokens if precomputed_tokens is not None else tokenize_source(source, lexer)
     return _compute_from_tokens(tokens)
@@ -145,17 +131,6 @@ def compute_halstead(source: str, lexer, precomputed_tokens: Optional[List[Token
 def compute_halstead_for_range(all_tokens: List[TokenInfo], start_line: int, end_line: int) -> HalsteadMetrics:
     """
     Compute Halstead metrics for a line range (function-level) using pre-tokenized file data.
-
-    This avoids re-tokenizing the entire file for each function — just slice
-    the token list by line range.
-
-    Args:
-        all_tokens: Full file token list from tokenize_source().
-        start_line: 1-based start line of the function.
-        end_line: 1-based end line of the function (inclusive).
-
-    Returns:
-        HalsteadMetrics for the function.
     """
     func_tokens = [t for t in all_tokens if start_line <= t.line <= end_line]
     return _compute_from_tokens(func_tokens)

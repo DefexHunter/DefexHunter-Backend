@@ -85,11 +85,7 @@ def _call_ml_service_batch(
     files: list[dict[str, Any]],
     model: str,
 ) -> list[dict[str, Any]]:
-    """POST to /predict/batch and return parsed results in chunks of 100.
-
-    Raises:
-        httpx.HTTPError or httpx.TimeoutException on failure.
-    """
+    """POST to /predict/batch and return parsed results in chunks of 100.  """
     base_url = settings.ML_SERVICE_URL.rstrip("/")
     chunk_size = 100
     results = []
@@ -216,11 +212,6 @@ def predict_files_batch(
 
     First tries the remote ML service; falls back to local random_forest.pkl
     if the service is unreachable or returns an error.
-
-    Args:
-        files:  List of dicts with keys ``file_path`` and ``metrics``
-                (JM1-named metrics dict).
-        model:  ML service model name (default: settings.ML_SERVICE_MODEL).
 
     Returns:
         List of dicts: {file_path, defect_probability, is_defective, source}

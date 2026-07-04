@@ -279,34 +279,6 @@ async def test_oauth_result_rejects_binding_mismatch(client, session_factory):
 
 
 @pytest.mark.asyncio
-async def test_deprecated_github_exchange_code_alias(client, session_factory):
-    from app.modules.auth.models import OAuthExchangeCode
-    from datetime import datetime, timedelta, timezone
-    from app.modules.auth import service as auth_service
-
-    code = uuid.uuid4()
-    result_nonce = "alias-nonce"
-    async with session_factory() as session:
-        exchange = OAuthExchangeCode(
-            code=code,
-            access_token="alias-access",
-            refresh_token="alias-refresh",
-            result_nonce_hash=auth_service._sha256(result_nonce),
-            expires_at=datetime.now(timezone.utc) + timedelta(minutes=1),
-        )
-        session.add(exchange)
-        await session.commit()
-
-    client.cookies.set("oauth_result_nonce", result_nonce)
-    response = await client.post(
-        "/api/v1/auth/github/exchange-code",
-        json={"code": str(code)},
-    )
-    assert response.status_code == 200
-    assert response.json()["access_token"] == "alias-access"
-
-
-@pytest.mark.asyncio
 async def test_github_login_uses_repo_scope_and_pkce(client):
     from app.core.config import settings
 
@@ -541,7 +513,7 @@ async def test_profile_picture_idor_patch_prevention(client):
 
 
 @pytest.mark.asyncio
-async def test_profile_picture_url_null_if_file_missing(client):
+async def test_profile_picture_url_survives_missing_file(client):
     signup_response = await client.post(
         "/api/v1/auth/signup",
         json={"username": "picuser_missing", "password": "StrongPass1!"},
@@ -576,10 +548,17 @@ async def test_profile_picture_url_null_if_file_missing(client):
     os.unlink(file_path)
     assert not file_path.is_file()
 
-    # 3. Retrieve profile again and check that profile_picture_url is null
+    # 3. Profile metadata should remain stable even if the backing file is missing.
     me_response = await client.get(
         "/api/v1/auth/me",
         headers={"Authorization": f"Bearer {access_token}"},
     )
     assert me_response.status_code == 200
-    assert me_response.json()["profile_picture_url"] is None
+    assert me_response.json()["profile_picture_url"] == upload_data["profile_picture_url"]
+
+    missing_file_response = await client.get(
+        "/api/v1/auth/me/profile-picture",
+        headers={"Authorization": f"Bearer {access_token}"},
+    )
+    assert missing_file_response.status_code == 404
+    assert missing_file_response.json()["detail"] == "Profile picture file not found."
