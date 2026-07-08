@@ -255,60 +255,6 @@ def _schedule_metrics_extraction(
     )
 
 
-async def trigger_metrics_extraction(
-        *,
-        db: AsyncSession,
-        current_user: User,
-        project_id: uuid.UUID,
-        background_tasks: Any,
-) -> dict[str, str]:
-    project = await get_project(db, current_user, project_id)
-    await clear_project_metrics(db, project_id)
-    _schedule_metrics_extraction(background_tasks, project, current_user.github_token_encrypted)
-    return {"message": "Metrics extraction started.", "project_id": str(project_id)}
-
-
-async def analyze_project_requirements(
-        *,
-        db: AsyncSession,
-        current_user: User,
-        project_id: uuid.UUID,
-        file_name: str,
-        content: bytes,
-):
-    project = await get_project(db, current_user, project_id)
-    return await textual_analysis_service.analyze_and_save_requirements_upload(
-        db=db,
-        project_id=project_id,
-        commit_sha=project.last_commit_sha,
-        file_name=file_name,
-        content=content,
-    )
-
-
-async def validate_project_diagram(
-        *,
-        db: AsyncSession,
-        current_user: User,
-        project_id: uuid.UUID,
-        file_name: str | None,
-        content: bytes,
-        diagram_name: str | None,
-        format: str | None,
-        diagram_type: str | None,
-):
-    project = await get_project(db, current_user, project_id)
-    return await diagram_analysis_service.validate_and_save_diagram_upload(
-        db=db,
-        project_id=project_id,
-        commit_sha=project.last_commit_sha,
-        file_name=file_name,
-        content=content,
-        diagram_name=diagram_name,
-        format=format,
-        diagram_type=diagram_type,
-    )
-
 
 async def predict_project_defects(
         *,

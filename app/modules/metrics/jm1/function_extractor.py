@@ -99,11 +99,6 @@ def extract_functions(filepath: str, source: Optional[str] = None) -> List[Funct
     return functions
 
 
-def extract_functions_from_source(filename: str, source: str) -> List[FunctionInfo]:
-    """
-    Extract functions from a source code string (not a file on disk).
-    """
-    return extract_functions(filename, source=source)
 
 
 def _detect_language(filepath: str) -> str:
