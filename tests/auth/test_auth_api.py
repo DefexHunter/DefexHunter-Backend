@@ -96,9 +96,7 @@ async def test_github_connect_does_not_accept_token_in_query(client):
     )
     assert "access_token=" not in authorization_url
     assert params["redirect_uri"] == ["http://localhost:8000/api/v1/auth/github/callback"]
-    assert params["scope"] == ["repo"]
-    assert params["code_challenge_method"] == ["S256"]
-    assert params["code_challenge"][0]
+    assert params["scope"] == ["public_repo"]
     assert "Path=/api/v1/auth" in authorize_response.headers["set-cookie"]
 
 
@@ -111,10 +109,9 @@ async def test_github_callback_handles_connect_state(client, monkeypatch):
     state = generate_state(extra=f"connect:{user_id}")
     calls = {}
 
-    async def fake_connect_github_by_user_id(db, connected_user_id, code, code_verifier):
+    async def fake_connect_github_by_user_id(db, connected_user_id, code):
         calls["user_id"] = connected_user_id
         calls["code"] = code
-        calls["code_verifier"] = code_verifier
 
     monkeypatch.setattr(
         api.auth_service,
@@ -123,7 +120,6 @@ async def test_github_callback_handles_connect_state(client, monkeypatch):
     )
 
     client.cookies.set("oauth_state", state)
-    client.cookies.set("oauth_pkce_verifier", "test-verifier")
     response = await client.get(
         f"/api/v1/auth/github/callback?code=test-code&state={state}",
         follow_redirects=False,
@@ -134,7 +130,6 @@ async def test_github_callback_handles_connect_state(client, monkeypatch):
     assert calls == {
         "user_id": user_id,
         "code": "test-code",
-        "code_verifier": "test-verifier",
     }
 
 
@@ -149,9 +144,8 @@ async def test_github_callback_redirects_with_temporary_code(client, monkeypatch
     state = generate_state()
     calls = {}
 
-    async def fake_signup_or_login_github(db, code, code_verifier):
+    async def fake_signup_or_login_github(db, code):
         calls["code"] = code
-        calls["code_verifier"] = code_verifier
         user = UserRead(
             id=uuid.uuid4(),
             username="githubuser",
@@ -168,7 +162,6 @@ async def test_github_callback_redirects_with_temporary_code(client, monkeypatch
     )
 
     client.cookies.set("oauth_state", state)
-    client.cookies.set("oauth_pkce_verifier", "login-verifier")
     response = await client.get(
         f"/api/v1/auth/github/callback?code=github-code&state={state}",
         follow_redirects=False,
@@ -181,7 +174,7 @@ async def test_github_callback_redirects_with_temporary_code(client, monkeypatch
     parsed = urlparse(location)
     code_in_query = parse_qs(parsed.query)["code"][0]
     assert code_in_query is not None
-    assert calls == {"code": "github-code", "code_verifier": "login-verifier"}
+    assert calls == {"code": "github-code"}
     assert response.cookies.get("oauth_result_nonce")
     assert "Path=/api/v1/auth" in response.headers["set-cookie"]
 
@@ -279,7 +272,7 @@ async def test_oauth_result_rejects_binding_mismatch(client, session_factory):
 
 
 @pytest.mark.asyncio
-async def test_github_login_uses_repo_scope_and_pkce(client):
+async def test_github_login_uses_public_repo_scope(client):
     from app.core.config import settings
 
     settings.GITHUB_REDIRECT_URI = "http://localhost:8000/api/v1/auth/github/callback"
@@ -288,11 +281,8 @@ async def test_github_login_uses_repo_scope_and_pkce(client):
     assert response.status_code == 302
     parsed_url = urlparse(response.headers["location"])
     params = parse_qs(parsed_url.query)
-    assert params["scope"] == ["repo"]
+    assert params["scope"] == ["public_repo"]
     assert params["redirect_uri"] == ["http://localhost:8000/api/v1/auth/github/callback"]
-    assert params["code_challenge_method"] == ["S256"]
-    assert params["code_challenge"][0]
-    assert response.cookies.get("oauth_pkce_verifier")
 
 
 @pytest.mark.asyncio

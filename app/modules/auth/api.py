@@ -77,17 +77,11 @@ async def signup(
     summary="Redirect to GitHub OAuth",
 )
 async def github_login(response: Response):
-    code_verifier = auth_service.create_pkce_verifier()
-    url, state = auth_service.get_github_auth_url_and_state(code_verifier)
+    url, state = auth_service.get_github_auth_url_and_state()
     redirect_resp = RedirectResponse(url=url, status_code=status.HTTP_302_FOUND)
     redirect_resp.set_cookie(
         key="oauth_state",
         value=state,
-        **_oauth_cookie_options(max_age=600),
-    )
-    redirect_resp.set_cookie(
-        key="oauth_pkce_verifier",
-        value=code_verifier,
         **_oauth_cookie_options(max_age=600),
     )
     return redirect_resp
@@ -103,7 +97,6 @@ async def github_callback(
     state: str | None = None,
     error: str | None = None,
     oauth_state: str | None = Cookie(None),
-    oauth_pkce_verifier: str | None = Cookie(None),
     db: AsyncSession = Depends(get_db),
 ):
     def _error_redirect(message: str, *, connect: bool = False) -> RedirectResponse:
@@ -111,15 +104,12 @@ async def github_callback(
         url = f"{settings.FRONTEND_URL}{path}?error={urllib.parse.quote(message)}"
         resp = RedirectResponse(url=url, status_code=status.HTTP_302_FOUND)
         _delete_oauth_cookie(resp, "oauth_state")
-        _delete_oauth_cookie(resp, "oauth_pkce_verifier")
         return resp
 
     if error:
         return _error_redirect(error)
     if not code or not state:
         return _error_redirect("Missing code or state parameter from GitHub.")
-    if not oauth_pkce_verifier:
-        return _error_redirect("Missing OAuth PKCE verifier. Please restart the login flow.")
 
     if not oauth_state or state != oauth_state:
         return _error_redirect(
@@ -141,18 +131,15 @@ async def github_callback(
                 db,
                 uuid.UUID(user_id_str),
                 code,
-                oauth_pkce_verifier,
             )
             redirect_url = f"{settings.FRONTEND_URL}/auth/callback?connected=true"
             resp = RedirectResponse(url=redirect_url, status_code=status.HTTP_302_FOUND)
             _delete_oauth_cookie(resp, "oauth_state")
-            _delete_oauth_cookie(resp, "oauth_pkce_verifier")
             return resp
 
         tokens, _user = await auth_service.signup_or_login_github(
             db,
             code,
-            oauth_pkce_verifier,
         )
     except HTTPException as exc:
         return _error_redirect(exc.detail, connect=connect_flow)
@@ -166,7 +153,6 @@ async def github_callback(
     redirect_url = f"{settings.FRONTEND_URL}/auth/callback?code={temp_code}"
     resp = RedirectResponse(url=redirect_url, status_code=status.HTTP_302_FOUND)
     _delete_oauth_cookie(resp, "oauth_state")
-    _delete_oauth_cookie(resp, "oauth_pkce_verifier")
     resp.set_cookie(
         key="oauth_result_nonce",
         value=result_nonce,
@@ -203,20 +189,13 @@ async def github_connect_authorize(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    code_verifier = auth_service.create_pkce_verifier()
     url, state = await auth_service.get_github_connect_url_and_state_for_user(
         db,
         current_user.id,
-        code_verifier,
     )
     response.set_cookie(
         key="oauth_state",
         value=state,
-        **_oauth_cookie_options(max_age=600),
-    )
-    response.set_cookie(
-        key="oauth_pkce_verifier",
-        value=code_verifier,
         **_oauth_cookie_options(max_age=600),
     )
     return GitHubAuthUrlResponse(authorization_url=url)

@@ -75,11 +75,22 @@ async def list_github_repos(user: User) -> list[GitHubRepoRead]:
             html_url=item["html_url"],
         )
         for item in raw
+        if not item.get("private", True)
     ]
+
+
+async def _ensure_public_github_repo(token: str, owner: str, repo: str) -> None:
+    repo_data = await github_client.get_repo(token, owner, repo)
+    if repo_data.get("private"):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only public GitHub repositories are supported.",
+        )
 
 
 async def list_github_branches(user: User, owner: str, repo: str) -> list[GitHubBranchRead]:
     token = _get_github_token(user)
+    await _ensure_public_github_repo(token, owner, repo)
     raw = await github_client.list_branches(token, owner, repo)
     return [
         GitHubBranchRead(name=item["name"], commit_sha=item["commit"]["sha"])
@@ -101,6 +112,7 @@ async def create_project(
             detail="repo_full_name must be in 'owner/repo' format.",
         )
 
+    await _ensure_public_github_repo(token, owner, repo)
     branch_data = await github_client.get_branch(token, owner, repo, data.branch)
     last_commit_sha: str = branch_data["commit"]["sha"]
 

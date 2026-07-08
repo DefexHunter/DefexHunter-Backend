@@ -114,11 +114,10 @@ def _validate_username(username: str) -> None:
         ])
 
 
-def get_github_auth_url_and_state(code_verifier: str) -> tuple[str, str]:
+def get_github_auth_url_and_state() -> tuple[str, str]:
     state = generate_state()
     url = github_service.get_github_auth_url(
         state=state,
-        code_challenge=pkce_challenge(code_verifier),
     )
     return url, state
 
@@ -204,7 +203,7 @@ async def signup(db: AsyncSession, data: SignupRequest) -> tuple[TokenResponse, 
 async def signup_or_login_github(
     db: AsyncSession,
     code: str,
-    code_verifier: str,
+    code_verifier: str = "",
 ) -> tuple[TokenResponse, UserRead]:
     github_access_token = await github_service.exchange_code_for_token(
         code,
@@ -250,7 +249,7 @@ async def connect_github(
     db: AsyncSession,
     current_user: User,
     code: str,
-    code_verifier: str,
+    code_verifier: str = "",
 ) -> UserRead:
     if current_user.github_id is not None:
         raise HTTPException(
@@ -284,7 +283,7 @@ async def connect_github(
 async def get_github_connect_url_and_state_for_user(
     db: AsyncSession,
     user_id: uuid.UUID,
-    code_verifier: str,
+    code_verifier: str = "",
 ) -> tuple[str, str]:
     user = await _get_user_by_id(
         db,
@@ -300,7 +299,6 @@ async def get_github_connect_url_and_state_for_user(
     state = generate_state(extra=f"connect:{user.id}")
     url = github_service.get_github_auth_url(
         state=state,
-        code_challenge=pkce_challenge(code_verifier),
     )
     return url, state
 
@@ -309,7 +307,7 @@ async def connect_github_by_user_id(
     db: AsyncSession,
     user_id: uuid.UUID,
     code: str,
-    code_verifier: str,
+    code_verifier: str = "",
 ) -> UserRead:
     user = await _get_user_by_id(db, user_id)
     return await connect_github(db, user, code, code_verifier)

@@ -18,14 +18,14 @@ def _headers(token: str) -> dict[str, str]:
 
 
 async def list_repos(token: str) -> list[dict]:
-    """Return repos visible to the authenticated user."""
+    """Return public repos visible to the authenticated user."""
     try:
         async with httpx.AsyncClient() as client:
             response = await client.get(
                 f"{_GITHUB_API}/user/repos",
                 headers=_headers(token),
                 params={
-                    "type": "all",
+                    "type": "public",
                     "per_page": 100,
                     "sort": "pushed",
                     "direction": "desc",
@@ -42,6 +42,34 @@ async def list_repos(token: str) -> list[dict]:
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
             detail="Failed to fetch repositories from GitHub.",
+        )
+    return response.json()
+
+
+async def get_repo(token: str, owner: str, repo: str) -> dict:
+    """Return repository metadata for visibility checks."""
+    try:
+        async with httpx.AsyncClient() as client:
+            response = await client.get(
+                f"{_GITHUB_API}/repos/{owner}/{repo}",
+                headers=_headers(token),
+            )
+    except httpx.RequestError as exc:
+        logger.error(f"GitHub API connection error in get_repo: {exc}", exc_info=True)
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="GitHub API is unreachable or request timed out. Please try again later.",
+        )
+
+    if response.status_code == 404:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Repository '{owner}/{repo}' not found or not accessible.",
+        )
+    if response.status_code != 200:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="Failed to fetch repository details from GitHub.",
         )
     return response.json()
 

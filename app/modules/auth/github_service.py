@@ -1,3 +1,4 @@
+import logging
 from urllib.parse import urlencode
 
 import httpx
@@ -5,10 +6,12 @@ from fastapi import HTTPException, status
 
 from app.core.config import settings
 
+logger = logging.getLogger("app.modules.auth.github_service")
+
 GITHUB_AUTH_URL = "https://github.com/login/oauth/authorize"
 GITHUB_TOKEN_URL = "https://github.com/login/oauth/access_token"
 GITHUB_USER_URL = "https://api.github.com/user"
-GITHUB_OAUTH_SCOPE = "repo"
+GITHUB_OAUTH_SCOPE = "public_repo"
 GITHUB_API_VERSION = "2022-11-28"
 
 
@@ -24,9 +27,6 @@ def _build_auth_params(
     }
     if state:
         params["state"] = state
-    if code_challenge:
-        params["code_challenge"] = code_challenge
-        params["code_challenge_method"] = "S256"
     return params
 
 
@@ -53,9 +53,6 @@ async def exchange_code_for_token(
         "code": code,
         "redirect_uri": redirect_uri or settings.GITHUB_REDIRECT_URI,
     }
-    if code_verifier:
-        payload["code_verifier"] = code_verifier
-
     async with httpx.AsyncClient(timeout=20.0) as client:
         response = await client.post(
             GITHUB_TOKEN_URL,
@@ -72,9 +69,21 @@ async def exchange_code_for_token(
     data = response.json()
     access_token = data.get("access_token")
     if not access_token:
+        github_error = data.get("error")
+        github_description = data.get("error_description")
+        if github_error or github_description:
+            logger.warning(
+                "GitHub OAuth token response did not include an access token: %s - %s",
+                github_error or "unknown_error",
+                github_description or "No error_description returned.",
+            )
+            detail = github_description or github_error
+        else:
+            logger.warning("GitHub OAuth token response did not include an access token.")
+            detail = "Failed to obtain GitHub access token."
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Failed to obtain GitHub access token.",
+            detail=detail,
         )
 
     return access_token
