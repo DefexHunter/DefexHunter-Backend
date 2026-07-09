@@ -114,14 +114,12 @@ def _validate_username(username: str) -> None:
         ])
 
 
-def get_github_auth_url_and_state(code_verifier: str) -> tuple[str, str]:
+def get_github_auth_url_and_state() -> tuple[str, str]:
     state = generate_state()
     url = github_service.get_github_auth_url(
         state=state,
-        code_challenge=pkce_challenge(code_verifier),
     )
     return url, state
-
 
 
 async def _issue_tokens(db: AsyncSession, user: User) -> TokenResponse:
@@ -202,9 +200,9 @@ async def signup(db: AsyncSession, data: SignupRequest) -> tuple[TokenResponse, 
 
 
 async def signup_or_login_github(
-    db: AsyncSession,
-    code: str,
-    code_verifier: str,
+        db: AsyncSession,
+        code: str,
+        code_verifier: str = "",
 ) -> tuple[TokenResponse, UserRead]:
     github_access_token = await github_service.exchange_code_for_token(
         code,
@@ -247,10 +245,10 @@ async def _unique_github_username(db: AsyncSession, base: str) -> str:
 
 
 async def connect_github(
-    db: AsyncSession,
-    current_user: User,
-    code: str,
-    code_verifier: str,
+        db: AsyncSession,
+        current_user: User,
+        code: str,
+        code_verifier: str = "",
 ) -> UserRead:
     if current_user.github_id is not None:
         raise HTTPException(
@@ -282,9 +280,9 @@ async def connect_github(
 
 
 async def get_github_connect_url_and_state_for_user(
-    db: AsyncSession,
-    user_id: uuid.UUID,
-    code_verifier: str,
+        db: AsyncSession,
+        user_id: uuid.UUID,
+        code_verifier: str = "",
 ) -> tuple[str, str]:
     user = await _get_user_by_id(
         db,
@@ -300,16 +298,15 @@ async def get_github_connect_url_and_state_for_user(
     state = generate_state(extra=f"connect:{user.id}")
     url = github_service.get_github_auth_url(
         state=state,
-        code_challenge=pkce_challenge(code_verifier),
     )
     return url, state
 
 
 async def connect_github_by_user_id(
-    db: AsyncSession,
-    user_id: uuid.UUID,
-    code: str,
-    code_verifier: str,
+        db: AsyncSession,
+        user_id: uuid.UUID,
+        code: str,
+        code_verifier: str = "",
 ) -> UserRead:
     user = await _get_user_by_id(db, user_id)
     return await connect_github(db, user, code, code_verifier)
@@ -322,10 +319,10 @@ def get_optional_github_token(user: User) -> str | None:
 
 
 async def create_exchange_code(
-    db: AsyncSession,
-    access_token: str,
-    refresh_token: str,
-    result_nonce: str,
+        db: AsyncSession,
+        access_token: str,
+        refresh_token: str,
+        result_nonce: str,
 ) -> str:
     code = uuid.uuid4()
     expires_at = datetime.now(timezone.utc) + OAUTH_RESULT_TTL
@@ -343,9 +340,9 @@ async def create_exchange_code(
 
 
 async def exchange_temp_code(
-    db: AsyncSession,
-    code_str: str,
-    result_nonce: str | None,
+        db: AsyncSession,
+        code_str: str,
+        result_nonce: str | None,
 ) -> TokenResponse:
     if not result_nonce:
         raise HTTPException(
@@ -373,8 +370,8 @@ async def exchange_temp_code(
         )
 
     if not exchange_code_obj.result_nonce_hash or not secrets.compare_digest(
-        exchange_code_obj.result_nonce_hash,
-        _sha256(result_nonce),
+            exchange_code_obj.result_nonce_hash,
+            _sha256(result_nonce),
     ):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -449,7 +446,6 @@ async def disconnect_github(db: AsyncSession, current_user: User) -> UserRead:
     await db.commit()
     await db.refresh(updated_user)
     return UserRead.model_validate(updated_user)
-
 
 
 async def login(db: AsyncSession, data: LoginRequest) -> tuple[TokenResponse, UserRead]:
@@ -555,9 +551,9 @@ async def update_profile(db: AsyncSession, user: User, update_data: UserUpdate) 
 
 
 async def upload_profile_picture(
-    db: AsyncSession,
-    user: User,
-    file: UploadFile,
+        db: AsyncSession,
+        user: User,
+        file: UploadFile,
 ) -> UserRead:
     if not file.filename:
         raise HTTPException(
@@ -673,7 +669,7 @@ def resolve_profile_picture_path(user: User) -> tuple[Path, str | None]:
         )
 
     storage_dir = Path(settings.PROFILE_PICTURE_DIR)
-    
+
     path = None
     for ext in _PROFILE_PICTURE_EXTENSIONS:
         candidate = storage_dir / f"{user.id}{ext}"
@@ -692,9 +688,9 @@ def resolve_profile_picture_path(user: User) -> tuple[Path, str | None]:
 
 
 async def update_password(
-    db: AsyncSession,
-    user: User,
-    passwords: PasswordUpdate,
+        db: AsyncSession,
+        user: User,
+        passwords: PasswordUpdate,
 ) -> AuthMessage:
     if user.password_hash is None:
         raise HTTPException(
@@ -725,18 +721,18 @@ async def update_password(
 
 
 async def get_profile_picture_path_by_user_id(
-    db: AsyncSession,
-    user_id: uuid.UUID,
+        db: AsyncSession,
+        user_id: uuid.UUID,
 ) -> tuple[Path, str | None]:
     user = await _get_user_by_id(db, user_id)
     return resolve_profile_picture_path(user)
 
 
 async def _get_user_by_id(
-    db: AsyncSession,
-    user_id: uuid.UUID,
-    *,
-    not_found_status: int = status.HTTP_404_NOT_FOUND,
+        db: AsyncSession,
+        user_id: uuid.UUID,
+        *,
+        not_found_status: int = status.HTTP_404_NOT_FOUND,
 ) -> User:
     user = await repository.get_by_id(db, user_id)
     if not user:

@@ -2,6 +2,8 @@
 Function Extractor — Lizard wrapper for detecting functions and their boundaries.
 
 Uses lizard.analyze_file() to detect functions in any supported language and
+extract their source code, cyclomatic complexity, token count, and line ranges.
+Designed to be pickle-safe for ProcessPoolExecutor.
 """
 
 import os
