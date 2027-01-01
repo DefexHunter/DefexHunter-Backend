@@ -5,6 +5,7 @@ import uuid
 from fastapi import HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.modules.projects.events import project_changed
 from app.modules.auth import service as auth_service
 from app.modules.auth.models import User
 from app.modules.projects import service as project_service
@@ -63,6 +64,7 @@ async def start_scan(
             if body.project_id and reusable_scan.project_id is None:
                 reusable_scan.project_id = body.project_id
                 await db.commit()
+                await project_changed(body.project_id)
 
             message = (
                 "Matching scan already exists for this commit."

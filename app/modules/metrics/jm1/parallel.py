@@ -14,7 +14,7 @@ import logging
 from dataclasses import dataclass, field
 from pathlib import Path
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor, as_completed
-from typing import List, Dict, Optional
+from typing import Callable, List, Dict, Optional
 
 from .function_extractor import extract_functions, is_analyzable, FunctionInfo
 from .loc_counter import classify_lines, get_lexer, LOCMetrics
@@ -347,9 +347,11 @@ class ParallelAnalyzer:
     def analyze(
             self,
             source_dir: str,
+            on_progress: Optional[Callable[[int, int], None]] = None,
     ) -> List[FileResult]:
         """
         Run parallel analysis on all source files in a directory.
+        on_progress receives (files done, total files).
         """
         # Discover files
         files = discover_source_files(source_dir, self.languages)
@@ -382,6 +384,8 @@ class ParallelAnalyzer:
                 for future in as_completed(future_to_file):
                     filepath = future_to_file[future]
                     completed += 1
+                    if on_progress:
+                        on_progress(completed, total)
 
                     try:
                         file_result = future.result(timeout=120)

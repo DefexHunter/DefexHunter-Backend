@@ -9,6 +9,8 @@ import subprocess
 import tempfile
 import time
 import uuid
+from collections.abc import AsyncIterator, Callable
+from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from zipfile import BadZipFile
@@ -258,6 +260,41 @@ async def _update_status(
             progress=progress,
             **kwargs,
         )
+
+
+@asynccontextmanager
+async def _llm_progress(
+    scan_id: uuid.UUID,
+    cache_metadata: dict,
+) -> AsyncIterator[Callable[[int, int], None]]:
+    """Save how many issues the LLM has explained, at most once per second."""
+    latest: tuple[int, int] | None = None
+
+    def report(done: int, total: int) -> None:
+        nonlocal latest
+        latest = (done, total)
+
+    async def save() -> None:
+        saved = None
+        while True:
+            await asyncio.sleep(1)
+            if latest != saved:
+                saved = latest
+                done, total = saved
+                await _update_status(
+                    scan_id,
+                    "llm_enriching",
+                    f"Explaining issues with AI ({done}/{total})",
+                    cache_metadata={**cache_metadata, "llm_done": done, "llm_total": total},
+                )
+
+    saver = asyncio.create_task(save())
+    try:
+        yield report
+    finally:
+        # Wait for the saver to stop so it cannot overwrite the final status.
+        saver.cancel()
+        await asyncio.gather(saver, return_exceptions=True)
 
 
 async def _mark_failed(scan_id: uuid.UUID, error: dict) -> None:
@@ -909,11 +946,13 @@ async def _run_pipeline(
 
         started = time.perf_counter()
         stage = "llm_enriching"
-        report, llm_status = await enrich_issues_with_llm(
-            report,
-            enable_llm,
-            llm_workers,
-        )
+        async with _llm_progress(scan_id, cache_metadata) as on_progress:
+            report, llm_status = await enrich_issues_with_llm(
+                report,
+                enable_llm,
+                llm_workers,
+                on_progress,
+            )
         cache_metadata["llm_status"] = llm_status
         _record_timing(timings, "llm_enriching", started)
 

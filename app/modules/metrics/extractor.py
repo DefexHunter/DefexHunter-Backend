@@ -17,6 +17,7 @@ from app.modules.metrics.jm1 import (
 )
 from app.modules.metrics.models import ExtractionStatus, FileMetrics
 from app.modules.projects import repository
+from app.modules.projects.progress import StepProgress, clear_failure, track_step
 from app.modules.repositories.service import cloned_repo
 
 logger = logging.getLogger(__name__)
@@ -72,6 +73,20 @@ async def run_extraction(
     github_token_encrypted: str | None,
 ) -> None:
     """Extract JM1 metrics for all supported files in a project repository."""
+    async with track_step(project_id, "metrics", commit_sha) as progress:
+        await _extract(
+            project_id, repo_full_name, branch, commit_sha, github_token_encrypted, progress
+        )
+
+
+async def _extract(
+    project_id: uuid.UUID,
+    repo_full_name: str,
+    branch: str,
+    commit_sha: str,
+    github_token_encrypted: str | None,
+    progress: StepProgress,
+) -> None:
     logger.warning(
         "Starting metrics extraction for project=%s repo=%s@%s token_encrypted_present=%s",
         project_id,
@@ -101,7 +116,9 @@ async def run_extraction(
                 )
 
             analyzer = ParallelAnalyzer()
-            results = await asyncio.to_thread(analyzer.analyze, str(clone_dir))
+            results = await asyncio.to_thread(
+                analyzer.analyze, str(clone_dir), progress.update
+            )
             if not results:
                 raise RuntimeError("No analyzable source files found in the repository.")
 
@@ -125,6 +142,7 @@ async def run_extraction(
                 await repository.delete_by_project(db, project_id)
                 await repository.bulk_upsert(db, rows)
                 await db.commit()
+            clear_failure(project_id, "ml")
 
         logger.info(
             "Metrics extraction complete for project=%s: %d files",

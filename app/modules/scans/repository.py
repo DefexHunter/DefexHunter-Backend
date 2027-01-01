@@ -7,6 +7,8 @@ from typing import Any
 from sqlalchemy import desc, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.modules.projects.events import project_changed
+from app.modules.projects.progress import clear_failure
 from app.modules.scans.models import ScanAnalysis
 
 
@@ -36,6 +38,8 @@ async def create_scan(
     session.add(scan)
     await session.commit()
     await session.refresh(scan)
+    clear_failure(project_id, "risk")
+    await project_changed(scan.project_id)
     return scan
 
 
@@ -123,6 +127,21 @@ async def get_reusable_scan(
     return result.scalar_one_or_none()
 
 
+async def _update_scan(
+    session: AsyncSession,
+    scan_id: uuid.UUID,
+    values: dict[str, Any],
+) -> None:
+    project_id = await session.scalar(
+        update(ScanAnalysis)
+        .where(ScanAnalysis.id == scan_id)
+        .values(**values)
+        .returning(ScanAnalysis.project_id)
+    )
+    await session.commit()
+    await project_changed(project_id)
+
+
 async def update_scan_status(
     session: AsyncSession,
     scan_id: uuid.UUID,
@@ -143,8 +162,7 @@ async def update_scan_status(
     if cache_metadata is not None:
         values["cache_metadata"] = cache_metadata
 
-    await session.execute(update(ScanAnalysis).where(ScanAnalysis.id == scan_id).values(**values))
-    await session.commit()
+    await _update_scan(session, scan_id, values)
 
 
 async def update_scan_risk_ready(
@@ -170,8 +188,7 @@ async def update_scan_risk_ready(
     if cache_metadata is not None:
         values["cache_metadata"] = cache_metadata
 
-    await session.execute(update(ScanAnalysis).where(ScanAnalysis.id == scan_id).values(**values))
-    await session.commit()
+    await _update_scan(session, scan_id, values)
 
 
 async def update_scan_results(
@@ -201,8 +218,7 @@ async def update_scan_results(
     if cache_metadata is not None:
         values["cache_metadata"] = cache_metadata
 
-    await session.execute(update(ScanAnalysis).where(ScanAnalysis.id == scan_id).values(**values))
-    await session.commit()
+    await _update_scan(session, scan_id, values)
 
 
 async def update_scan_failed(
@@ -213,14 +229,40 @@ async def update_scan_failed(
     error_details: dict[str, Any] | None = None,
 ) -> None:
     now = datetime.now(timezone.utc)
+    await _update_scan(
+        session,
+        scan_id,
+        {
+            "status": "failed",
+            "progress": None,
+            "error_message": error_message,
+            "error_details": error_details,
+            "completed_at": now,
+        },
+    )
+
+
+async def close_interrupted_scans(session: AsyncSession) -> None:
+    """Finish scans left unfinished by a previous process. Call only at startup."""
+    now = datetime.now(timezone.utc)
+    # Their findings are already saved; only the AI explanations are missing.
     await session.execute(
         update(ScanAnalysis)
-        .where(ScanAnalysis.id == scan_id)
+        .where(ScanAnalysis.status.in_(("risk_ready", "llm_enriching")))
+        .values(
+            status="completed",
+            progress="Done",
+            error_message="AI explanations were interrupted by a server restart.",
+            completed_at=now,
+        )
+    )
+    await session.execute(
+        update(ScanAnalysis)
+        .where(ScanAnalysis.status.not_in(("completed", "failed")))
         .values(
             status="failed",
             progress=None,
-            error_message=error_message,
-            error_details=error_details,
+            error_message="The scan was interrupted by a server restart.",
             completed_at=now,
         )
     )
@@ -266,5 +308,6 @@ async def clone_scan(
     session.add(cloned_scan)
     await session.commit()
     await session.refresh(cloned_scan)
+    await project_changed(cloned_scan.project_id)
     return cloned_scan
 

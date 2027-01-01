@@ -18,6 +18,8 @@ from app.modules.textual_analysis.api import limiter as requirements_limiter
 import asyncio
 from app.db.session import SessionLocal
 from app.modules.auth import repository as auth_repository
+from app.modules.projects.repository import close_interrupted_extractions
+from app.modules.scans.repository import close_interrupted_scans
 
 configure_logging()
 
@@ -36,6 +38,11 @@ async def periodic_purge_expired():
 
 @asynccontextmanager
 async def lifespan(application: FastAPI):
+    # Analysis runs inside this process, so unfinished work from before is gone.
+    async with SessionLocal() as db:
+        await close_interrupted_scans(db)
+        await close_interrupted_extractions(db)
+
     # Start periodic refresh token purging in the background
     purge_task = asyncio.create_task(periodic_purge_expired())
 
