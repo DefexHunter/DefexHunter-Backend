@@ -408,21 +408,67 @@ async def test_new_scan_clears_an_earlier_risk_failure(app_context, session_fact
 
     with pytest.raises(HTTPException):
         async with track_step(project.id, "risk", project.last_commit_sha):
-            raise HTTPException(status_code=500, detail="database unavailable")
+            raise HTTPException(status_code=422, detail="inputs are unusable")
 
     async with connect(app_context["app"], token_for(seeded_user)) as live:
         steps = (await live.next())["projects"][0]["workflow"]["steps"]
-        assert steps["risk"]["error_message"] == "database unavailable"
+        assert steps["risk"]["error_message"] == "inputs are unusable"
         await start_scan(session_factory, project)
         steps = (await live.next())["project"]["workflow"]["steps"]
         assert steps["risk"]["status"] == "not_started"
 
 
 @pytest.mark.asyncio
-async def test_unexpected_errors_are_not_shown_to_the_user(project):
+@pytest.mark.parametrize("wrapped", [False, True])
+async def test_unexpected_errors_are_not_shown_to_the_user(project, wrapped):
+    from fastapi import HTTPException
+
     from app.modules.projects.progress import step_failure, track_step
 
-    with pytest.raises(RuntimeError):
+    text = "https://x:secret@github.com refused"
+    error = HTTPException(status_code=500, detail=text) if wrapped else RuntimeError(text)
+    with pytest.raises(type(error)):
         async with track_step(project.id, "ml", project.last_commit_sha):
-            raise RuntimeError("https://x:secret@github.com refused")
+            raise error
     assert "secret" not in step_failure(project.id, "ml", project.last_commit_sha)
+
+
+@pytest.mark.asyncio
+async def test_interrupted_first_extraction_can_be_run_again(
+    app_context, session_factory, client, auth_headers, seeded_user, project, monkeypatch
+):
+    from app.modules.projects import service
+    from app.modules.projects.repository import close_interrupted_extractions
+
+    async with session_factory() as session:
+        await close_interrupted_extractions(session)
+    async with connect(app_context["app"], token_for(seeded_user)) as live:
+        step = (await live.next())["projects"][0]["workflow"]["steps"]["metrics"]
+        assert step["status"] == "failed"
+        assert "interrupted" in step["error_message"]
+
+    started = []
+
+    async def extract(*args):
+        started.append(args[0])
+
+    monkeypatch.setattr(service.metrics_service, "run_extraction", extract)
+    url = f"/api/v1/projects/{project.id}/metrics/run"
+    assert (await client.post(url, headers=auth_headers)).status_code == 202
+    assert started == [project.id]
+
+
+@pytest.mark.asyncio
+async def test_metrics_can_only_be_run_again_by_the_owner(client, session_factory, project):
+    from app.core.security import hash_password
+    from app.modules.auth.models import User, UserRole
+
+    async with session_factory() as session:
+        other = User(username="bob", password_hash=hash_password("StrongPass1!"), role=UserRole.USER)
+        session.add(other)
+        await session.commit()
+
+    url = f"/api/v1/projects/{project.id}/metrics/run"
+    headers = {"Authorization": f"Bearer {token_for(other)}"}
+    assert (await client.post(url, headers=headers)).status_code == 404
+    assert (await client.post(url)).status_code == 401

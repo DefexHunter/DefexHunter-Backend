@@ -26,7 +26,7 @@ from app.modules.scans.schemas import ScanRequest
 from app.modules.metrics.models import ExtractionStatus
 from app.modules.projects import repository
 from app.modules.projects.events import project_changed
-from app.modules.projects.progress import step_lock, track_step
+from app.modules.projects.progress import running_step, step_lock, track_step
 from app.modules.scans.models import ScanAnalysis
 
 from app.modules.projects.models import Project
@@ -259,6 +259,18 @@ def _schedule_metrics_extraction(
         token_encrypted,
     )
 
+
+
+async def rerun_project_metrics(
+        *,
+        db: AsyncSession,
+        current_user: User,
+        project_id: uuid.UUID,
+        background_tasks: Any,
+) -> None:
+    project = await get_project(db, current_user, project_id)
+    if running_step(project_id, "metrics") is None:
+        _schedule_metrics_extraction(background_tasks, project, current_user.github_token_encrypted)
 
 
 async def predict_project_defects(

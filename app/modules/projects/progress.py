@@ -18,6 +18,8 @@ from app.modules.projects.events import project_changed
 
 logger = logging.getLogger(__name__)
 
+UNEXPECTED_ERROR = "An unexpected error occurred."
+
 Step = Literal["metrics", "ml", "risk"]
 
 NOTIFY_INTERVAL_SECONDS = 0.5
@@ -102,12 +104,14 @@ async def track_step(
     except HTTPException as exc:
         # 404 and 409 mean the inputs are not ready yet, which is not a failure.
         if exc.status_code not in (404, 409):
-            _failures[key] = (commit_sha, str(exc.detail))
+            # Server errors may quote internal exceptions, which are already logged.
+            message = UNEXPECTED_ERROR if exc.status_code >= 500 else str(exc.detail)
+            _failures[key] = (commit_sha, message)
         raise
     except Exception:
         # The message may hold internal details, so it only goes to the log.
         logger.exception("Step %s failed for project %s", step, project_id)
-        _failures[key] = (commit_sha, "An unexpected error occurred.")
+        _failures[key] = (commit_sha, UNEXPECTED_ERROR)
         raise
     finally:
         progress.finish()

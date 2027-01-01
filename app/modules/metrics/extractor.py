@@ -17,7 +17,7 @@ from app.modules.metrics.jm1 import (
 )
 from app.modules.metrics.models import ExtractionStatus, FileMetrics
 from app.modules.projects import repository
-from app.modules.projects.progress import StepProgress, track_step
+from app.modules.projects.progress import StepProgress, clear_failure, track_step
 from app.modules.repositories.service import cloned_repo
 
 logger = logging.getLogger(__name__)
@@ -142,6 +142,7 @@ async def _extract(
                 await repository.delete_by_project(db, project_id)
                 await repository.bulk_upsert(db, rows)
                 await db.commit()
+            clear_failure(project_id, "ml")
 
         logger.info(
             "Metrics extraction complete for project=%s: %d files",

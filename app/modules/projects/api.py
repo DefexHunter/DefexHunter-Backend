@@ -140,6 +140,25 @@ async def get_metrics_status(
 
 
 @router.post(
+    "/{project_id}/metrics/run",
+    status_code=status.HTTP_202_ACCEPTED,
+    summary="Extract a project's metrics again",
+)
+async def rerun_project_metrics(
+    project_id: uuid.UUID,
+    background_tasks: BackgroundTasks,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> None:
+    await service.rerun_project_metrics(
+        db=db,
+        current_user=current_user,
+        project_id=project_id,
+        background_tasks=background_tasks,
+    )
+
+
+@router.post(
     "/{project_id}/predict",
     response_model=ProjectPredictionResponse,
     summary="Run defect prediction for a project",
