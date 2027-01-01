@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -105,6 +105,19 @@ async def get_status_counts(
         total += count
     counts["total"] = total
     return counts
+
+
+async def close_interrupted_extractions(db: AsyncSession) -> None:
+    """Fail extractions left pending by a previous process. Call only at startup."""
+    await db.execute(
+        update(FileMetrics)
+        .where(FileMetrics.status == ExtractionStatus.PENDING)
+        .values(
+            status=ExtractionStatus.FAILED,
+            error_message="Metrics extraction was interrupted by a server restart.",
+        )
+    )
+    await db.commit()
 
 
 async def delete_by_project(db: AsyncSession, project_id: uuid.UUID) -> None:

@@ -19,7 +19,11 @@ async def get_current_user(
     db: AsyncSession = Depends(get_db),
 ) -> User:
     """Extract and validate the access token from the Authorization header."""
-    token = credentials.credentials
+    return await get_user_from_token(credentials.credentials, db)
+
+
+async def get_user_from_token(token: str, db: AsyncSession) -> User:
+    """Return the user an access token belongs to, or raise a 401 HTTPException."""
     try:
         payload = decode_token(token)
     except JWTError:

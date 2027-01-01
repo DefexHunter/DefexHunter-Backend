@@ -25,6 +25,8 @@ from app.modules.scans import service as scans_service
 from app.modules.scans.schemas import ScanRequest
 from app.modules.metrics.models import ExtractionStatus
 from app.modules.projects import repository
+from app.modules.projects.events import project_changed
+from app.modules.projects.progress import step_lock, track_step
 from app.modules.scans.models import ScanAnalysis
 
 from app.modules.projects.models import Project
@@ -129,6 +131,7 @@ async def create_project(
             detail="Failed to create project due to a database error.",
         )
 
+    await project_changed(project.id)
     return ProjectRead.model_validate(project)
 
 
@@ -189,6 +192,7 @@ async def delete_project(db: AsyncSession, user: User, project_id: uuid.UUID) ->
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Failed to delete the project due to a database error.",
         )
+    await project_changed(project_id, user.id)
 
 
 async def get_project_metrics(
@@ -238,6 +242,7 @@ async def get_metrics_status(
 async def clear_project_metrics(db: AsyncSession, project_id: uuid.UUID) -> None:
     await repository.delete_by_project(db, project_id)
     await db.commit()
+    await project_changed(project_id)
 
 
 def _schedule_metrics_extraction(
@@ -299,6 +304,23 @@ async def predict_project_defects(
             ),
         )
 
+    lock = step_lock(project_id, "ml")
+    already_running = lock.locked()
+    async with lock:
+        if already_running:
+            saved = await prediction_service_module.get_latest_for_project(db, project_id=project_id)
+            if saved and saved.commit_sha == project.last_commit_sha:
+                return ProjectPredictionResponse.model_validate(saved.result_json)
+        async with track_step(project_id, "ml", project.last_commit_sha):
+            return await _predict_and_save(db, project, completed_rows)
+
+
+async def _predict_and_save(
+        db: AsyncSession,
+        project: ProjectRead,
+        completed_rows: list[FileMetrics],
+) -> ProjectPredictionResponse:
+    project_id = project.id
     try:
         prediction = await asyncio.to_thread(
             prediction_service_module.predict_batch,
@@ -443,6 +465,20 @@ async def assess_project_risk(
         project_id: uuid.UUID,
         scan_id: str | None = None,
 ) -> ProjectRiskAssessmentResponse:
+    # A request that waited here finds the result saved by the one before it.
+    async with step_lock(project_id, "risk"):
+        return await _assess_project_risk(
+            db=db, current_user=current_user, project_id=project_id, scan_id=scan_id
+        )
+
+
+async def _assess_project_risk(
+        *,
+        db: AsyncSession,
+        current_user: User,
+        project_id: uuid.UUID,
+        scan_id: str | None,
+) -> ProjectRiskAssessmentResponse:
     project = await repository.get_by_id(db, project_id, current_user.id)
     if not project:
         raise HTTPException(
@@ -488,6 +524,17 @@ async def assess_project_risk(
             detail="No completed metrics available. Cannot run prediction.",
         )
 
+    async with track_step(project_id, "risk", project.last_commit_sha):
+        return await _assess_and_save_risk(db, project, completed_rows, scan_id)
+
+
+async def _assess_and_save_risk(
+        db: AsyncSession,
+        project: Project,
+        completed_rows: list[FileMetrics],
+        scan_id: str | None,
+) -> ProjectRiskAssessmentResponse:
+    project_id = project.id
     try:
         prediction = await asyncio.to_thread(
             prediction_service_module.predict_batch,
@@ -724,6 +771,7 @@ async def _run_full_analysis_pipeline_on_new_commit(
                 ],
             )
             await db.commit()
+        await project_changed(project_id)
 
         # Run metrics extraction
         await metrics_service.run_extraction(
@@ -815,6 +863,7 @@ async def get_latest_commit(
         project.last_commit_sha = new_sha
         await db.commit()
         await db.refresh(project)
+        await project_changed(project_id)
 
         # Trigger the full analysis pipeline after the tracked commit is current.
         asyncio.create_task(

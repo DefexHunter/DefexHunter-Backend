@@ -13,6 +13,7 @@ from app.modules.fuzzy_logic.models import FuzzyLogicAnalysis
 from app.modules.metrics.models import ExtractionStatus, FileMetrics
 from app.modules.projects import service as project_service
 from app.modules.projects.models import Project
+from app.modules.projects.progress import running_step, step_failure
 from app.modules.scans import service as scan_service
 from app.modules.scans.models import ScanAnalysis
 from app.modules.dashboard.schemas import (
@@ -35,7 +36,11 @@ RUNNING_SCAN_STATUSES = {
     "db_creating",
     "analyzing",
     "parsing",
+    "risk_ready",
+    "llm_enriching",
 }
+# The report is derived from the other steps, so it does not count as progress.
+PROGRESS_STEPS = ("repository", "metrics", "ml", "sca", "risk")
 WORKFLOW_ORDER = ("repository", "metrics", "ml", "sca", "risk", "report")
 NEXT_STEP_LABELS = {
     "repository": "Connect repository",
@@ -202,6 +207,11 @@ async def build_project_summary(
     }
     workflow = _workflow(steps)
     summary = _summary(metrics_rows, prediction, latest_scan, fuzzy)
+    live_metrics = running_step(project.id, "metrics")
+    if live_metrics:
+        summary.total_files = live_metrics.total or None
+        summary.metrics_files_completed = live_metrics.done if live_metrics.total else None
+        summary.metrics_files_failed = None
     artifacts = DashboardArtifacts(
         latest_sca_scan_id=str(latest_scan.id) if latest_scan else None,
         latest_risk_assessment_id=str(fuzzy.id) if fuzzy else None,
@@ -244,7 +254,39 @@ def _repository_step(project: Project) -> DashboardStepStatus:
     )
 
 
+def _running_step(label: str, commit_sha: str, percent: int = 0) -> DashboardStepStatus:
+    return DashboardStepStatus(
+        status="running",
+        label=label,
+        commit_sha=commit_sha,
+        current_commit_sha=commit_sha,
+        is_current_commit=True,
+        progress_percent=percent,
+    )
+
+
+def _failed_step(label: str, commit_sha: str, message: str) -> DashboardStepStatus:
+    return DashboardStepStatus(
+        status="failed",
+        label=label,
+        commit_sha=commit_sha,
+        current_commit_sha=commit_sha,
+        is_current_commit=True,
+        progress_percent=0,
+        error_message=message,
+    )
+
+
 def _metrics_step(project: Project, rows: list[FileMetrics]) -> DashboardStepStatus:
+    live = running_step(project.id, "metrics")
+    if live:
+        label = (
+            f"Extracting metrics ({live.done}/{live.total} files)"
+            if live.total
+            else "Downloading repository"
+        )
+        return _running_step(label, project.last_commit_sha, live.percent)
+
     if not rows:
         return _step("not_started", "Metrics not started", project.last_commit_sha)
 
@@ -289,6 +331,11 @@ def _prediction_step(
     project: Project,
     analysis: DefectPredictionAnalysis | None,
 ) -> DashboardStepStatus:
+    if running_step(project.id, "ml"):
+        return _running_step("Predicting defects", project.last_commit_sha)
+    failure = step_failure(project.id, "ml", project.last_commit_sha)
+    if failure:
+        return _failed_step("Defect prediction failed", project.last_commit_sha, failure)
     if analysis is None:
         return _step("not_started", "Predictions not generated", project.last_commit_sha)
 
@@ -313,7 +360,7 @@ def _sca_step(project: Project, scan: ScanAnalysis | None) -> DashboardStepStatu
         return _step("not_started", "Static analysis not started", project.last_commit_sha)
 
     is_current = scan.commit_sha == project.last_commit_sha
-    if not is_current and scan.status in READY_SCAN_STATUSES:
+    if not is_current and scan.status == "completed":
         status_value = "stale"
         label = "Static analysis is stale"
     elif scan.status == "queued":
@@ -321,11 +368,11 @@ def _sca_step(project: Project, scan: ScanAnalysis | None) -> DashboardStepStatu
         label = "Static analysis queued"
     elif scan.status in RUNNING_SCAN_STATUSES:
         status_value = "running"
-        label = "Static analysis running"
+        label = scan.progress or "Static analysis running"
     elif scan.status == "failed":
         status_value = "failed"
         label = "Static analysis failed"
-    elif scan.status in READY_SCAN_STATUSES:
+    elif scan.status == "completed":
         status_value = "ready"
         label = "Static analysis ready"
     else:
@@ -341,7 +388,7 @@ def _sca_step(project: Project, scan: ScanAnalysis | None) -> DashboardStepStatu
         started_at=scan.started_at or scan.created_at,
         completed_at=scan.completed_at or scan.risk_ready_at,
         updated_at=scan.completed_at or scan.risk_ready_at or scan.started_at or scan.created_at,
-        progress_percent=_scan_progress(scan.status),
+        progress_percent=_scan_progress(scan),
         error_message=scan.error_message,
         artifact_id=str(scan.id),
         artifact_available=scan.status in READY_SCAN_STATUSES,
@@ -353,6 +400,11 @@ def _risk_step(
     analysis: FuzzyLogicAnalysis | None,
     scan: ScanAnalysis | None,
 ) -> DashboardStepStatus:
+    if running_step(project.id, "risk"):
+        return _running_step("Assessing risk", project.last_commit_sha)
+    failure = step_failure(project.id, "risk", project.last_commit_sha)
+    if failure:
+        return _failed_step("Risk assessment failed", project.last_commit_sha, failure)
     if analysis is None:
         return _step("not_started", "Risk assessment not generated", project.last_commit_sha)
 
@@ -406,16 +458,16 @@ def _report_step(
 
 def _workflow(steps: dict[str, DashboardStepStatus]) -> DashboardWorkflow:
     ready_count = sum(1 for name in WORKFLOW_ORDER if steps[name].status == "ready")
-    progress = round((ready_count / len(WORKFLOW_ORDER)) * 100)
+    progress = sum(_step_percent(steps[name]) for name in PROGRESS_STEPS) // len(PROGRESS_STEPS)
 
     if any(step.status == "failed" for step in steps.values()):
         overall = "failed"
-    elif any(step.status == "stale" for step in steps.values()):
-        overall = "stale"
     elif any(step.status == "running" for step in steps.values()):
         overall = "running"
     elif any(step.status == "queued" for step in steps.values()):
         overall = "queued"
+    elif any(step.status == "stale" for step in steps.values()):
+        overall = "stale"
     elif ready_count == len(WORKFLOW_ORDER):
         overall = "ready"
     else:
@@ -505,7 +557,19 @@ def _latest_commit(rows: list[FileMetrics]) -> str | None:
     return latest.commit_sha
 
 
-def _scan_progress(status_value: str) -> int:
+def _step_percent(step: DashboardStepStatus) -> int:
+    if step.status == "ready":
+        return 100
+    if step.status in ("queued", "running"):
+        return step.progress_percent or 0
+    return 0
+
+
+def _scan_progress(scan: ScanAnalysis) -> int:
+    """CodeQL reports no percentage, so each stage has a fixed value."""
+    llm_total = (scan.cache_metadata or {}).get("llm_total")
+    if scan.status == "llm_enriching" and llm_total:
+        return 90 + 9 * scan.cache_metadata["llm_done"] // llm_total
     return {
         "queued": 5,
         "fetching": 15,
@@ -515,14 +579,14 @@ def _scan_progress(status_value: str) -> int:
         "analyzing": 65,
         "parsing": 80,
         "risk_ready": 90,
-        "llm_enriching": 95,
+        "llm_enriching": 90,
         "completed": 100,
         "failed": 100,
-    }.get(status_value, 50)
+    }.get(scan.status, 50)
 
 
 def _first_blocking_status(*steps: DashboardStepStatus) -> str:
-    for status_value in ("failed", "stale", "running", "queued"):
+    for status_value in ("failed", "running", "queued", "stale"):
         if any(step.status == status_value for step in steps):
             return status_value
     return "not_started"

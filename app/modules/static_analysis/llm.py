@@ -5,6 +5,7 @@ import hashlib
 import json
 import logging
 import re
+from collections.abc import Callable
 from pathlib import Path
 
 import httpx
@@ -272,6 +273,7 @@ async def enrich_issues_with_llm(
     issues: list,
     enable_llm: bool,
     max_workers: int = 10,
+    on_progress: Callable[[int, int], None] | None = None,
 ) -> tuple[list, str]:
     empty = {"summary": "", "classification": "", "fix": ""}
 
@@ -314,7 +316,20 @@ async def enrich_issues_with_llm(
             representative_to_dupes[index] = []
             tasks.append(_process_single_issue(index, issue, sem))
 
-    results = await asyncio.gather(*tasks, return_exceptions=True)
+    completed = 0
+
+    async def report_when_done(task) -> tuple:
+        nonlocal completed
+        try:
+            return await task
+        finally:
+            completed += 1
+            if on_progress:
+                on_progress(completed, len(tasks))
+
+    results = await asyncio.gather(
+        *(report_when_done(task) for task in tasks), return_exceptions=True
+    )
     for result in results:
         if isinstance(result, Exception):
             logger.error("LLM task error: %s", result)
