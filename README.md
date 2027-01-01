@@ -65,11 +65,21 @@ repository. For example, copy from
 
 ## Default Local Run
 
+Build the static-analysis toolchain once per machine. It holds the compilers and CodeQL, so the
+first build is a large download. The API image build fails without it.
+
+```bash
+docker compose build sca-toolchain
+```
+
 Start the normal backend stack:
 
 ```bash
 docker compose up -d db api
 ```
+
+Saved changes in `app/` reload in the running container. Rebuild only when `requirements.txt` changes.
+See `docs/DOCKER_TOOLCHAIN_REPORT.md` for details.
 
 The API container runs Alembic on startup, then serves the app on `http://localhost:8000`.
 
@@ -116,7 +126,7 @@ Start the backend stack:
 docker compose up -d db api
 ```
 
-Rebuild the API image and recreate the API container after code or dependency changes:
+Rebuild the API image and recreate the API container after dependency changes:
 
 ```bash
 docker compose up -d --build api

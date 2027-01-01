@@ -2,7 +2,12 @@ services:
   api:
     command: >
       sh -c "alembic upgrade head &&
-      uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload --no-access-log"
+      uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload --reload-dir app --no-access-log"
+    environment:
+      # File events do not reliably cross from a Windows or macOS folder into a container.
+      WATCHFILES_FORCE_POLLING: "true"
+      # The default of 300 ms kept most of a CPU core busy while idle.
+      WATCHFILES_POLL_DELAY_MS: "1000"
     volumes:
       - ./app:/app/app
       - ./tests:/app/tests

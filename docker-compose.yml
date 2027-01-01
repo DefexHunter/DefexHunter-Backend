@@ -1,3 +1,6 @@
+# Keep this tag in sync with the default in Dockerfile.
+x-sca-toolchain-image: &sca-toolchain-image ${SCA_TOOLCHAIN_IMAGE:-ghcr.io/defexhunter/sca-toolchain:codeql-2.24.2-r1}
+
 services:
 
   # ── PostgreSQL ────────────────────────────────────────────────────────────────
@@ -19,12 +22,23 @@ services:
       timeout: 5s
       retries: 10
 
+  # ── Static-analysis toolchain (build only, never started) ─────────────────────
+  # Run `docker compose build sca-toolchain` once, and again only when it changes.
+  sca-toolchain:
+    profiles: ["toolchain"]
+    platform: linux/amd64
+    image: *sca-toolchain-image
+    build:
+      context: ./docker/sca-toolchain
+
   # ── FastAPI application ───────────────────────────────────────────────────────
   api:
     platform: linux/amd64
     build:
       context: .
       dockerfile: Dockerfile
+      args:
+        SCA_TOOLCHAIN_IMAGE: *sca-toolchain-image
     container_name: defexhunter_api
     restart: always
     depends_on:
@@ -42,7 +56,7 @@ services:
       REPO_WORKSPACE_DIR: /data/repos
       PROFILE_PICTURE_DIR: /data/profile_pictures
     ports:
-      - "8000:8000"
+      - "${API_PORT:-8000}:8000"
     volumes:
       - repos_data:/data/repos
       - sca_cache_data:/data/sca
