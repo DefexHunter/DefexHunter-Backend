@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Any
 
 import httpx
-import numpy as np
+import pandas as pd
 
 from app.core.config import settings
 
@@ -46,7 +46,7 @@ _JM1_TO_ML: dict[str, str] = {
     "BRANCH_COUNT":             "branchCount",
 }
 
-# Ordered list of ML service feature names (same order as model was trained)
+# ML service feature names, used when a model does not record its training columns
 ML_FEATURE_ORDER = [
     "loc", "ev(g)", "iv(g)", "n", "l", "d", "i", "t",
     "lOCode", "lOComment", "lOBlank", "locCodeAndComment",
@@ -161,21 +161,18 @@ def _call_local_fallback(files: list[dict[str, Any]]) -> list[dict[str, Any]]:
             for f in files
         ]
 
-    # Build feature matrix in ML_FEATURE_ORDER
-    rows: list[list[float]] = []
-    for file in files:
-        mapped = _map_metrics(file["metrics"])
-        rows.append([mapped.get(feat, 0.0) for feat in ML_FEATURE_ORDER])
-
-    X = np.array(rows, dtype=np.float64)
+    # Columns must follow the order the model was trained with
+    feature_order = list(getattr(model, "feature_names_in_", ML_FEATURE_ORDER))
 
     try:
+        # Selecting columns raises KeyError if the model needs a feature we do not collect
+        X = pd.DataFrame([_map_metrics(file["metrics"]) for file in files])[feature_order]
         proba = model.predict_proba(X)
         classes = list(model.classes_)
         # Find the column index for class 1 (defective)
         defect_idx = classes.index(1) if 1 in classes else len(classes) - 1
     except Exception as exc:
-        logger.error("Local fallback predict_proba failed: %s", exc)
+        logger.error("Local fallback prediction failed: %r", exc)
         return [
             {
                 "file_path": f["file_path"],
